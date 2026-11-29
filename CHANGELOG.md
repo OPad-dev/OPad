@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0-rc.9](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.8...v1.0.0-rc.9) (2026-11-29)
+
+
+### Features
+
+* **firmware:** an update comes over the pad's own USB connection and its animation carries on across the restart ([8de194c](https://github.com/OPad-dev/OPad/commit/8de194cd62a2f66928810d031209dcd5f00095f6))
+* **firmware:** the flash after the app slots holds a coredump and two asset packs ([057183b](https://github.com/OPad-dev/OPad/commit/057183be8d7e006427c159524499b8b8cea236ff))
+* **gui:** the sidebar shows Pad, Daemon and tosu again, each with its state ([a0305ad](https://github.com/OPad-dev/OPad/commit/a0305ad37cc72761d684f082b85b887d63cd7bf4))
+* **ui:** every boot plays the boot animation, and an update starts at once and survives a lost piece ([9694477](https://github.com/OPad-dev/OPad/commit/969447741a028ebbd473bf884ebd8072e8512360))
+* **ui:** the pad plays its "updating" animation when it is asked to be flashed ([8353b32](https://github.com/OPad-dev/OPad/commit/8353b32079abc6f19a0f09e95f8801b2a0022a37))
+
 ## [1.0.0-rc.8](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.7...v1.0.0-rc.8) (2026-11-27)
 
 
