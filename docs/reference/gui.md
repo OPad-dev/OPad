@@ -31,7 +31,7 @@ The sidebar has eight pages in three groups, always the same ones. A page that n
 | App | **Troubleshooting** | `troubleshooting`, `diagnostics`; tabs `logs` / `monitor`, `key-test` / `test` / `testing`, `board-test`, `connection`, `report` | Logs, tests and a report to send. |
 <!-- src: /desktop/gui/src/main.rs#Target::TOKENS, /desktop/gui/src/main.rs#Page::GROUPS -->
 
-Below the pages, the sidebar shows `Pad connected` or `Pad not connected` (opens **Pad**) and `osu! connected` or `osu! not connected` (opens **Settings**, **osu! connection**).
+Below the pages, the sidebar shows **Pad** `connected` or `offline` (opens **Pad**), **Daemon** `running` or `offline` (opens **Troubleshooting**, **Connection**) and **tosu** `connected` or `offline` (opens **Settings**, **osu! connection**).
 <!-- src: /desktop/gui/src/main.rs#view -->
 
 ## How Pages Save

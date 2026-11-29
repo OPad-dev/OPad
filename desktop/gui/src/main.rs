@@ -2478,19 +2478,25 @@ impl App {
             }
         }
 
-        // The two things a player asks about. Each row only opens the page
+        // Pad, service and tosu, each with its state. A row opens the page
         // where that thing is looked after; nothing is started from here.
-        let status_row = |on: bool, label: String, target: Target| -> Element<'_, Message> {
+        let status_row = |on: bool,
+                          label: &'static str,
+                          state: &'static str,
+                          target: Target|
+         -> Element<'_, Message> {
             button(
                 row![
                     container(Space::new().width(10).height(10)).style(theme::dot(on)),
                     text(label).size(13),
+                    Space::new().width(Length::Fill),
+                    theme::caption(state),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
             )
             .width(Length::Fill)
-            .padding([6, 8])
+            .padding([5, 8])
             .style(theme::sidebar_status)
             .on_press(Message::Open(target))
             .into()
@@ -2513,19 +2519,34 @@ impl App {
                 },
                 status_row(
                     self.device_connected,
+                    "Pad",
                     if self.device_connected {
-                        "Pad connected".to_string()
+                        "connected"
                     } else {
-                        "Pad not connected".to_string()
+                        "offline"
                     },
                     Page::Pad.at(),
                 ),
                 status_row(
-                    self.tosu_connected,
-                    if self.tosu_connected {
-                        "osu! connected".to_string()
+                    self.daemon_online,
+                    "Daemon",
+                    if self.daemon_online {
+                        "running"
                     } else {
-                        "osu! not connected".to_string()
+                        "offline"
+                    },
+                    Target {
+                        page: Page::Troubleshooting,
+                        section: Section::Trouble(troubleshooting::Tab::Connection),
+                    },
+                ),
+                status_row(
+                    self.tosu_connected,
+                    "tosu",
+                    if self.tosu_connected {
+                        "connected"
+                    } else {
+                        "offline"
                     },
                     Target::OSU,
                 ),

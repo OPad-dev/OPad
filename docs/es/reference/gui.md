@@ -31,7 +31,7 @@ La barra lateral tiene ocho páginas en tres grupos, siempre las mismas. Una pá
 | App | **Troubleshooting** | `troubleshooting`, `diagnostics`; pestañas `logs` / `monitor`, `key-test` / `test` / `testing`, `board-test`, `connection`, `report` | Registro, pruebas y un informe para enviar. |
 <!-- src: /desktop/gui/src/main.rs#Target::TOKENS, /desktop/gui/src/main.rs#Page::GROUPS -->
 
-Debajo de las páginas, la barra lateral muestra `Pad connected` o `Pad not connected` (abre **Pad**) y `osu! connected` u `osu! not connected` (abre **Settings**, **osu! connection**).
+Debajo de las páginas, la barra lateral muestra **Pad** `connected` u `offline` (abre **Pad**), **Daemon** `running` u `offline` (abre **Troubleshooting**, **Connection**) y **tosu** `connected` u `offline` (abre **Settings**, **osu! connection**).
 <!-- src: /desktop/gui/src/main.rs#view -->
 
 ## Cómo guardan las páginas
