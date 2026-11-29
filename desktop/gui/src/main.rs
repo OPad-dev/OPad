@@ -55,7 +55,11 @@ pub fn main() -> iced::Result {
         // Another instance was asked to show its window
         return Ok(());
     }
-    let start_hidden = std::env::args().any(|a| a == "--tray");
+    // Restart OPad (the update banner) asked for the window back: whoever
+    // starts this copy (the GUI itself, or the Windows installer) starts it
+    // in the tray
+    let restarted = take_restart_marker();
+    let start_hidden = std::env::args().any(|a| a == "--tray") && !restarted;
 
     // A daemon keeps running with no window open, living in the tray (Discord-style)
     iced::daemon(
@@ -593,6 +597,8 @@ pub enum Message {
     // Daemon and tosu recovery
     StartDaemon,
     DaemonStarted(Result<(), String>),
+    /// The update banner's Restart OPad: the new version runs now
+    RestartForUpdate,
     StartTosu,
     InstallUdevRule,
     UdevRuleInstalled(Result<(), String>),
@@ -1512,6 +1518,22 @@ impl App {
                     "Launching opad-daemon process",
                 );
                 return Task::perform(start_daemon_process(), Message::DaemonStarted);
+            }
+            Message::RestartForUpdate => {
+                self.notify(Tone::Info, "Restarting OPad…");
+                self.log_event(
+                    LogSource::Program,
+                    LogLevel::Info,
+                    "gui",
+                    "Restarting OPad to run the installed update",
+                );
+                leave_restart_marker();
+                // The daemon that starts is the new version. On Linux this
+                // app then sees the versions differ and restarts itself; on
+                // Windows the new daemon runs the waiting installer, which
+                // stops this app and starts the new one
+                self.version_fix_attempted = false;
+                return Task::perform(restart_daemon_process(), Message::DaemonStarted);
             }
             Message::DaemonStarted(res) => match res {
                 Ok(()) => {
@@ -2698,15 +2720,23 @@ impl App {
         {
             // §U-2: the update is installed (or, on Windows, waiting for the
             // next start) and these processes are still the old ones. Nothing
-            // is restarted for the user; say when the new version arrives.
+            // is restarted by itself; the button does it now.
             main = main.push(
                 container(
-                    row![text(if cfg!(windows) {
-                        format!("OPad {v} is ready and installs the next time OPad starts.")
-                    } else {
-                        format!("OPad {v} is installed and runs the next time OPad starts.")
-                    })
-                    .size(14),]
+                    row![
+                        text(if cfg!(windows) {
+                            format!("OPad {v} is ready and installs the next time OPad starts.")
+                        } else {
+                            format!("OPad {v} is installed and runs the next time OPad starts.")
+                        })
+                        .size(14)
+                        .width(Length::Fill),
+                        button(text("Restart OPad").size(13))
+                            .style(theme::primary)
+                            .on_press_maybe(
+                                self.daemon_online.then_some(Message::RestartForUpdate)
+                            ),
+                    ]
                     .align_y(Alignment::Center),
                 )
                 .padding([8, 14])
@@ -3789,6 +3819,40 @@ fn opad_update_version_newer(a: &str, b: &str) -> bool {
 
 /// Starts this GUI again from its file on disk, which an update replaced,
 /// and ends this one. With the window hidden it comes back to the tray.
+/// Left by Restart OPad, so the copy that starts next opens its window
+fn restart_marker_path() -> Option<std::path::PathBuf> {
+    opad_model::paths::state_dir()
+        .ok()
+        .map(|d| d.join("show-after-restart"))
+}
+
+fn leave_restart_marker() {
+    if let Some(path) = restart_marker_path() {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&path, b"") {
+            tracing::warn!("Could not write {}: {e}", path.display());
+        }
+    }
+}
+
+/// Removes the marker. True if it was left in the last few minutes: an old
+/// one (a restart that never came) does not open the window at login
+fn take_restart_marker() -> bool {
+    restart_marker_path().is_some_and(|path| take_restart_marker_at(&path))
+}
+
+fn take_restart_marker_at(path: &std::path::Path) -> bool {
+    let fresh = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(5 * 60));
+    let _ = std::fs::remove_file(path);
+    fresh
+}
+
 fn restart_gui() {
     let exe = std::env::var_os("APPIMAGE")
         .map(std::path::PathBuf::from)
@@ -4453,6 +4517,29 @@ mod tests {
         assert_eq!(app.feed, FeedState::Unsupported);
         let _ = app.update(Message::Status(Err("daemon unreachable".into())));
         assert_eq!(app.feed, FeedState::Lost);
+    }
+
+    #[test]
+    fn the_restart_marker_opens_the_window_once_and_only_while_fresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show-after-restart");
+        assert!(!take_restart_marker_at(&path), "no marker, no window");
+
+        std::fs::write(&path, b"").unwrap();
+        assert!(take_restart_marker_at(&path));
+        assert!(!path.exists(), "taken once");
+        assert!(!take_restart_marker_at(&path));
+
+        std::fs::write(&path, b"").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(10 * 60);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(!take_restart_marker_at(&path), "a restart that never came");
+        assert!(!path.exists());
     }
 
     #[tokio::test]
