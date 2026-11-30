@@ -1,4 +1,5 @@
 #include "key_event.h"
+#include "input/game_keys.h"
 #include "input/latency_stats.h"
 #include "input/press_log.h"
 #include "usb/usb_hid.h"
@@ -38,13 +39,16 @@ void IRAM_ATTR key_event_press_accepted(uint8_t key_index, int64_t t_us)
     if (key_index >= KEY_ID_COUNT) {
         return;
     }
+    // Every key puts off the counters' flash write while it is being tapped
+    atomic_store_explicit(&s_last_press_us[key_index], t_us, memory_order_relaxed);
+    // Only game keys are counted (DeviceConfig game_keys): any other key
+    // types its key and nothing else
+    if (!game_keys_counted(s_game_keys, key_index)) {
+        return;
+    }
     atomic_fetch_add_explicit(&s_lifetime_presses[key_index], 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&s_map_presses[key_index], 1, memory_order_relaxed);
-    atomic_store_explicit(&s_last_press_us[key_index], t_us, memory_order_relaxed);
-    // The host's tap rate counts game keys only (DeviceConfig game_keys)
-    if (s_game_keys & (1u << key_index)) {
-        press_log_push(key_index + 1, t_us);
-    }
+    press_log_push(key_index + 1, t_us);
 }
 
 void key_event_set_game_keys(uint8_t mask)

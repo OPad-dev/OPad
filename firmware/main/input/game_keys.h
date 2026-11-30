@@ -9,6 +9,7 @@
  * (firmware/test/host/test_game_keys.c).
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -32,6 +33,12 @@ static inline void game_keys_slots(uint8_t mask, int out[2])
             out[n++] = k;
         }
     }
+}
+
+/** @brief Whether key (0-based) is a game key: only those are counted. */
+static inline bool game_keys_counted(uint8_t mask, uint8_t key)
+{
+    return key < GAME_KEYS_MAX && (mask & (1u << key)) != 0;
 }
 
 /** @brief Sum of v[] over the game keys. */

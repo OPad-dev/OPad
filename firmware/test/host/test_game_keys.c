@@ -23,6 +23,16 @@ static void test_slots(void)
     printf("✓ test_slots passed\n");
 }
 
+static void test_counted(void)
+{
+    // Z/X, the default: key 3 types its key and is not counted
+    assert(game_keys_counted(0x3, 0) && game_keys_counted(0x3, 1) && !game_keys_counted(0x3, 2));
+    // Z/C: key 2 is the one left out
+    assert(game_keys_counted(0x5, 0) && !game_keys_counted(0x5, 1) && game_keys_counted(0x5, 2));
+    assert(!game_keys_counted(0x7, 3));  // no such key
+    printf("✓ test_counted passed\n");
+}
+
 static void test_sum(void)
 {
     const uint64_t v[3] = {10, 200, 3000};
@@ -53,6 +63,7 @@ static void test_labels(void)
 int main(void)
 {
     test_slots();
+    test_counted();
     test_sum();
     test_labels();
     return 0;

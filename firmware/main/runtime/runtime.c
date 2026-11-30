@@ -98,9 +98,14 @@ static void runtime_supervisor_task(void *pvParameters)
             device_config_flush();
             flush_layouts();
             he_cal_flush();
-            int64_t k1 = key_event_get_last_press_us(KEY_ID_1);
-            int64_t k2 = key_event_get_last_press_us(KEY_ID_2);
-            int64_t last_press = k1 > k2 ? k1 : k2;
+            // Every key, counted or not: no flash write while one is tapped
+            int64_t last_press = 0;
+            for (int k = 0; k < KEY_ID_COUNT; k++) {
+                int64_t t = key_event_get_last_press_us((keypad_key_id_t)k);
+                if (t > last_press) {
+                    last_press = t;
+                }
+            }
             // Host suspend (PC sleeping, possibly losing power) writes at once
             bool requested = counters_take_checkpoint_request();
             if (requested ||
