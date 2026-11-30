@@ -23,7 +23,7 @@ The Hall Effect module carries three sensors and its own ADC, and [he_backend.c]
 | Calibration sees | One frame in five (`HE_CAL_EVERY = 5`): 4 kHz |
 | Calibration store | NVS namespace `opad_cal3`: `cal_a` / `cal_b` for keys 1–2, `cal3_a` / `cal3_b` for key 3 |
 
-The module converts next to the sensors and sends only digital SPI, with a CRC on every word. Two earlier prototype modules sent analog voltages through the module cable to the ESP32's own ADC, which picked up noise on the way ([hardware/pcb/V2/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V2/README.md) records the noise that drove the change); the firmware no longer reads them.
+The module converts next to the sensors and sends only digital SPI, with a CRC on every word. Two earlier prototype modules sent analog voltages through the module cable to the ESP32's own ADC, which picked up noise on the way ([hardware/pcb/V2/README.md at `aaabc1a`](https://github.com/OPad-dev/OPad/blob/aaabc1a/hardware/pcb/V2/README.md) records the noise that drove the change); the firmware no longer reads them.
 
 Two details keep the path fast enough for 20 kHz. `he_spi_source.c` sets SPI3 up once through the ESP-IDF driver and then starts each transfer directly on the `GPSPI3` registers (`ads7028_read16_again`), saving the driver's ~10 µs per word; the measurements are in [the ADS7028 notes](../hardware/components/ads7028.md). And a module cable plugged in upside down is detected at boot (`board_boot_cable_reversed()`), and `ads7028_carrier_pins()` swaps the SPI pins to match.
 

@@ -1,6 +1,6 @@
 # OPad case V1.1
 
-Revision of `../V1` for the V1 PCBs: the controller carrier on its 8.5 mm sockets and the MX or Hall Effect input module. The PCBs are unchanged (`hardware/pcb/V1`). The case coordinates are the same as V1, so the key centres (28.475 / 47.525, 16.5) and the module holes (15.5 / 60.5, 16.5) have not moved.
+Revision of `../V1` for the V1 PCBs: the controller carrier on its 8.5 mm sockets and the MX or Hall Effect input module. The PCBs are unchanged (`hardware/pcb/V1`, removed from the tree on 2026-11-30: commit `aaabc1a` has it). The case coordinates are the same as V1, so the key centres (28.475 / 47.525, 16.5) and the module holes (15.5 / 60.5, 16.5) have not moved.
 
 **Fully screwless:** the bottom plate snaps on, the input module is clamped between the key deck and the bottom plate, and the screen is held by its glass on a taped ledge.
 

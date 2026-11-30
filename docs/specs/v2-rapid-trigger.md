@@ -5,7 +5,7 @@ description: "Initial blueprint and design proposal for Hall Effect sensing and 
 
 **2026-11-30:** the module this was written for (two sensors read by the
 ESP32's own ADC) never left the prototype stage. Its firmware path and the
-bench tools named below (`OPAD_HALL_BENCH`, `scripts/hall_bench.py`) were removed; `git log` has them. The
+bench tools named below (`OPAD_HALL_BENCH`, `scripts/hall_bench.py`) were removed; commit `aaabc1a` has them (`docs/history/2026-11-30-prototype-hardware-removed.md`). The
 current module and its decisions are in
 `docs/specs/v2-hall-effect-decisions.md` and
 `docs/explanation/hall-effect.md`. The rest stands as it was written.

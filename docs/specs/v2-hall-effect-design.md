@@ -5,7 +5,7 @@ description: "Early architecture draft for the Hall Effect magnetic switch modul
 
 **2026-11-30:** the module this was written for (two sensors read by the
 ESP32's own ADC) never left the prototype stage. Its firmware path and the
-bench tools named below (`CONFIG_OPAD_HALL_BENCH`, `hall_bench.c`, `scripts/hall_bench.py`) were removed; `git log` has them. The
+bench tools named below (`CONFIG_OPAD_HALL_BENCH`, `hall_bench.c`, `scripts/hall_bench.py`) were removed, and so was `hardware/pcb/V1`; commit `aaabc1a` has them (`docs/history/2026-11-30-prototype-hardware-removed.md`). The
 current module and its decisions are in
 `docs/specs/v2-hall-effect-decisions.md` and
 `docs/explanation/hall-effect.md`. The rest stands as it was written.

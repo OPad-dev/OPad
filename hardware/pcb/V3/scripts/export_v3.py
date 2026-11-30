@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check and export the OPad V3 boards (V1's export_production.py, with a JLCPCB-model CPL).
+"""Check and export the OPad V3 boards (export_production.py, with a JLCPCB-model CPL).
 
-The checks and files are V1's: ERC, DRC with schematic parity and refilled
-zones (stop on any problem), Gerbers, drills, BOM, CPL, PCBWay variant, PDFs,
-STEP, renders. The difference is the CPL: instead of KiCad's footprint origin
+The checks and files are export_production.py's: ERC, DRC with schematic
+parity and refilled zones (stop on any problem), Gerbers, drills, BOM, CPL,
+PCBWay variant, PDFs, STEP, renders. The difference is the CPL: instead of KiCad's footprint origin
 and rotation plus hand-kept fixes, every LCSC part is placed by fitting
 JLCPCB's own footprint of that part (LCSC product API, hardware/verify/
 opadverify/jlc.py) onto our pads, so its preview needs no turning. Parts
@@ -23,16 +23,12 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 V3 = os.path.dirname(HERE)
 ROOT = os.path.normpath(os.path.join(V3, "..", "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(V3), "V1", "scripts"))
+sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "hardware", "verify"))
 import export_production as ep  # noqa: E402
 from opadverify import board as B  # noqa: E402
 from opadverify import jlc  # noqa: E402
 
-ep.V1 = V3
-ep.BOARDS = [("Carrier", "carrier_v3"), ("USB", "usb_v3"), ("MX", "mx_input_v3"), ("HE", "he_input_v3")]
-ep.ACCEPTED_WARNINGS = set()
-ep.ACCEPTED_ERC = set()
 TOL = 0.35        # mm, model pad centre to our pad centre
 # The same for a model pad with no number of ours (a mechanical tab), where a part's JLCPCB model is known
 # to differ from the maker's drawing: the AFA07-S08 model draws its nails 0.63 mm nearer the contacts

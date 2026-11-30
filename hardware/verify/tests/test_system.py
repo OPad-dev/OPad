@@ -36,8 +36,8 @@ WAVESHARE = {
 ADC1 = set(range(1, 11))          # ESP32-S3 ADC1 channels are GPIO1-GPIO10
 SERIES = ("R", "FB")              # series parts a signal passes through on the carrier (33R, ferrites)
 
-# Module ID classes and the firmware cut-offs between them (brief 4.2)
-CUTS = [0.12, 0.68, 1.35, 1.95, 2.6]
+# The firmware's cut-offs round the module ID classes (firmware/main/input/module_id.h)
+CUTS = [1.35, 1.95, 2.6]
 
 
 def load(name):

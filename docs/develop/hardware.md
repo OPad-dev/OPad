@@ -13,9 +13,9 @@ The OPad that is sold is **OPad V1**; its boards and case are the **V3** revisio
 
 | Generation | Carrier Board | Cable Type | Key Modules | ADC & Sensor Architecture | Status |
 |---|---|---|---|---|---|
-| **V1** | Controller carrier V1 (headers P1/P2) | 8-pin JST SH (1.0 mm) | MX V1 (2-key), HE V1.1 (2-key) | Analog DRV5055A3 voltages routed over cable to ESP32-S3 internal ADC1. | Superseded ([/hardware/pcb/V1/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V1/README.md)) |
-| **V2** | Controller carrier V1 | 8-pin JST SH (1.0 mm) | HE V2 (3-key) | On-module TI ADS7038 12-bit SPI ADC. | Designed, never built; superseded by V3 ([/hardware/pcb/V2/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V2/README.md)) |
 | **V3** | Controller carrier V3 + USB Board V3 | 14-way 1.0 mm type B FFC (module), 8-way 1.0 mm type A FFC (USB) | MX V3 (3-key), HE V3 (3-key) | On-module TI **ADS7028** 12-bit SPI ADC, **LP5907** 3.3 V LDO from 5 V VBUS, 3x3 mm sensor ground keepouts. | Current; built and working on the bench ([/hardware/pcb/V3/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V3/README.md)) |
+
+The boards before V3 (the V1 carrier and two-key modules on an 8-pin JST cable, and the HE V2 module, never built) were prototypes. Their files were removed on 2026-11-30 and are in the git history at commit `aaabc1a` ([/docs/history/2026-11-30-prototype-hardware-removed.md](https://github.com/OPad-dev/OPad/blob/main/docs/history/2026-11-30-prototype-hardware-removed.md)). The pad reads no keys from a prototype module (`firmware/main/input/module_id.h`).
 
 ## V3 boards
 
@@ -84,7 +84,7 @@ Parametric OpenSCAD enclosure files live in [/hardware/3d/README.md](https://git
 
 [/hardware/verify/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/verify/README.md) checks generated Gerbers, drill files, BOMs, and JLCPCB CPL models against golden netlists and runs cable-reversal net tracing (`test_system.py`).
 
-It exists because HE V1.0 shipped with a mirrored SOT-23 footprint that ERC, DRC and the assembler all passed: the checker rebuilds connectivity from the Gerber copper instead of trusting KiCad, and compares every footprint with the datasheet drawing and with JLCPCB's own part model at the CPL position.
+It exists because the first Hall Effect prototype shipped with a mirrored SOT-23 footprint that ERC, DRC and the assembler all passed: the checker rebuilds connectivity from the Gerber copper instead of trusting KiCad, and compares every footprint with the datasheet drawing and with JLCPCB's own part model at the CPL position.
 
 ```bash
 python3 -m venv .tools/venv && .tools/venv/bin/pip install -r hardware/verify/requirements.txt

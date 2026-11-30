@@ -7,8 +7,12 @@
 | MX input module V3 | `MX/` | 71.05 × 24.0 mm, 3 keys | Built; works on the bench (2026-11-20) |
 | HE input module V3 | `HE/` | 71.05 × 24.0 mm, 3 keys | Built; works on the bench (2026-11-20) |
 
-These replace every V1/V2 board (decisions H10–H18 and section 4.2 in
-`docs/specs/hardware-redesign-brief.md`). They are built and run on the owner's
+These replace every earlier board (decisions H10–H18 and section 4.2 in
+`docs/specs/hardware-redesign-brief.md`). The earlier ones, the V1 carrier and
+modules and the HE V2 module, were prototypes; their files left the tree on
+2026-11-30 and are in the git history at `aaabc1a`
+(`docs/history/2026-11-30-prototype-hardware-removed.md`). "V1", "V1.1" and
+"V2" below name those boards. They are built and run on the owner's
 bench with the firmware on `main`: board test, three keys on both modules, HE V3
 calibration, key 3 and latency (`docs/testing-checklist.md` HW-06 to HW-15, and
 `docs/history/2026-11-20-v3-modules-handoff.md`). An MX V3 module on a turned-over
@@ -102,9 +106,11 @@ V3/
 ├── Carrier/ USB/ MX/ HE/  KiCad projects, route.json (stitching vias, power track widths), production/
 └── scripts/
     ├── v3lib.py         library: footprints, symbols
+    ├── boardgen.py      what a KiCad project is built with (netlist part, board, project file)
     ├── generate_v3.py   schematics and placed boards (overwrites the routing)
     ├── route_v3.py      Freerouting 1.9.0, retried until DRC has no error and nothing unconnected
-    └── export_v3.py     V1's export_production.py checks and files, with the JLCPCB-model CPL
+    ├── export_production.py  ERC, DRC with parity, then Gerbers, drills, BOM, PCBWay files, PDFs, STEP, renders
+    └── export_v3.py     runs export_production.py with the JLCPCB-model CPL
 ```
 
 ```

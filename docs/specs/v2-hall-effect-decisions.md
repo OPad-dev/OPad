@@ -72,7 +72,8 @@ limits what the HE backend can add to internal RAM.
   1 ms USB poll. Measurements: `docs/hardware/components/ads7028.md`.
 - **Earlier decision:** ADC1 continuous (DMA) on the ESP32, two keys, 64 000
   conversions/s in 250 µs frames. Its firmware path was removed with the
-  prototype modules; `git log` has it.
+  prototype modules; commit `aaabc1a` has it
+  (`docs/history/2026-11-30-prototype-hardware-removed.md`).
 - **Backend as built (`he_backend.c`):** a GPTimer wakes the sampler task
   (`he_spi`, core 0, `configMAX_PRIORITIES - 1`, IRAM) every frame; it steps
   the engine and reports a key change itself (`on_spi_frame`, `publish`).
@@ -168,7 +169,7 @@ Three DRV5055A3 sensors and a TI ADS7028 ADC on the module, read over SPI3
 (`firmware/main/input/ads7028.c`, `docs/hardware/components/ads7028.md`).
 The earlier text, "DRV5055A3, ADC1, V1.1 HE board, no external ADC unless a
 measured limit requires it", met that limit: the analog lines picked up
-noise on the module cable (`hardware/pcb/V2/README.md`). A sensor's magnet
+noise on the module cable (`hardware/pcb/V2/README.md` at commit `aaabc1a`). A sensor's magnet
 may face either way (D7).
 
 ### D6 — USB delivery — Confirmed

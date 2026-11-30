@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check and export the OPad V1 boards for JLCPCB / PCBWay.
+"""Check and export the OPad boards for JLCPCB / PCBWay. Run it through export_v3.py,
+which replaces the CPL step.
 
 For each board this runs ERC, DRC with schematic parity (and stops on any error), then writes
 <board dir>/production/:
@@ -13,9 +14,6 @@ and <board dir>/production/pcbway/:
   <project>-BOM-PCBWay.csv       PCBWay BOM template columns
   <project>-centroid-PCBWay.csv  Designator, Mid X, Mid Y, Layer, Rotation
 
-AISLER reads the parts from the board itself: export_aisler.py writes that package.
-
-Usage: python3 hardware/pcb/V1/scripts/export_production.py [MX] [HE] [Carrier]   (default: all)
 """
 
 import csv
@@ -28,8 +26,8 @@ import tempfile
 import zipfile
 from collections import OrderedDict
 
-V1 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOARDS = [("MX", "mx_input_v1"), ("HE", "he_input_v1"), ("Carrier", "controller_carrier_v1")]
+V3 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BOARDS = [("Carrier", "carrier_v3"), ("USB", "usb_v3"), ("MX", "mx_input_v3"), ("HE", "he_input_v3")]
 GERBER_LAYERS = "F.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts"
 
 # JLCPCB places a part by its body centre and its own 0 deg orientation, while KiCad's position
@@ -40,14 +38,9 @@ JLC_CPL_FIXES = {
     "PinSocket_1x14_P2.54mm_Vertical": 90,
 }
 
-# DRC warnings that may be accepted. The MX board's footprint copies were placed
-# before lib/opad.pretty was rewritten by gen_library.py (same pads, different
-# description and graphics), and that board is built and working, so the copies
-# in the board are the reference and the mismatch is informational.
-ACCEPTED_WARNINGS = {"lib_footprint_mismatch"}
-# The same for the symbols embedded in the MX schematic (R, C) against the
-# regenerated lib/opad.kicad_sym: pins and numbers match, graphics differ.
-ACCEPTED_ERC = {"lib_symbol_mismatch"}
+# DRC warnings and ERC violations that may be accepted: none
+ACCEPTED_WARNINGS = set()
+ACCEPTED_ERC = set()
 
 
 def run(*args):
@@ -194,9 +187,9 @@ def main():
     for directory, project in BOARDS:
         if directory not in wanted:
             continue
-        base = os.path.join(V1, directory, project)
+        base = os.path.join(V3, directory, project)
         sch, pcb = base + ".kicad_sch", base + ".kicad_pcb"
-        out = os.path.join(V1, directory, "production")
+        out = os.path.join(V3, directory, "production")
         os.makedirs(out, exist_ok=True)
         problems, accepted = check(sch, pcb, out)
         print("%s: %d problem(s), %d accepted warning(s)" % (project, len(problems), accepted))

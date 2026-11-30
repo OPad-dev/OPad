@@ -1,6 +1,6 @@
-"""Break the HE V2 fab files on purpose and check the checker notices.
+"""Break the HE V3 fab files on purpose and check the checker notices.
 
-Each case copies the V2 files, makes one kind of mistake a real board could
+Each case copies the HE V3 files, makes one kind of mistake a real board could
 ship with, and asserts that the checker reports an ERROR in the expected
 section. The unmodified files must pass with no error. Run:
 
@@ -22,13 +22,13 @@ sys.path.insert(0, os.path.dirname(HERE))
 from opadverify import check  # noqa: E402
 from opadverify.copper import Copper  # noqa: E402
 
-GOLDEN = os.path.join(os.path.dirname(HERE), "golden", "he_v2.toml")
-V2 = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "pcb", "V2", "HE"))
-PCB = os.path.join(V2, "he_input_v2.kicad_pcb")
-JLC = os.path.join(V2, "production", "jlcpcb")
-GERBERS = os.path.join(JLC, "he_input_v2-gerbers.zip")
-CPL = os.path.join(JLC, "he_input_v2-CPL-JLCPCB.csv")
-BOM = os.path.join(JLC, "he_input_v2-BOM-JLCPCB.csv")
+GOLDEN = os.path.join(os.path.dirname(HERE), "golden", "he_v3.toml")
+HE = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "pcb", "V3", "HE"))
+PCB = os.path.join(HE, "he_input_v3.kicad_pcb")
+JLC = os.path.join(HE, "production", "jlcpcb")
+GERBERS = os.path.join(JLC, "he_input_v3-gerbers.zip")
+CPL = os.path.join(JLC, "he_input_v3-CPL-JLCPCB.csv")
+BOM = os.path.join(JLC, "he_input_v3-BOM-JLCPCB.csv")
 
 
 def read_zip(path):
@@ -125,7 +125,7 @@ def main():
         ok = (not got) if want is None else (want in got)
         results.append((ok, name, want, got, rep))
 
-    case("unmodified V2 passes", None)
+    case("unmodified HE V3 passes", None)
 
     files = read_zip(GERBERS)
     drop_track(files, "/CS")
@@ -148,7 +148,7 @@ def main():
     case("missing signal vias split nets", "nets", gerbers=p)
 
     text = open(PCB).read()
-    # mirror U2's footprint: swap its pad 1 and pad 2 positions, like V1.0
+    # mirror U2's footprint: swap its pad 1 and pad 2 positions, as the first prototype had it
     start = text.index('(property "Reference" "U2"')
     fp_start = text.rindex("(footprint", 0, start)
     seg = text[fp_start:text.index("(footprint", start)]
@@ -157,7 +157,7 @@ def main():
     new = seg.replace(p1.group(0), p1.group(0).replace("(at %s %s" % p1.groups(), "(at %s %s" % p2.groups()), 1)
     new = new.replace(p2.group(0), p2.group(0).replace("(at %s %s" % p2.groups(), "(at %s %s" % p1.groups()), 1)
     p = os.path.join(tmp, "mirror.kicad_pcb"); open(p, "w").write(text[:fp_start] + new + text[fp_start + len(seg):])
-    case("a mirrored SOT-23 footprint (the V1.0 error) is caught", "handedness", pcb=p)
+    case("a mirrored SOT-23 footprint (the first prototype's error) is caught", "handedness", pcb=p)
 
     g = open(GOLDEN).read().replace('SCLK = "SCLK", SDI = "MOSI"', 'SCLK = "MOSI", SDI = "SCLK"')
     gp = os.path.join(os.path.dirname(GOLDEN), "_swapped.toml"); open(gp, "w").write(g)
@@ -175,7 +175,8 @@ def main():
     p = os.path.join(tmp, "rot.csv")
     with open(p, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
-    case("the ADC rotated 90 deg in the CPL", "assembly", cpl=p)
+    # This board's CPL follows JLCPCB's own models (cpl_from = "jlc"), so they judge its rotation
+    case("the ADC rotated 90 deg in the CPL", "jlc", cpl=p, no_jlc=False)
 
     files = read_zip(GERBERS)
     name = [n for n in files if n.endswith("-B_Mask.gbs")][0]
@@ -186,7 +187,7 @@ def main():
     p = os.path.join(tmp, "mask.zip"); write_zip(files, p)
     case("no solder-mask opening on the ADC's exposed pad", "landing", gerbers=p)
 
-    bom = open(BOM).read().replace("C2876384", "C2871580X")
+    bom = open(BOM).read().replace("C880341", "C880341X")
     p = os.path.join(tmp, "bom.csv"); open(p, "w").write(bom)
     case("a wrong LCSC number in the BOM", "assembly", bom=p)
 

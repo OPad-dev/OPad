@@ -33,8 +33,7 @@ sys.path.insert(0, HERE)
 import v3lib  # noqa: E402
 
 V3 = v3lib.V3
-sys.path.insert(0, os.path.join(v3lib.PCB, "V1", "scripts"))
-import generate_boards as g1  # noqa: E402
+import boardgen as g1  # noqa: E402
 
 REV = "V3.0"
 DATE = "2026-10-23"
@@ -258,7 +257,7 @@ def build(name, project, title, parts, outline, holes, notes, flags, extra=None,
 # -----------------------------------------------------------------------------
 # Carrier
 # -----------------------------------------------------------------------------
-# KiCad frame of the V1 carrier (hardware/pcb/V1/README.md): the Waveshare
+# KiCad frame, as on the prototype carrier: the Waveshare
 # outline is x 100..135, y 100..148.2; P2 (front) at x 102.26, P1 (rear) at
 # x 132.74, pin 1 at y 107.59 at the non-USB end (small y). Case: KiCad +X is
 # the rear, +Y the right (USB end). P1's sockets fill the rear edge, so the USB

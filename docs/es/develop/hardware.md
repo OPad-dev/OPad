@@ -13,9 +13,9 @@ El OPad que se vende es el **OPad V1**; sus placas y su carcasa son la revisión
 
 | Generación | Placa carrier | Tipo de cable | Módulos de teclas | Arquitectura de ADC y sensores | Estado |
 |---|---|---|---|---|---|
-| **V1** | Carrier de controlador V1 (conectores P1/P2) | JST SH de 8 pines (1,0 mm) | MX V1 (2 teclas), HE V1.1 (2 teclas) | Tensiones analógicas de los DRV5055A3 llevadas por el cable hasta el ADC1 interno del ESP32-S3. | Sustituida ([/hardware/pcb/V1/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V1/README.md)) |
-| **V2** | Carrier de controlador V1 | JST SH de 8 pines (1,0 mm) | HE V2 (3 teclas) | ADC SPI TI ADS7038 de 12 bits en el módulo. | Diseñada, nunca fabricada; sustituida por V3 ([/hardware/pcb/V2/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V2/README.md)) |
 | **V3** | Carrier de controlador V3 + placa USB V3 | FFC tipo B de 14 vías y 1,0 mm (módulo), FFC tipo A de 8 vías y 1,0 mm (USB) | MX V3 (3 teclas), HE V3 (3 teclas) | ADC SPI TI **ADS7028** de 12 bits en el módulo, LDO **LP5907** de 3,3 V desde los 5 V de VBUS, zonas de exclusión de masa de 3x3 mm bajo los sensores. | Actual; fabricada y funcionando en el banco de pruebas ([/hardware/pcb/V3/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/pcb/V3/README.md)) |
+
+Las placas anteriores a V3 (el carrier V1 y los módulos de dos teclas con cable JST de 8 pines, y el módulo HE V2, que nunca se fabricó) fueron prototipos. Sus ficheros se eliminaron el 2026-11-30 y están en el historial de git, en el commit `aaabc1a` ([/docs/history/2026-11-30-prototype-hardware-removed.md](https://github.com/OPad-dev/OPad/blob/main/docs/history/2026-11-30-prototype-hardware-removed.md)). El pad no lee teclas de un módulo prototipo (`firmware/main/input/module_id.h`).
 
 ## Placas V3
 
@@ -84,7 +84,7 @@ Los archivos paramétricos de la carcasa en OpenSCAD están en [/hardware/3d/REA
 
 [/hardware/verify/README.md](https://github.com/OPad-dev/OPad/blob/main/hardware/verify/README.md) comprueba los Gerber, los archivos de taladro, las BOM y los modelos CPL de JLCPCB generados contra netlists de referencia, y traza las redes con el cable invertido (`test_system.py`).
 
-Existe porque HE V1.0 salió con una huella SOT-23 reflejada que pasó el ERC, el DRC y al montador: el comprobador reconstruye la conectividad a partir del cobre de los Gerber en lugar de fiarse de KiCad, y compara cada huella con el dibujo de la hoja de datos y con el propio modelo de pieza de JLCPCB en la posición del CPL.
+Existe porque el primer prototipo Hall Effect salió con una huella SOT-23 reflejada que pasó el ERC, el DRC y al montador: el comprobador reconstruye la conectividad a partir del cobre de los Gerber en lugar de fiarse de KiCad, y compara cada huella con el dibujo de la hoja de datos y con el propio modelo de pieza de JLCPCB en la posición del CPL.
 
 ```bash
 python3 -m venv .tools/venv && .tools/venv/bin/pip install -r hardware/verify/requirements.txt

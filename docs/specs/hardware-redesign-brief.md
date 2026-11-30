@@ -3,6 +3,8 @@ title: "Hardware Redesign Brief: V3 Boards"
 description: "Design brief and lessons learned from V1/V2 leading to the V3 carrier and module architecture."
 ---
 
+**2026-11-30:** `hardware/pcb/V1` and `hardware/pcb/V2`, named below, were removed on 2026-11-30: read them at commit `aaabc1a` (`docs/history/2026-11-30-prototype-hardware-removed.md`).
+
 **Written:** 2026-10-23, at the end of the HE phantom-press investigation
 and the HE V2 design. **Purpose:** the starting point for a full redesign of
 all OPad boards (carrier, MX module, HE module, case), so a new session can

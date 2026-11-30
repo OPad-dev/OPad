@@ -2,8 +2,9 @@
 
 Every footprint new in V3 is drawn from its maker's land pattern, and its pad
 positions agree with JLCPCB's own model of the LCSC part (LCSC product API,
-checked by hardware/verify). Footprints that V1/V2 already proved on built
-boards are copied unchanged.
+checked by hardware/verify). The footprints in KEPT were proved on the boards
+built before V3 and are kept in lib/ as they were, not drawn here; so are the
+R, C and PWR_FLAG symbols.
 
 Sources:
 - FFC: JUSHUO AFA07-S**F*-** customer drawing (LCSC C262720 and C262714
@@ -24,23 +25,18 @@ Sources:
 """
 
 import os
-import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 V3 = os.path.dirname(HERE)
-PCB = os.path.dirname(V3)
-V1LIB = os.path.join(PCB, "V1", "lib")
-V2LIB = os.path.join(PCB, "V2", "lib")
 LIB = os.path.join(V3, "lib")
 FP_LIB = os.path.join(LIB, "opad.pretty")
 SYM_LIB = os.path.join(LIB, "opad.kicad_sym")
 
-COPIED = {
-    V1LIB: ["C_0603_1608Metric", "R_0603_1608Metric", "SOT-23", "MountingHole_2.2mm_M2",
-            "SW_MX_Hall_PlateMount_SolidCentre", "Kailh_CPG151101S11_MX_Hotswap_Bottom",
-            "PinSocket_1x14_P2.54mm_Vertical"],
-    V2LIB: ["L_0603_1608Metric", "WQFN-16-1EP_3x3mm_P0.5mm_EP1.68mm"],
-}
+# Footprints kept in lib/opad.pretty as files: write_library leaves them alone
+KEPT = ["C_0603_1608Metric", "R_0603_1608Metric", "SOT-23", "MountingHole_2.2mm_M2",
+        "SW_MX_Hall_PlateMount_SolidCentre", "Kailh_CPG151101S11_MX_Hotswap_Bottom",
+        "PinSocket_1x14_P2.54mm_Vertical", "L_0603_1608Metric",
+        "WQFN-16-1EP_3x3mm_P0.5mm_EP1.68mm"]
 
 FFC14 = "FFC_JUSHUO_AFA07-S14FCA_1x14-1MP_P1.0mm_Horizontal"
 FFC8 = "FFC_JUSHUO_AFA07-S08FCA_1x08-1MP_P1.0mm_Horizontal"
@@ -186,7 +182,7 @@ NEW = {FFC14: ffc14, FFC8: ffc8, USBC: usb_c, SOT236: sot23_6, SOT235: sot23_5, 
 
 
 # -----------------------------------------------------------------------------
-# Symbols: R and C from V1, everything else a box with typed pins
+# Symbols: R and C as kept in the library, everything else a box with typed pins
 # -----------------------------------------------------------------------------
 
 def _font():
@@ -253,19 +249,17 @@ SYMBOLS = {
     "Socket14": box("Socket14", "J", "PinSocket_1x14_P2.54mm_Vertical", "1x14 socket for a Waveshare header",
                     [("%d" % k, str(k), P) for k in range(1, 8)], [("%d" % k, str(k), P) for k in range(8, 15)]),
     "TestPoint": box("TestPoint", "TP", "TestPoint_Pad_1.0x1.0mm", "Bare test pad", [("1", "1", P)], []),
-    "PWR_FLAG": None,     # copied from V1
+    "PWR_FLAG": None,     # kept in the library
 }
 
 
 def write_library():
-    os.makedirs(FP_LIB, exist_ok=True)
-    for src, names in COPIED.items():
-        for n in names:
-            shutil.copy(os.path.join(src, "opad.pretty", n + ".kicad_mod"), FP_LIB)
+    for n in KEPT:
+        assert os.path.exists(os.path.join(FP_LIB, n + ".kicad_mod")), "kept footprint missing: " + n
     for n, fn in NEW.items():
         open(os.path.join(FP_LIB, n + ".kicad_mod"), "w").write(fn())
     import re
-    v1 = open(os.path.join(V1LIB, "opad.kicad_sym")).read()
+    kept = open(SYM_LIB).read()  # R, C and PWR_FLAG are carried over from the file as it is
 
     def block(text, name):
         start = text.index('(symbol "%s"' % name)
@@ -281,7 +275,7 @@ def write_library():
 
     out = ['(kicad_symbol_lib\n\t(version 20251024)\n\t(generator "opad")\n\t(generator_version "10.0")\n']
     for n in ("R", "C", "PWR_FLAG"):
-        out.append("\t" + block(v1, n) + "\n")
+        out.append("\t" + block(kept, n) + "\n")
     for n, text in SYMBOLS.items():
         if text:
             out.append(text)
