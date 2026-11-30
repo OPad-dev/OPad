@@ -43,6 +43,7 @@ A daemon that rejects the IPC handshake (for example a daemon of another app ver
 | Option | Help |
 |---|---|
 | `--json` | Print the result as JSON on stdout; progress and questions go to stderr |
+| `-V`, `--version` | Print version |
 | `-h`, `--help` | Print help |
 <!-- src: /desktop/cli/src/main.rs#Cli -->
 

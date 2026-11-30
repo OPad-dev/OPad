@@ -135,7 +135,7 @@ fn unwrapped(reply: &impl serde::Serialize) -> serde_json::Value {
 }
 
 #[derive(Parser)]
-#[command(name = "opadctl", about = "OPad from the command line")]
+#[command(name = "opadctl", version, about = "OPad from the command line")]
 struct Cli {
     #[arg(
         long,
