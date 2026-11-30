@@ -3,8 +3,9 @@
 
 Built while chasing phantom key presses on an HE pad
 (docs/history/2026-10-22-he-phantom-presses.md). A press counts as a phantom
-when its reading jumped more than SPIKE counts in the single frame (250 us)
-before it: a finger moves a key ~10 counts per frame at most.
+when its reading jumped more than SPIKE counts in the single frame before it
+(50 us; 250 us on the prototype module those logs came from): a finger moves
+a key ~10 counts per frame at most.
 
     scripts/he_debug_log.py summary  [LOG]          per boot: real and phantom presses
     scripts/he_debug_log.py table    [LOG] [BOOT]   per second around phantoms
