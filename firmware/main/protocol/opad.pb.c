@@ -21,6 +21,9 @@ PB_BIND(opad_DeviceStatus, opad_DeviceStatus, AUTO)
 PB_BIND(opad_HeCalibrationStatus, opad_HeCalibrationStatus, AUTO)
 
 
+PB_BIND(opad_HeHealth, opad_HeHealth, AUTO)
+
+
 PB_BIND(opad_ConfigPayload, opad_ConfigPayload, AUTO)
 
 

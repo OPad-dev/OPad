@@ -138,13 +138,18 @@ static void send_proto_progress(const he_runner_progress_t *prog, const he_calib
     case HE_RUNNER_SUCCESS:
         p.stage = opad_HeCalStage_HE_CAL_STAGE_SUCCESS;
         if (results) {
-            p.key1_rest = results[0].rest >= 0 ? (uint32_t)results[0].rest : 0;
-            p.key1_full = results[0].full >= 0 ? (uint32_t)results[0].full : 0;
-            p.key2_rest = results[1].rest >= 0 ? (uint32_t)results[1].rest : 0;
-            p.key2_full = results[1].full >= 0 ? (uint32_t)results[1].full : 0;
+            // As the host knows them, full above rest (he_params.h)
+            he_calibration_t r[HE_KEYS_MAX];
+            for (int k = 0; k < HE_KEYS_MAX; k++) {
+                r[k] = he_cal_rising(&results[k]);
+            }
+            p.key1_rest = r[0].rest >= 0 ? (uint32_t)r[0].rest : 0;
+            p.key1_full = r[0].full >= 0 ? (uint32_t)r[0].full : 0;
+            p.key2_rest = r[1].rest >= 0 ? (uint32_t)r[1].rest : 0;
+            p.key2_full = r[1].full >= 0 ? (uint32_t)r[1].full : 0;
             if (prog->keys > 2) {
-                p.key3_rest = results[2].rest >= 0 ? (uint32_t)results[2].rest : 0;
-                p.key3_full = results[2].full >= 0 ? (uint32_t)results[2].full : 0;
+                p.key3_rest = r[2].rest >= 0 ? (uint32_t)r[2].rest : 0;
+                p.key3_full = r[2].full >= 0 ? (uint32_t)r[2].full : 0;
             }
         }
         break;

@@ -1,10 +1,10 @@
 #pragma once
 
 /*
- * Hall Effect V3 readings: the module's ADS7028 over SPI (input/ads7028.h),
- * one frame every HE_SPI_FRAME_US (50 us, 20 kHz) for he_backend.c, five times
- * V1's ADC DMA frame rate; he_backend.c hands calibration one frame in five,
- * so it still counts samples at 4 kHz.
+ * Hall Effect readings: the module's ADS7028 over SPI (input/ads7028.h), one
+ * frame every HE_SPI_FRAME_US (50 us, 20 kHz) for he_backend.c, which hands
+ * calibration one frame in five (4 kHz, what its sample-count windows are
+ * written for).
  *
  * A GPTimer alarm wakes the sampler task (core 0, the key path's priority)
  * every frame. The ADC runs its auto-sequence over AIN3/AIN4/AIN5 with each
@@ -26,19 +26,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
-#include "input/he_frame.h"
+#include "input/he_spi_frame.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// 20 kHz: the fastest period that divides V1's 250 us (calibration's 4 kHz)
-// and leaves core 0 room for USB. Measured in docs/hardware/components/ads7028.md.
+// 20 kHz: the fastest period that divides calibration's 250 us (4 kHz) and
+// leaves core 0 room for USB. Measured in docs/hardware/components/ads7028.md.
 #define HE_SPI_FRAME_US 50
-#define HE_SPI_KEYS     3
 
-/** Called from the sampler task with each frame (keys 1 and 2 in f). */
-typedef void (*he_spi_frame_cb_t)(const he_frame_t *f, const int32_t raw[HE_SPI_KEYS], int64_t now_us);
+/** Called from the sampler task with each frame. */
+typedef void (*he_spi_frame_cb_t)(const he_frame_t *f, int64_t now_us);
 
 typedef struct {
     uint32_t frames;

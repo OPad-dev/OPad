@@ -2,8 +2,6 @@
 
 #include <stddef.h>
 
-#define ADC_RAW_MAX 4095  // 12-bit
-
 static uint16_t clamp_pct(uint16_t v, uint32_t *result)
 {
     if (v > HE_PCT_FULL) {
@@ -39,7 +37,7 @@ uint32_t he_params_build(const he_key_settings_t *s, const he_calibration_t *cal
     if (lim->min_movement < 1 || lim->min_top_reset < 1) {
         return HE_PARAMS_BAD_LIMITS;
     }
-    if (cal->rest < 0 || cal->full > ADC_RAW_MAX || cal->full <= cal->rest) {
+    if (cal->rest < 0 || cal->full > HE_RAW_MAX || cal->full <= cal->rest) {
         return HE_PARAMS_BAD_CALIBRATION;
     }
 

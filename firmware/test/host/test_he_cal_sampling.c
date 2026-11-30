@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include "input/he_cal_runner.h"
 
-// Two-key (V1) wrappers for the 3-key API (HE_KEYS_MAX)
+// Two-key wrappers for the 3-key API (HE_KEYS_MAX)
 static inline bool feed2(he_cal_runner_t *r, int32_t raw0, int32_t raw1)
 {
     const int32_t raw[HE_KEYS_MAX] = {raw0, raw1, 0};

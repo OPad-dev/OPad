@@ -24,43 +24,9 @@ menu "OPad Testing and Benchmark"
         help
             Stage B latency benchmarking: CDC task runs, but display updates are disabled.
 
-    config OPAD_HALL_BENCH
-        bool "Hall bench: stream the HE module's raw sensor readings over CDC"
-        default n
-        help
-            V2-0 measurement build (docs/specs/v2-rapid-trigger.md). Streams
-            text over the CDC port, so opad-daemon must be stopped. Read it with
-            scripts/hall_bench.py.
-
-    config OPAD_HE_BACKEND
-        bool "Hall Effect key input (experimental)"
-        default n
-        depends on !OPAD_HALL_BENCH
-        select ADC_CONTINUOUS_ISR_IRAM_SAFE
-        help
-            With the HE module fitted, read both keys through ADC1 continuous
-            DMA and the rapid-trigger engine instead of turning key input off.
-            Uncalibrated, provisional thresholds only, not validated on a pad
-            yet (docs/specs/v2-hall-effect-decisions.md). MX pads are not
-            affected: nothing here runs unless the HE module is detected at
-            boot. Selects the IRAM-safe ADC interrupt, so frames keep coming
-            while flash is written.
-
-    config OPAD_HE_TRACE
-        bool "Hall Effect trace: stream every raw conversion over CDC"
-        default n
-        depends on OPAD_HE_BACKEND
-        help
-            Measurement build for the rapid-trigger noise floor (OPEN A in
-            docs/specs/v2-hall-effect-decisions.md). Streams ~150 KB/s of
-            binary over the CDC port, so opad-daemon must let go of it; record
-            with scripts/he_trace.py. Latency measured in this build does not
-            count.
-
     config OPAD_HE_DEBUG
         bool "Hall Effect debug firmware: log every press, readings and ADC health"
         default n
-        depends on OPAD_HE_BACKEND && !OPAD_HE_TRACE
         help
             A debug firmware for chasing wrong presses on HE pads. Logs every
             press and release the engine makes with the readings just before

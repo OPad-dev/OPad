@@ -35,7 +35,7 @@ extern "C" {
 
 typedef struct {
     int64_t last_frame_us;
-    uint8_t keys;                    // keys watched: 2 (V1, he_health_init) or 3 (V3)
+    uint8_t keys;                    // keys watched: 2 after he_health_init, 3 on the pad
     int64_t last_valid_us[HE_KEYS_MAX];
     bool    key_faulted[HE_KEYS_MAX];
     int64_t fault_since_us[HE_KEYS_MAX];

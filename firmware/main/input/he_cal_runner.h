@@ -48,7 +48,7 @@ typedef struct {
 typedef struct {
     he_cal_capture_cfg_t cfg;
     he_runner_stage_t stage;
-    uint8_t keys;               // 2 (V1, the default) or 3 (V3)
+    uint8_t keys;               // 2 (the default) or 3 (the pad)
     he_cal_capture_t cap[HE_KEYS_MAX];
     he_cal_error_t error;
     uint8_t error_key;

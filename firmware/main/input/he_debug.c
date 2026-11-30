@@ -32,16 +32,25 @@ typedef struct {
     uint8_t key, ev, from, to;
 } edge_t;
 
-// Interrupt side: internal RAM, guarded by s_isr_lock
+#define KEYS HE_KEYS_MAX
+_Static_assert(KEYS == 3, "he_debug_isr_frame takes three readings");
+
+// Sampler side: internal RAM, guarded by s_isr_lock
 static portMUX_TYPE s_isr_lock = portMUX_INITIALIZER_UNLOCKED;
-static DRAM_ATTR int16_t s_hist[2][HIST];
+static DRAM_ATTR int16_t s_hist[KEYS][HIST];
 static DRAM_ATTR uint8_t s_hist_at;
 static DRAM_ATTR edge_t s_edges[EDGE_RING];
 static DRAM_ATTR uint8_t s_edge_head, s_edge_tail;
 static DRAM_ATTR uint32_t s_edges_lost;
-static DRAM_ATTR int32_t s_min[2] = {INT32_MAX, INT32_MAX}, s_max[2] = {INT32_MIN, INT32_MIN};
-static DRAM_ATTR int64_t s_sum[2];
-static DRAM_ATTR uint32_t s_n[2];
+// Per second and key: the readings' range and mean, and the largest change
+// from one frame to the next (a finger moves a reading a few counts in 50 us;
+// a spike jumps)
+static DRAM_ATTR int32_t s_min[KEYS] = {INT32_MAX, INT32_MAX, INT32_MAX};
+static DRAM_ATTR int32_t s_max[KEYS] = {INT32_MIN, INT32_MIN, INT32_MIN};
+static DRAM_ATTR int64_t s_sum[KEYS];
+static DRAM_ATTR uint32_t s_n[KEYS];
+static DRAM_ATTR int32_t s_last[KEYS] = {-1, -1, -1};
+static DRAM_ATTR int32_t s_step[KEYS];
 
 // Task side: formatted lines, guarded by s_line_lock
 static portMUX_TYPE s_line_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -49,19 +58,24 @@ static he_debug_line_t *s_lines;
 static size_t s_line_cap, s_line_head, s_line_count;
 static uint32_t s_lines_lost;
 
-void IRAM_ATTR he_debug_isr_frame(int32_t raw0, int32_t raw1)
+void IRAM_ATTR he_debug_isr_frame(const int32_t raw[3])
 {
-    const int32_t raw[2] = {raw0, raw1};
     portENTER_CRITICAL_ISR(&s_isr_lock);
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < KEYS; k++) {
         s_hist[k][s_hist_at] = (int16_t)raw[k];
         if (raw[k] < 0) {
+            s_last[k] = -1;
             continue;
         }
         if (raw[k] < s_min[k]) s_min[k] = raw[k];
         if (raw[k] > s_max[k]) s_max[k] = raw[k];
         s_sum[k] += raw[k];
         s_n[k]++;
+        if (s_last[k] >= 0) {
+            int32_t step = raw[k] > s_last[k] ? raw[k] - s_last[k] : s_last[k] - raw[k];
+            if (step > s_step[k]) s_step[k] = step;
+        }
+        s_last[k] = raw[k];
     }
     s_hist_at = (uint8_t)((s_hist_at + 1) % HIST);
     portEXIT_CRITICAL_ISR(&s_isr_lock);
@@ -86,7 +100,7 @@ void IRAM_ATTR he_debug_isr_edge(uint8_t key, he_rt_event_t ev, he_rt_state_t fr
         // The newest HE_DEBUG_PRE frames, oldest first; the current frame was
         // already recorded by he_debug_isr_frame
         for (int i = 0; i < HE_DEBUG_PRE; i++) {
-            e->pre[i] = s_hist[key & 1][(s_hist_at + HIST - HE_DEBUG_PRE + i) % HIST];
+            e->pre[i] = s_hist[key < KEYS ? key : 0][(s_hist_at + HIST - HE_DEBUG_PRE + i) % HIST];
         }
         s_edge_head = next;
     }
@@ -154,11 +168,12 @@ bool he_debug_pending(void)
     return pending;
 }
 
+// The calibrated rest as the engine sees it (mirrored with the readings)
 static int32_t rest_of(uint8_t key)
 {
     he_calibration_t cal;
     he_cal_get(key, &cal);
-    return cal.rest;
+    return he_cal_rising(&cal).rest;
 }
 
 static int clamp999(int32_t v)
@@ -233,7 +248,7 @@ static void debug_task(void *arg)
     uint32_t prev_reads = touch_retry_debug_reads();
     he_debug_line("he.touch", 1, "controller %s", touch_retry_debug_int_wakeup() ? "INT wake" : "polled at 100 Hz");
     he_debug_line("he.ctx", 1, "debug log started, state %s", state_name(last_state));
-    for (uint8_t k = 0; k < 2; k++) {
+    for (uint8_t k = 0; k < KEYS; k++) {
         he_rt_params_t p;
         he_backend_debug_params(k, &p);
         he_debug_params(k, &p);  // the thresholds it booted with
@@ -279,38 +294,43 @@ static void debug_task(void *arg)
         }
         next_sec += 1000000;
 
-        int32_t mn[2], mx[2], avg[2];
+        int32_t mn[KEYS], mx[KEYS], avg[KEYS], step[KEYS];
         uint32_t lost_edges;
         portENTER_CRITICAL(&s_isr_lock);
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < KEYS; k++) {
             mn[k] = s_min[k];
             mx[k] = s_max[k];
             avg[k] = s_n[k] ? (int32_t)(s_sum[k] / s_n[k]) : INT32_MIN;
+            step[k] = s_step[k];
             s_min[k] = INT32_MAX;
             s_max[k] = INT32_MIN;
             s_sum[k] = 0;
             s_n[k] = 0;
+            s_step[k] = 0;
         }
         lost_edges = s_edges_lost;
         portEXIT_CRITICAL(&s_isr_lock);
-        int32_t r0 = rest_of(0), r1 = rest_of(1);
-        if (avg[0] != INT32_MIN && avg[1] != INT32_MIN) {
-            he_debug_line("he.sec", 1, "K1 %+d..%+d avg%+d K2 %+d..%+d avg%+d", clamp999(mn[0] - r0),
-                          clamp999(mx[0] - r0), clamp999(avg[0] - r0), clamp999(mn[1] - r1),
-                          clamp999(mx[1] - r1), clamp999(avg[1] - r1));
-        } else {
-            he_debug_line("he.sec", 2, "no readings this second");
+        // One line per key: range and mean against its rest, and the largest
+        // change between two frames
+        for (uint8_t k = 0; k < KEYS; k++) {
+            if (avg[k] == INT32_MIN) {
+                he_debug_line("he.sec", 2, "K%u no readings this second", k + 1);
+                continue;
+            }
+            int32_t r = rest_of(k);
+            he_debug_line("he.sec", 1, "K%u %+d..%+d avg%+d step%d", k + 1, clamp999(mn[k] - r),
+                          clamp999(mx[k] - r), clamp999(avg[k] - r), clamp999(step[k]));
         }
 
         he_backend_stats_t s;
         he_backend_get_stats(&s);
         he_debug_line("he.adc", (s.key_faults != prev.key_faults || s.stalls != prev.stalls) ? 2 : 1,
-                      "fr%lu late%lu gap%lu forg%lu rail%lu flt%lu stl%lu isr%lu",
+                      "fr%lu late%lu gap%lu forg%lu rail%lu flt%lu stl%lu crc%lu cyc%lu",
                       (unsigned long)(s.frames - prev.frames), (unsigned long)(s.late_frames - prev.late_frames),
                       (unsigned long)s.max_gap_us, (unsigned long)(s.foreign_words - prev.foreign_words),
                       (unsigned long)(s.railed_samples - prev.railed_samples),
                       (unsigned long)(s.key_faults - prev.key_faults), (unsigned long)(s.stalls - prev.stalls),
-                      (unsigned long)s.isr_max_cycles);
+                      (unsigned long)(s.crc_errors - prev.crc_errors), (unsigned long)s.frame_max_cycles);
         prev = s;
 
         float temp = 0;

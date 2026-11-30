@@ -124,15 +124,9 @@ esp_err_t board_test_run(board_test_result_t *out)
         }
     }
 
-    if (he_backend_running() && he_backend_source() == HE_SOURCE_ESP_ADC) {
-        // ADC1 belongs to the V1 HE input: a oneshot read would fail, and once
-        // stopped the conversions. The module is what boot found.
-        r.module = r.boot_module;
-    } else {
-        // GPIO8 is never a key pin (not in KEY_GPIO_ALLOWED), so ID is always free
-        board_read_module_id(&r.id_mv, &r.id_loaded_mv);
-        r.module = board_module_from_id(r.id_mv, r.id_loaded_mv);
-    }
+    // GPIO8 is never a key pin (not in KEY_GPIO_ALLOWED), so ID is always free
+    board_read_module_id(&r.id_mv, &r.id_loaded_mv);
+    r.module = board_module_from_id(r.id_mv, r.id_loaded_mv);
 
     if (r.module == BOARD_MODULE_NONE &&
         r.key1_gpio != BOARD_REVERSE_PROBE_GPIO && r.key2_gpio != BOARD_REVERSE_PROBE_GPIO) {
@@ -150,7 +144,7 @@ esp_err_t board_test_run(board_test_result_t *out)
 
     if (r.module == BOARD_MODULE_HE_V3) {
         r.he_adc_present = true;
-        if (he_backend_running() && he_backend_source() == HE_SOURCE_ADS7028) {
+        if (he_backend_running()) {
             // The keys read this ADC: release them, stop the stream, test, restart
             he_adc_args_t a = {.cable_reversed = r.cable_reversed, .out = &r.he_adc};
             esp_err_t perr = he_backend_run_paused(run_he_adc_test, &a);

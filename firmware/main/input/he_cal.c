@@ -13,9 +13,10 @@
 #include <string.h>
 
 static const char *TAG = "he_cal";
-// V1 and V3 modules read different raw values, so each keeps its own
-// calibration: a V1 calibration never drives a V3 module (he_cal_use_v3_store)
-static nvs_ns_id_t s_namespace = NVS_NS_CAL;  // V1's, the one pads always had
+// The Hall Effect module's calibration is in NVS_NS_CAL3 (he_cal_use_v3_store).
+// NVS_NS_CAL is the prototype module's, whose readings came from another ADC:
+// it is never used for this one
+static nvs_ns_id_t s_namespace = NVS_NS_CAL;
 // Keys 1 and 2 in one A/B record pair, as always. Key 3 (V3) in a second pair
 // of the same record type (its keys[0]), so the first pair's format never
 // changes and older firmware still reads keys 1 and 2.
@@ -235,9 +236,10 @@ static bool calibration_valid(const he_calibration_t in[HE_KEYS_MAX])
     if (!in) return false;
     for (int k = 0; k < s_keys; k++) {
         if (in[k].valid) {
-            if (in[k].rest < 0 || in[k].rest > 4095 ||
-                in[k].full < 0 || in[k].full > 4095 ||
-                in[k].full <= in[k].rest) {
+            // full below rest: a magnet facing the other way (he_params.h)
+            if (in[k].rest < 0 || in[k].rest > HE_RAW_MAX ||
+                in[k].full < 0 || in[k].full > HE_RAW_MAX ||
+                in[k].full == in[k].rest) {
                 return false;
             }
         }

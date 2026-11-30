@@ -24,7 +24,6 @@
 #include "esp_heap_caps.h"
 #include "tusb.h"
 #include "diag/diag.h"
-#include "diag/hall_bench.h"
 #include "input/he_backend.h"
 #include "input/he_debug.h"
 #include "input/mx_debug.h"
@@ -126,17 +125,15 @@ void app_main(void)
         he_cal_use_v3_store();
     }
     he_cal_init();
-#ifndef CONFIG_OPAD_HALL_BENCH
     bool he_v3 = module == BOARD_MODULE_HE_V3;
-#else
-    bool he_v3 = false;
-#endif
     // An MX V3 module on a cable the right way round has its keys 1 and 2 on
     // MX V1's pins, and key 3 on GPIO6
     bool mx_pins = module == BOARD_MODULE_MX ||
                    (module == BOARD_MODULE_MX_V3 && !board_boot_cable_reversed());
-    // Modules this firmware cannot read keys from: their lines stay off
-    bool keys_unsupported = (module == BOARD_MODULE_HE_V3 && !he_v3) ||
+    // Modules this firmware cannot read keys from: their lines stay off. The
+    // first Hall Effect module (analog outputs on the key pins) was never
+    // sold; an MX V3 on a turned-over cable has its keys on other pins
+    bool keys_unsupported = module == BOARD_MODULE_HE ||
                             (module == BOARD_MODULE_MX_V3 && !mx_pins);
     if (mx_pins &&
         dev_cfg.key1_gpio == DEVICE_CONFIG_DEFAULT_KEY1_GPIO &&
@@ -148,19 +145,13 @@ void app_main(void)
         dev_cfg.key1_gpio = BOARD_MX_KEY1_GPIO;
         dev_cfg.key2_gpio = BOARD_MX_KEY2_GPIO;
         device_config_set(&dev_cfg);
-    } else if (module == BOARD_MODULE_HE) {
-#ifdef CONFIG_OPAD_HE_BACKEND
-        ESP_LOGW(TAG, "Hall Effect module: experimental HE input, provisional thresholds");
-#else
-        ESP_LOGW(TAG, "Hall Effect module: needs firmware v2, key input disabled");
-#endif
     } else if (he_v3) {
-        ESP_LOGW(TAG, "Hall Effect V3 module%s: keys 1 and 2 from its ADC over SPI",
+        ESP_LOGI(TAG, "Hall Effect module%s: three keys from its ADC over SPI",
                  board_boot_cable_reversed() ? " on a turned-over cable" : "");
     } else if (keys_unsupported) {
-        ESP_LOGW(TAG, "%s module%s: no key input in this firmware yet (board test only)",
-                 module == BOARD_MODULE_HE_V3 ? "Hall Effect V3" : "MX V3",
-                 board_boot_cable_reversed() ? " on a turned-over cable" : "");
+        ESP_LOGW(TAG, "%s: no key input for it (board test only)",
+                 module == BOARD_MODULE_HE ? "Hall Effect module with analog outputs (prototype)"
+                                           : "MX V3 module on a turned-over cable");
     }
 
     keypad_config_t k_cfg = {
@@ -177,9 +168,10 @@ void app_main(void)
         ESP_ERROR_CHECK(keypad_set_key3_gpio(BOARD_MX3_KEY3_GPIO));
         ESP_LOGI(TAG, "MX V3 module: key 3 on GPIO%d", BOARD_MX3_KEY3_GPIO);
     }
-    if (module == BOARD_MODULE_HE || keys_unsupported) {
-        // Before the ISR is armed: Hall sensors drive analog levels on the key
-        // pins (HE V3: SPI lines), so they stay off and no host config re-arms them
+    if (keys_unsupported) {
+        // Before the ISR is armed: the prototype module's Hall sensors drive
+        // analog levels on the key pins, so they stay off and no host config
+        // re-arms them
         keypad_set_input_enabled(false);
         board_keys_set_analog(true);
     } else if (he_v3) {
@@ -254,30 +246,16 @@ void app_main(void)
         }
     }
 
-#ifdef CONFIG_OPAD_HE_BACKEND
-    if (module == BOARD_MODULE_HE) {
-        // After TinyUSB: reports before the host configures USB are not delivered.
-        // The module ID read at boot left its oneshot unit open: ADC1 is HE's now
-        board_module_id_release();
-        err = he_backend_start(HE_SOURCE_ESP_ADC);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "he_backend_start failed: %s (keys stay off)", esp_err_to_name(err));
-        }
-    }
-#endif
     if (he_v3) {
-        // After TinyUSB, as V1. ADC1 stays with the module monitor's ID reads:
-        // the keys come over SPI
-        err = he_backend_start(HE_SOURCE_ADS7028);
+        // After TinyUSB: reports before the host configures USB are not
+        // delivered. ADC1 stays with the module monitor's ID reads: the keys
+        // come over SPI
+        err = he_backend_start();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "he_backend_start failed: %s (keys stay off)", esp_err_to_name(err));
         }
     }
 
-#ifdef CONFIG_OPAD_HALL_BENCH
-    err = hall_bench_start();
-    ESP_LOGW(TAG, "HALL BENCH build: raw sensor stream on CDC (%s)", esp_err_to_name(err));
-#endif
 
     // 5. Persistent NVS Lifetime Counters (NON-FATAL)
     // Keypad starts with RAM counters at 0. counters_init adds NVS values
@@ -304,23 +282,18 @@ void app_main(void)
     if (err != ESP_OK) {
         diag_record(DIAG_EVENT_LCD_INIT_FAILED, 3 /* ERROR */, (uint32_t)err, 0);
         ESP_LOGE(TAG, "ui_init failed: %s (continuing in headless mode)", esp_err_to_name(err));
-    } else if (module == BOARD_MODULE_HE && !he_backend_running()) {
-        ui_show_notice("Hall Effect module needs firmware v2.\nKeys are disabled.");
     } else if (keys_unsupported) {
-        ui_show_notice(module == BOARD_MODULE_HE_V3
-                           ? "Hall Effect V3 module.\nThis firmware cannot read its keys."
+        ui_show_notice(module == BOARD_MODULE_HE
+                           ? "Prototype Hall Effect module.\nThis firmware cannot read its keys."
                            : "MX V3 module on a turned-over cable.\nThis firmware cannot read its keys.");
     }
     // HE debug firmware only, and after the display: its draw buffers need
     // DMA-capable internal RAM that the debug task would otherwise take first
     if (he_backend_running()) {
         he_debug_start();
-    } else if (module != BOARD_MODULE_HE && !keys_unsupported && !he_v3) {
+    } else if (!keys_unsupported && !he_v3) {
         mx_debug_start();
     }
-#ifdef CONFIG_OPAD_HALL_BENCH
-    hall_bench_show_ui();
-#endif
 #ifdef CONFIG_OPAD_UI_PERF_TEST
     ui_perf_test_start();
 #endif
@@ -342,7 +315,6 @@ void app_main(void)
     ESP_LOGW(TAG, "BENCHMARK STAGE B: Display UI and Backlight Disabled");
 #endif
 
-#ifndef CONFIG_OPAD_HALL_BENCH  // the bench owns ADC1 in continuous mode
     // 9. Input module swapped while powered: keys off, LCD notice (core 1, NON-FATAL).
     // Not on an MX pad: its ID is read once, at boot, and ADC1 is let go, so
     // nothing samples next to the key pins (GPIO8 sits between GPIO7 and
@@ -355,7 +327,6 @@ void app_main(void)
             ESP_LOGE(TAG, "module_monitor_start failed: %s (continuing)", esp_err_to_name(err));
         }
     }
-#endif
 
     // What every task and buffer above left of the internal RAM, the memory the
     // keys and USB run from; opadctl monitor shows it

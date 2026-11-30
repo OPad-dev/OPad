@@ -525,10 +525,53 @@ static void pending(const char *name, const char *why)
     printf("- %s PENDING: %s\n", name, why);
 }
 
+// A reversed magnet: the ADC reads lower as the key goes down. The backend
+// mirrors each reading and builds the thresholds from the mirrored
+// calibration (he_cal_rising), so the engine presses and releases as ever.
+static void test_reversed_magnet_presses_like_any_other(void)
+{
+    const he_calibration_t reversed = {.rest = 2010, .full = 2010 - 446, .valid = true};
+    he_calibration_t up = he_cal_rising(&reversed);
+    assert(he_cal_falls(&reversed) && !he_cal_falls(&up));
+
+    he_key_settings_t set = {.actuation = 500, .release_hyst = 100, .top_reset = 100,
+                             .rt_press = 150, .rt_release = 150};
+    he_rt_params_t p, p_normal;
+    assert(he_params_build(&set, &up, &LIM, &p) == HE_PARAMS_OK);
+    // Same span, so the same distances as a normal key with that span
+    const he_calibration_t normal = {.rest = REST, .full = REST + 446, .valid = true};
+    assert(he_params_build(&set, &normal, &LIM, &p_normal) == HE_PARAMS_OK);
+    assert(p.actuation - up.rest == p_normal.actuation - REST);
+    assert(p.release - up.rest == p_normal.release - REST);
+
+    he_rt_key_t k;
+    he_rt_init(&k, &p);
+    int downs = 0, ups = 0;
+    // Rest, down to full, back to rest, as the ADC reads it: falling
+    for (int i = 0; i < 100; i++) {
+        int32_t depth = i < 20 ? 0 : i < 50 ? 446 * (i - 20) / 30 : i < 80 ? 446 * (80 - i) / 30 : 0;
+        int32_t adc = reversed.rest - depth + noise(3);
+        he_rt_event_t ev = he_rt_step(&k, he_mirror(adc));
+        downs += ev == HE_RT_DOWN;
+        ups += ev == HE_RT_UP;
+    }
+    assert(downs == 1 && ups == 1);
+
+    // Unmirrored, the same readings never press: what firmware that predates
+    // the mirror would do with a calibration it accepted (it refuses these)
+    he_rt_init(&k, &p_normal);
+    for (int i = 0; i < 100; i++) {
+        int32_t depth = i < 20 ? 0 : i < 50 ? 446 * (i - 20) / 30 : i < 80 ? 446 * (80 - i) / 30 : 0;
+        assert(he_rt_step(&k, REST - depth) == HE_RT_NONE);
+    }
+    printf("✓ test_reversed_magnet_presses_like_any_other passed\n");
+}
+
 int main(void)
 {
     test_param_reload_preserves_release_requirement();
     test_low_actuation_floors();
+    test_reversed_magnet_presses_like_any_other();
     test_untouched_never_presses();
     test_full_press_and_release();
     test_stationary_keeps_state();

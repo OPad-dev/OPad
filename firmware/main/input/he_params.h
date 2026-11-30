@@ -7,7 +7,7 @@
  * Settings are in normalized magnetic units: 0.1 % steps of the key's
  * calibrated span (full - rest), so 1000 is a normal full press. That is a
  * share of the magnetic signal, not of physical travel: the field is not
- * linear with stem position, and V1 has no displacement calibration to map
+ * linear with stem position, and the pad has no displacement calibration to map
  * one onto the other.
  *
  * Every movement threshold is held at or above a noise floor in raw counts
@@ -26,9 +26,9 @@ extern "C" {
 #endif
 
 #define HE_PCT_FULL 1000  // settings unit: 0.1 % of the calibrated span
+#define HE_RAW_MAX  4095  // 12-bit readings
 
-// Keys an HE module can have: V1 has 2, V3 has 3. Arrays are this big; the
-// running count is the module's (he_backend_key_count).
+// Keys the Hall Effect module has
 #define HE_KEYS_MAX 3
 
 typedef struct {
@@ -50,6 +50,35 @@ typedef struct {
     int32_t full;  // normal full press reading (not the hardest)
     bool valid;    // from an explicit calibration; false = factory defaults
 } he_calibration_t;
+
+/*
+ * Magnet polarity. A switch whose magnet faces the sensor with its S pole
+ * reads lower as it goes down, so its calibration has `full` below `rest`.
+ * The engine and the host only know readings that rise with the press: such a
+ * key's readings and calibration are mirrored (HE_RAW_MAX - x) before they
+ * reach either. Calibration is stored as the ADC read it, so firmware that
+ * predates this refuses the record (full <= rest) and asks to calibrate.
+ */
+static inline bool he_cal_falls(const he_calibration_t *c)
+{
+    return c->full < c->rest;
+}
+
+static inline int32_t he_mirror(int32_t raw)
+{
+    return HE_RAW_MAX - raw;
+}
+
+/** The calibration as the engine and the host see it: full above rest. */
+static inline he_calibration_t he_cal_rising(const he_calibration_t *c)
+{
+    he_calibration_t out = *c;
+    if (he_cal_falls(c)) {
+        out.rest = he_mirror(c->rest);
+        out.full = he_mirror(c->full);
+    }
+    return out;
+}
 
 typedef struct {
     int32_t min_movement;   // smallest rt_press / rt_release / hysteresis, counts

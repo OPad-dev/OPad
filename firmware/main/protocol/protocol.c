@@ -369,7 +369,7 @@ esp_err_t protocol_send_hello_ack(uint32_t seq)
     msg.payload.hello_ack.he_input = true;
     msg.payload.hello_ack.he_calibration = he_backend_running();
     msg.payload.hello_ack.he_live = he_backend_running();
-    msg.payload.hello_ack.key_count = he_backend_key_count() == 3 ? 3 : keypad_key_count();
+    msg.payload.hello_ack.key_count = he_backend_running() ? he_backend_key_count() : keypad_key_count();
 #else
     msg.payload.hello_ack.key_count = keypad_key_count();
     msg.payload.hello_ack.he_input = false;
@@ -414,24 +414,41 @@ esp_err_t protocol_send_status(void)
     msg.payload.status.nvs_writes = counters_get_nvs_writes();
 
     if (he_backend_running()) {
-        he_calibration_t cal0 = {0};
-        he_calibration_t cal1 = {0};
-        he_cal_get(0, &cal0);
-        he_cal_get(1, &cal1);
-        msg.payload.status.has_he_calibration = true;
-        msg.payload.status.he_calibration.key1_calibrated = cal0.valid;
-        msg.payload.status.he_calibration.key1_rest = cal0.rest >= 0 ? (uint32_t)cal0.rest : 0;
-        msg.payload.status.he_calibration.key1_full = cal0.full >= 0 ? (uint32_t)cal0.full : 0;
-        msg.payload.status.he_calibration.key2_calibrated = cal1.valid;
-        msg.payload.status.he_calibration.key2_rest = cal1.rest >= 0 ? (uint32_t)cal1.rest : 0;
-        msg.payload.status.he_calibration.key2_full = cal1.full >= 0 ? (uint32_t)cal1.full : 0;
-        if (he_backend_key_count() == 3) {
-            he_calibration_t cal2 = {0};
-            he_cal_get(2, &cal2);
-            msg.payload.status.he_calibration.key3_calibrated = cal2.valid;
-            msg.payload.status.he_calibration.key3_rest = cal2.rest >= 0 ? (uint32_t)cal2.rest : 0;
-            msg.payload.status.he_calibration.key3_full = cal2.full >= 0 ? (uint32_t)cal2.full : 0;
+        // As the engine sees them: a key whose magnet faces the other way is
+        // reported mirrored, with full above rest like every other (he_params.h)
+        he_calibration_t cal[HE_KEYS_MAX];
+        he_cal_get_all(cal);
+        for (int k = 0; k < HE_KEYS_MAX; k++) {
+            cal[k] = he_cal_rising(&cal[k]);
         }
+        opad_HeCalibrationStatus *hc = &msg.payload.status.he_calibration;
+        msg.payload.status.has_he_calibration = true;
+        hc->key1_calibrated = cal[0].valid;
+        hc->key1_rest = cal[0].rest >= 0 ? (uint32_t)cal[0].rest : 0;
+        hc->key1_full = cal[0].full >= 0 ? (uint32_t)cal[0].full : 0;
+        hc->key2_calibrated = cal[1].valid;
+        hc->key2_rest = cal[1].rest >= 0 ? (uint32_t)cal[1].rest : 0;
+        hc->key2_full = cal[1].full >= 0 ? (uint32_t)cal[1].full : 0;
+        hc->key3_calibrated = cal[2].valid;
+        hc->key3_rest = cal[2].rest >= 0 ? (uint32_t)cal[2].rest : 0;
+        hc->key3_full = cal[2].full >= 0 ? (uint32_t)cal[2].full : 0;
+        he_backend_stats_t hs;
+        he_backend_get_stats(&hs);
+        hc->has_health = true;
+        hc->health.frames = hs.frames;
+        hc->health.late_frames = hs.late_frames;
+        hc->health.long_gaps = hs.long_gaps;
+        hc->health.max_gap_us = hs.max_gap_us;
+        hc->health.crc_errors = hs.crc_errors;
+        hc->health.spi_errors = hs.spi_errors;
+        hc->health.foreign_words = hs.foreign_words;
+        hc->health.railed_samples = hs.railed_samples;
+        hc->health.key_faults = hs.key_faults;
+        hc->health.stalls = hs.stalls;
+        hc->health.restarts = hs.restarts;
+        hc->health.max_read_us = hs.max_read_us;
+        hc->health.faulted_keys = hs.faulted;
+        hc->health.mirrored_keys = hs.mirrored;
         msg.payload.status.he_calibration.is_locked = he_backend_is_locked();
         msg.payload.status.he_calibration.is_calibrating = he_backend_is_calibrating();
         he_limits_t floors = he_backend_noise_floors();

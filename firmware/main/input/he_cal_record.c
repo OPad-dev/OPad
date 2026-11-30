@@ -55,26 +55,12 @@ bool he_cal_record_validate(const he_cal_record_t *rec)
         if (key->valid > 1) {
             return false;
         }
-        if (key->valid) {
-            if (key->rest < 0 || key->rest > ADC_RAW_MAX) {
-                return false;
-            }
-            if (key->full < 0 || key->full > ADC_RAW_MAX) {
-                return false;
-            }
-            if (key->full <= key->rest) {
-                return false;
-            }
-        } else {
-            if (key->rest < 0 || key->rest > ADC_RAW_MAX) {
-                return false;
-            }
-            if (key->full < 0 || key->full > ADC_RAW_MAX) {
-                return false;
-            }
-            if (key->full <= key->rest) {
-                return false;
-            }
+        if (key->rest < 0 || key->rest > ADC_RAW_MAX || key->full < 0 || key->full > ADC_RAW_MAX) {
+            return false;
+        }
+        // full below rest is a magnet facing the other way (he_params.h)
+        if (key->full == key->rest) {
+            return false;
         }
     }
 

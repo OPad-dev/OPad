@@ -15,10 +15,10 @@
  * when the boot module is seated again. A different module needs a restart
  * (the app's Restart, or a replug); the key input is only chosen at boot.
  *
- * With HE input running, ADC1 belongs to it: no fast checks (a missing module
- * already shows as both keys without valid readings, released within 5 ms),
- * and the full reading pauses the ADC through he_backend_probe_module, only
- * while both keys are absent.
+ * With HE input running there are no fast checks (a missing module already
+ * shows as every key without valid readings, released within 5 ms), and the
+ * full reading pauses the source through he_backend_probe_module, only while
+ * every key is absent.
  *
  * Core 1 at priority 1, below the touch and LVGL tasks, so it never delays a
  * touch; a fast poll waits out a frame at worst.
@@ -43,7 +43,9 @@ static void show_module_notice(board_module_type_t now)
 {
     if (now == BOARD_MODULE_NONE) {
         ui_show_notice("Input module unplugged.\nKeys are off until it is back.");
-    } else if (now == BOARD_MODULE_HE || now == BOARD_MODULE_HE_V3) {
+    } else if (now == BOARD_MODULE_HE) {
+        ui_show_notice("Prototype Hall Effect module.\nThis firmware cannot read its keys.");
+    } else if (now == BOARD_MODULE_HE_V3) {
         ui_show_notice("Hall Effect module connected.\nRestart the pad to use it\n(Restart in the OPad app, or replug USB).");
     } else if (now == BOARD_MODULE_MX || now == BOARD_MODULE_MX_V3) {
         ui_show_notice("MX module connected.\nRestart the pad to use it\n(Restart in the OPad app, or replug USB).");
@@ -67,18 +69,17 @@ static void act(module_watch_t *watch, uint8_t now, int open_mv)
         }
         break;
     case MODULE_WATCH_KEYS_ON:
-        if ((boot == BOARD_MODULE_HE || boot == BOARD_MODULE_HE_V3) && he_backend_running()) {
+        if (he_backend_running()) {
             ui_clear_notice();  // the sensors read again; keys return once seen up
             ESP_LOGI(TAG, "HE module back");
         } else if (boot == BOARD_MODULE_HE) {
-            // Back to how it booted: this firmware cannot read an HE module
-            ui_show_notice("Hall Effect module needs firmware v2.\nKeys are disabled.");
+            // Back to how it booted: this firmware cannot read that module
+            ui_show_notice("Prototype Hall Effect module.\nThis firmware cannot read its keys.");
         } else if (boot == BOARD_MODULE_HE_V3 || boot == BOARD_MODULE_MX_V3) {
-            // V3 modules the pad booted with but reads no keys from (an MX V3
-            // on a straight cable never gets here: its pad has no monitor;
-            // an HE V3 with its input running took the branch above)
+            // Modules the pad booted with but reads no keys from: an MX V3 on a
+            // turned-over cable, or an HE module whose input failed to start
             ui_clear_notice();
-            ESP_LOGI(TAG, "Boot module back (no key input for it yet)");
+            ESP_LOGI(TAG, "Boot module back (no key input for it)");
         } else {
             keypad_set_input_enabled(true);
             ui_clear_notice();
@@ -92,8 +93,8 @@ static void act(module_watch_t *watch, uint8_t now, int open_mv)
 }
 
 // The full reading. With HE input running: sensors that read are the HE
-// module the pad booted with (V1 or V3), and only when both stop is the ADC
-// paused for the ID
+// module the pad booted with, and only when all stop is the source paused for
+// the ID
 static bool read_module(uint8_t *out, int *open_mv)
 {
     int loaded_mv = -1;

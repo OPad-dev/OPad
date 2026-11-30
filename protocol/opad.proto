@@ -77,8 +77,8 @@ message HelloAck {
     // The pad restarts when asked (HostToDevice.restart). False from firmware
     // predating it: the host then offers no restart.
     bool restart = 14;
-    // Firmware is built with CONFIG_OPAD_HE_BACKEND. Does not mean an HE
-    // module is plugged in: BoardTestResult.module says what is.
+    // The firmware can read a Hall Effect module. Does not mean one is
+    // plugged in: BoardTestResult.module says what is.
     bool he_input = 15;
     // The pad has an active Hall Effect input backend and supports interactive
     // Hall Effect calibration. False on MX pads or firmware without HE calibration.
@@ -136,8 +136,9 @@ message DeviceStatus {
     bool nvs_ok = 16;
     uint32 nvs_writes = 17;
     HeCalibrationStatus he_calibration = 18;
-    // Key 3 (Hall Effect V3): its own counters, not part of key 1/2's totals
-    // or reconciliation. 0 from firmware predating it.
+    // Key 3: its own counters, not part of key 1/2's reconciliation. 0 from
+    // firmware predating it. A key counts only while it is a game key
+    // (ConfigPayload.game_keys); firmware up to 1.0.0-rc.3 counted every key.
     uint64 lifetime_key3 = 19;
     uint32 map_key3 = 20;
 }
@@ -162,6 +163,32 @@ message HeCalibrationStatus {
     bool key3_calibrated = 11;
     uint32 key3_rest = 12;
     uint32 key3_full = 13;
+    // The Hall Effect input's health since boot. Absent from firmware
+    // predating it: the host then shows none.
+    optional HeHealth health = 14;
+}
+
+// Hall Effect input health, counted since boot (firmware he_backend_stats_t).
+// A healthy pad shows frames rising at 20 000 a second and zeros in
+// crc_errors, spi_errors, key_faults, stalls and faulted_keys.
+message HeHealth {
+    uint64 frames = 1;          // Readings of all keys taken
+    uint32 late_frames = 2;     // More than two frame periods after the one before
+    uint32 long_gaps = 3;       // Of those, more than the stall time (5 ms) after it
+    uint32 max_gap_us = 4;      // Longest time between two frames
+    uint32 crc_errors = 5;      // Readings dropped for a CRC mismatch on the module cable
+    uint32 spi_errors = 6;      // Transfers the SPI driver failed
+    uint32 foreign_words = 7;   // Readings tagged with a channel no key uses
+    uint32 railed_samples = 8;  // Readings at 0 or full scale: no sensor answering
+    uint32 key_faults = 9;      // Times a key had no valid reading for the stall time and was released
+    uint32 stalls = 10;         // Times no frame came for the stall time: every key released, ADC restarted
+    uint32 restarts = 11;       // ADC restarts that succeeded
+    uint32 max_read_us = 12;    // Longest read of one frame
+    uint32 faulted_keys = 13;   // Bit k: key k+1 has no valid readings right now
+    // Bit k: key k+1's magnet faces the other way, so its readings fall as it
+    // is pressed. The pad mirrors them: every reading and calibration value it
+    // sends rises with the press.
+    uint32 mirrored_keys = 14;
 }
 
 // -----------------------------------------------------------------------------

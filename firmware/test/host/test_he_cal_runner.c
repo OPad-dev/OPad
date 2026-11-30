@@ -3,7 +3,7 @@
 #include <string.h>
 #include "input/he_cal_runner.h"
 
-// Two-key (V1) wrappers for the 3-key API (HE_KEYS_MAX)
+// Two-key wrappers for the 3-key API (HE_KEYS_MAX)
 static inline bool feed2(he_cal_runner_t *r, int32_t raw0, int32_t raw1)
 {
     const int32_t raw[HE_KEYS_MAX] = {raw0, raw1, 0};
@@ -352,7 +352,7 @@ static void test_three_key_run(void)
     for (int k = 0; k < 3; k++) {
         assert(results[k].valid && results[k].rest == rest[k]);
     }
-    // A key 3 without calibration keeps a V3 pad locked; a V1 pad never looks at it
+    // A key 3 without calibration keeps a three-key pad locked; with two keys it is never looked at
     he_calibration_t cal[HE_KEYS_MAX] = {{.valid = true}, {.valid = true}, {.valid = false}};
     assert(he_cal_is_locked_decision(true, cal, 3));
     assert(!he_cal_is_locked_decision(true, cal, 2));

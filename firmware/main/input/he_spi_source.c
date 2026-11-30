@@ -1,7 +1,6 @@
 #include "he_spi_source.h"
 #include "input/ads7028.h"
 #include "input/ads7028_regs.h"
-#include "input/he_spi_frame.h"
 #include "driver/gptimer.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -80,9 +79,8 @@ static void sampler_task(void *arg)
 
         int64_t now = esp_timer_get_time();
         he_frame_t f;
-        int32_t raw[HE_SPI_KEYS];
-        he_spi_frame_decode(words, n, &f, raw);
-        s_cb(&f, raw, now);
+        he_spi_frame_decode(words, n, &f);
+        s_cb(&f, now);
 
         uint32_t took = (uint32_t)(now - t0);
         portENTER_CRITICAL(&s_stats_lock);

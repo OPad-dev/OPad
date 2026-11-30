@@ -159,43 +159,89 @@ static void test_reject_span_too_small(void)
     printf("✓ test_reject_span_too_small passed (%s)\n", he_cal_error_to_name(err));
 }
 
-static void test_reject_signal_not_rising(void)
+// A switch whose magnet faces the sensor with its other pole reads lower as
+// it goes down: it calibrates like any other, with full below rest
+static void test_reversed_magnet_calibrates(void)
 {
-    he_cal_capture_t cap;
-    he_cal_capture_cfg_t cfg;
-    he_cal_capture_default_cfg(&cfg);
-    he_cal_capture_init(&cap, &cfg);
+    int32_t rest_samples[100];
+    make_rest(rest_samples, 100, 2010);
 
-    // Feed rest
-    for (int i = 0; i < 64; i++) {
-        he_cal_capture_feed_rest(&cap, 2086);
-    }
-    assert(cap.stage == HE_CAL_STAGE_PRESSES);
-
-    // Fake 5 negative peaks (e.g. inverted magnet)
-    cap.peak_count = 5;
-    for (int i = 0; i < 5; i++) {
-        cap.peaks[i] = 2000; // < 2086
-    }
-    // Simulate finishing
-    cap.current_stroke_peak = 2000;
-    // Feed one sample to trigger evaluation or use process
-    int32_t rest_samples[64];
-    for (int i = 0; i < 64; i++) rest_samples[i] = 2086;
-
-    // Use a downward stroke
+    int32_t peak_deltas[5] = {440, 450, 460, 520, 540};
     int32_t press_samples[500];
     size_t press_len = 0;
     for (int i = 0; i < 5; i++) {
-        press_len += make_stroke(press_samples + press_len, sizeof(press_samples)/sizeof(press_samples[0]) - press_len,
-                                 2086, 1800);
+        press_len += make_stroke(press_samples + press_len,
+                                 sizeof(press_samples) / sizeof(press_samples[0]) - press_len,
+                                 2010, 2010 - peak_deltas[i]);
     }
-    he_calibration_t cal;
-    he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 64, press_samples, press_len, &cal);
-    // Since downward stroke doesn't cross press_arm_span (+120), no strokes detected -> too few peaks
-    assert(err == HE_CAL_ERR_TOO_FEW_PEAKS);
 
-    printf("✓ test_reject_signal_not_rising passed\n");
+    he_cal_capture_cfg_t cfg;
+    he_cal_capture_default_cfg(&cfg);
+    he_calibration_t cal = {0};
+    he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, press_samples, press_len, &cal);
+    assert(err == HE_CAL_ERR_NONE);
+    assert(cal.valid && he_cal_falls(&cal));
+    assert(abs(cal.rest - 2010) <= 4);
+    // The median press (-460), a little deeper for the noise riding on the peak
+    assert(cal.full <= 2010 - 455 && cal.full >= 2010 - 485);
+
+    // What the engine and the host get: the same span, rising
+    he_calibration_t up = he_cal_rising(&cal);
+    assert(up.valid && !he_cal_falls(&up));
+    assert(up.rest == HE_RAW_MAX - cal.rest && up.full == HE_RAW_MAX - cal.full);
+    assert(up.full - up.rest == cal.rest - cal.full);
+
+    printf("✓ test_reversed_magnet_calibrates passed (rest %d, full %d)\n", (int)cal.rest, (int)cal.full);
+}
+
+// The same with the reversed switch held ~200 counts down during rest
+static void test_reversed_magnet_rest_taken_while_held(void)
+{
+    int32_t rest_samples[100];
+    make_rest(rest_samples, 100, 2010 - 200);
+
+    int32_t press_samples[500];
+    size_t press_len = 0;
+    for (int i = 0; i < 5; i++) {
+        press_len += make_stroke(press_samples + press_len,
+                                 sizeof(press_samples) / sizeof(press_samples[0]) - press_len,
+                                 2010, 2010 - 760);
+    }
+
+    he_cal_capture_cfg_t cfg;
+    he_cal_capture_default_cfg(&cfg);
+    he_calibration_t cal = {0};
+    he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, press_samples, press_len, &cal);
+    assert(err == HE_CAL_ERR_REST_PRESSED);
+    assert(!cal.valid);
+    printf("✓ test_reversed_magnet_rest_taken_while_held passed\n");
+}
+
+// A key held deep during rest looks like a reversed switch when it is let
+// go (the reading drops by more than a press arms on). Its real presses then
+// go the other way, far past rest: never accepted as a calibration
+static void test_deep_hold_during_rest_is_not_a_reversed_magnet(void)
+{
+    for (int held = 130; held <= 400; held += 30) {
+        int32_t rest_samples[100];
+        make_rest(rest_samples, 100, 2086 + held);
+
+        int32_t press_samples[600];
+        size_t press_len = 0;
+        for (int i = 0; i < 6; i++) {
+            press_len += make_stroke(press_samples + press_len,
+                                     sizeof(press_samples) / sizeof(press_samples[0]) - press_len,
+                                     2086, 2086 + 760);
+        }
+
+        he_cal_capture_cfg_t cfg;
+        he_cal_capture_default_cfg(&cfg);
+        he_calibration_t cal = {0};
+        he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, press_samples, press_len, &cal);
+        assert(err == HE_CAL_ERR_REST_PRESSED);
+        assert(!cal.valid);
+    }
+    printf("✓ test_deep_hold_during_rest_is_not_a_reversed_magnet passed\n");
 }
 
 static void test_reject_rest_not_still(void)
@@ -290,7 +336,9 @@ int main(void)
     test_reject_inconsistent_peaks();
     test_reject_too_few_peaks();
     test_reject_span_too_small();
-    test_reject_signal_not_rising();
+    test_reversed_magnet_calibrates();
+    test_reversed_magnet_rest_taken_while_held();
+    test_deep_hold_during_rest_is_not_a_reversed_magnet();
     test_reject_rest_not_still();
     test_reject_rest_out_of_range();
     test_reject_rest_taken_while_held();

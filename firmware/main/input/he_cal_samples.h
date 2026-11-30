@@ -15,7 +15,7 @@ typedef struct {
     int32_t min[HE_KEYS_MAX];
     int32_t max[HE_KEYS_MAX];
     uint16_t count;
-    uint8_t keys;    // columns pushed: 2 (V1) or 3 (V3); unused columns hold 0
+    uint8_t keys;    // columns pushed: 2 or 3 (the pad); unused columns hold 0
     bool lost;
 } he_cal_samples_t;
 

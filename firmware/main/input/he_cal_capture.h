@@ -10,9 +10,14 @@
  *    inside those bounds looks like rest here; step 2 catches it afterwards.
  * 2. Full press: user presses fully 5 times. Detects the 5 peaks, selects the
  *    median peak (softer than bottoming out hard into the damper), and validates
- *    span, signal direction, and peak consistency. A key that comes back up
- *    clearly below the measured rest (rest_pressed_margin) was held during
- *    rest: HE_CAL_ERR_REST_PRESSED.
+ *    span and peak consistency. A key that comes back up clearly past the
+ *    measured rest (rest_pressed_margin) was held during rest:
+ *    HE_CAL_ERR_REST_PRESSED.
+ *
+ * Magnet polarity: the first movement away from rest says which way this
+ * switch's readings go when pressed. One that reads lower (S pole towards the
+ * sensor) is calibrated the same way with its readings mirrored about rest,
+ * and its result has `full` below `rest` (he_params.h).
  *
  * Pure C, no ESP-IDF/FreeRTOS, host-tested with synthetic and bench-shaped traces.
  */
@@ -58,7 +63,7 @@ typedef struct {
     int32_t  press_arm_span;      // Movement above rest to arm peak detector (e.g. 120)
     int32_t  release_arm_span;    // Return towards rest to confirm peak (e.g. 60)
     int32_t  max_peak_diff;       // Max allowable deviation from median peak (e.g. 120)
-    int32_t  rest_pressed_margin; // A release this far below rest means rest was held (e.g. 72)
+    int32_t  rest_pressed_margin; // A release this far past rest means rest was held (e.g. 72)
 } he_cal_capture_cfg_t;
 
 typedef struct {
@@ -78,13 +83,16 @@ typedef struct {
     int32_t current_stroke_peak;
     uint8_t peak_count;
     int32_t peaks[HE_CAL_MAX_PEAKS];
-    int32_t press_min;            // lowest reading while pressing, for HE_CAL_ERR_REST_PRESSED
+    int32_t press_min;            // lowest and highest reading while pressing,
+    int32_t press_max;            // for HE_CAL_ERR_REST_PRESSED
+    bool direction_known;         // the key has moved press_arm_span from rest
+    bool falling;                 // and its readings fall as it goes down
 
     he_calibration_t result;
 } he_cal_capture_t;
 
 /**
- * Default calibration capture parameters matching V1.1 bench measurements.
+ * Default calibration capture parameters.
  */
 void he_cal_capture_default_cfg(he_cal_capture_cfg_t *cfg);
 

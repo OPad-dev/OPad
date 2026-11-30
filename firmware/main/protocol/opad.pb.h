@@ -139,6 +139,29 @@ typedef struct _opad_ClaimOwnership {
     opad_ClaimOwnership_owner_id_t owner_id; /* 16 bytes */
 } opad_ClaimOwnership;
 
+/* Hall Effect input health, counted since boot (firmware he_backend_stats_t).
+ A healthy pad shows frames rising at 20 000 a second and zeros in
+ crc_errors, spi_errors, key_faults, stalls and faulted_keys. */
+typedef struct _opad_HeHealth {
+    uint64_t frames; /* Readings of all keys taken */
+    uint32_t late_frames; /* More than two frame periods after the one before */
+    uint32_t long_gaps; /* Of those, more than the stall time (5 ms) after it */
+    uint32_t max_gap_us; /* Longest time between two frames */
+    uint32_t crc_errors; /* Readings dropped for a CRC mismatch on the module cable */
+    uint32_t spi_errors; /* Transfers the SPI driver failed */
+    uint32_t foreign_words; /* Readings tagged with a channel no key uses */
+    uint32_t railed_samples; /* Readings at 0 or full scale: no sensor answering */
+    uint32_t key_faults; /* Times a key had no valid reading for the stall time and was released */
+    uint32_t stalls; /* Times no frame came for the stall time: every key released, ADC restarted */
+    uint32_t restarts; /* ADC restarts that succeeded */
+    uint32_t max_read_us; /* Longest read of one frame */
+    uint32_t faulted_keys; /* Bit k: key k+1 has no valid readings right now */
+    /* Bit k: key k+1's magnet faces the other way, so its readings fall as it
+ is pressed. The pad mirrors them: every reading and calibration value it
+ sends rises with the press. */
+    uint32_t mirrored_keys;
+} opad_HeHealth;
+
 typedef struct _opad_HeCalibrationStatus {
     bool key1_calibrated;
     bool key2_calibrated;
@@ -159,6 +182,10 @@ typedef struct _opad_HeCalibrationStatus {
     bool key3_calibrated;
     uint32_t key3_rest;
     uint32_t key3_full;
+    /* The Hall Effect input's health since boot. Absent from firmware
+ predating it: the host then shows none. */
+    bool has_health;
+    opad_HeHealth health;
 } opad_HeCalibrationStatus;
 
 typedef struct _opad_DeviceStatus {
@@ -182,8 +209,9 @@ typedef struct _opad_DeviceStatus {
     uint32_t nvs_writes;
     bool has_he_calibration;
     opad_HeCalibrationStatus he_calibration;
-    /* Key 3 (Hall Effect V3): its own counters, not part of key 1/2's totals
- or reconciliation. 0 from firmware predating it. */
+    /* Key 3: its own counters, not part of key 1/2's reconciliation. 0 from
+ firmware predating it. A key counts only while it is a game key
+ (ConfigPayload.game_keys); firmware up to 1.0.0-rc.3 counted every key. */
     uint64_t lifetime_key3;
     uint32_t map_key3;
 } opad_DeviceStatus;
@@ -281,8 +309,8 @@ typedef struct _opad_HelloAck {
     /* The pad restarts when asked (HostToDevice.restart). False from firmware
  predating it: the host then offers no restart. */
     bool restart;
-    /* Firmware is built with CONFIG_OPAD_HE_BACKEND. Does not mean an HE
- module is plugged in: BoardTestResult.module says what is. */
+    /* The firmware can read a Hall Effect module. Does not mean one is
+ plugged in: BoardTestResult.module says what is. */
     bool he_input;
     /* The pad has an active Hall Effect input backend and supports interactive
  Hall Effect calibration. False on MX pads or firmware without HE calibration. */
@@ -722,6 +750,7 @@ extern "C" {
 #define opad_DeviceStatus_state_ENUMTYPE opad_DeviceState
 
 
+
 #define opad_ConfigPayload_swipe_left_action_ENUMTYPE opad_SwipeAction
 #define opad_ConfigPayload_swipe_right_action_ENUMTYPE opad_SwipeAction
 #define opad_ConfigPayload_swipe_up_action_ENUMTYPE opad_SwipeAction
@@ -773,7 +802,8 @@ extern "C" {
 #define opad_HelloAck_init_default               {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_default, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0}
 #define opad_ClaimOwnership_init_default         {{0, {0}}}
 #define opad_DeviceStatus_init_default           {0, _opad_DeviceState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeCalibrationStatus_init_default, 0, 0}
-#define opad_HeCalibrationStatus_init_default    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define opad_HeCalibrationStatus_init_default    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_default}
+#define opad_HeHealth_init_default               {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define opad_ConfigPayload_init_default          {0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, 0, 0, 0, 0, false, opad_HeKeySettings_init_default, false, opad_HeKeySettings_init_default, false, 0, false, opad_HeKeySettings_init_default, false, 0}
 #define opad_HeKeySettings_init_default          {0, 0, 0, 0, 0, false, 0, _opad_HeRtMode_MIN, false, 0}
 #define opad_SetConfig_init_default              {false, opad_ConfigPayload_init_default}
@@ -812,7 +842,8 @@ extern "C" {
 #define opad_HelloAck_init_zero                  {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0}
 #define opad_ClaimOwnership_init_zero            {{0, {0}}}
 #define opad_DeviceStatus_init_zero              {0, _opad_DeviceState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeCalibrationStatus_init_zero, 0, 0}
-#define opad_HeCalibrationStatus_init_zero       {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define opad_HeCalibrationStatus_init_zero       {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_zero}
+#define opad_HeHealth_init_zero                  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define opad_ConfigPayload_init_zero             {0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, 0, 0, 0, 0, false, opad_HeKeySettings_init_zero, false, opad_HeKeySettings_init_zero, false, 0, false, opad_HeKeySettings_init_zero, false, 0}
 #define opad_HeKeySettings_init_zero             {0, 0, 0, 0, 0, false, 0, _opad_HeRtMode_MIN, false, 0}
 #define opad_SetConfig_init_zero                 {false, opad_ConfigPayload_init_zero}
@@ -855,6 +886,20 @@ extern "C" {
 #define opad_Hello_frame_crc_tag                 4
 #define opad_Hello_config_revision_tag           5
 #define opad_ClaimOwnership_owner_id_tag         1
+#define opad_HeHealth_frames_tag                 1
+#define opad_HeHealth_late_frames_tag            2
+#define opad_HeHealth_long_gaps_tag              3
+#define opad_HeHealth_max_gap_us_tag             4
+#define opad_HeHealth_crc_errors_tag             5
+#define opad_HeHealth_spi_errors_tag             6
+#define opad_HeHealth_foreign_words_tag          7
+#define opad_HeHealth_railed_samples_tag         8
+#define opad_HeHealth_key_faults_tag             9
+#define opad_HeHealth_stalls_tag                 10
+#define opad_HeHealth_restarts_tag               11
+#define opad_HeHealth_max_read_us_tag            12
+#define opad_HeHealth_faulted_keys_tag           13
+#define opad_HeHealth_mirrored_keys_tag          14
 #define opad_HeCalibrationStatus_key1_calibrated_tag 1
 #define opad_HeCalibrationStatus_key2_calibrated_tag 2
 #define opad_HeCalibrationStatus_key1_rest_tag   3
@@ -868,6 +913,7 @@ extern "C" {
 #define opad_HeCalibrationStatus_key3_calibrated_tag 11
 #define opad_HeCalibrationStatus_key3_rest_tag   12
 #define opad_HeCalibrationStatus_key3_full_tag   13
+#define opad_HeCalibrationStatus_health_tag      14
 #define opad_DeviceStatus_uptime_seconds_tag     1
 #define opad_DeviceStatus_state_tag              2
 #define opad_DeviceStatus_brightness_tag         3
@@ -1206,9 +1252,29 @@ X(a, STATIC,   SINGULAR, UINT32,   noise_floor_rest,   9) \
 X(a, STATIC,   SINGULAR, UINT32,   noise_floor_movement,  10) \
 X(a, STATIC,   SINGULAR, BOOL,     key3_calibrated,  11) \
 X(a, STATIC,   SINGULAR, UINT32,   key3_rest,        12) \
-X(a, STATIC,   SINGULAR, UINT32,   key3_full,        13)
+X(a, STATIC,   SINGULAR, UINT32,   key3_full,        13) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  health,           14)
 #define opad_HeCalibrationStatus_CALLBACK NULL
 #define opad_HeCalibrationStatus_DEFAULT NULL
+#define opad_HeCalibrationStatus_health_MSGTYPE opad_HeHealth
+
+#define opad_HeHealth_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT64,   frames,            1) \
+X(a, STATIC,   SINGULAR, UINT32,   late_frames,       2) \
+X(a, STATIC,   SINGULAR, UINT32,   long_gaps,         3) \
+X(a, STATIC,   SINGULAR, UINT32,   max_gap_us,        4) \
+X(a, STATIC,   SINGULAR, UINT32,   crc_errors,        5) \
+X(a, STATIC,   SINGULAR, UINT32,   spi_errors,        6) \
+X(a, STATIC,   SINGULAR, UINT32,   foreign_words,     7) \
+X(a, STATIC,   SINGULAR, UINT32,   railed_samples,    8) \
+X(a, STATIC,   SINGULAR, UINT32,   key_faults,        9) \
+X(a, STATIC,   SINGULAR, UINT32,   stalls,           10) \
+X(a, STATIC,   SINGULAR, UINT32,   restarts,         11) \
+X(a, STATIC,   SINGULAR, UINT32,   max_read_us,      12) \
+X(a, STATIC,   SINGULAR, UINT32,   faulted_keys,     13) \
+X(a, STATIC,   SINGULAR, UINT32,   mirrored_keys,    14)
+#define opad_HeHealth_CALLBACK NULL
+#define opad_HeHealth_DEFAULT NULL
 
 #define opad_ConfigPayload_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   key1_hid_usage,    1) \
@@ -1607,6 +1673,7 @@ extern const pb_msgdesc_t opad_HelloAck_msg;
 extern const pb_msgdesc_t opad_ClaimOwnership_msg;
 extern const pb_msgdesc_t opad_DeviceStatus_msg;
 extern const pb_msgdesc_t opad_HeCalibrationStatus_msg;
+extern const pb_msgdesc_t opad_HeHealth_msg;
 extern const pb_msgdesc_t opad_ConfigPayload_msg;
 extern const pb_msgdesc_t opad_HeKeySettings_msg;
 extern const pb_msgdesc_t opad_SetConfig_msg;
@@ -1648,6 +1715,7 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_ClaimOwnership_fields &opad_ClaimOwnership_msg
 #define opad_DeviceStatus_fields &opad_DeviceStatus_msg
 #define opad_HeCalibrationStatus_fields &opad_HeCalibrationStatus_msg
+#define opad_HeHealth_fields &opad_HeHealth_msg
 #define opad_ConfigPayload_fields &opad_ConfigPayload_msg
 #define opad_HeKeySettings_fields &opad_HeKeySettings_msg
 #define opad_SetConfig_fields &opad_SetConfig_msg
@@ -1696,14 +1764,15 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_DataValue_size                      71
 #define opad_DetectPinRequest_size               18
 #define opad_DetectPinResponse_size              14
-#define opad_DeviceStatus_size                   178
+#define opad_DeviceStatus_size                   270
 #define opad_DeviceToHost_size                   889
 #define opad_GameplayDisplayState_size           196
 #define opad_HeAdcChannel_size                   36
 #define opad_HeAdcSpeed_size                     18
 #define opad_HeAdcTest_size                      329
 #define opad_HeCalibrationProgress_size          107
-#define opad_HeCalibrationStatus_size            58
+#define opad_HeCalibrationStatus_size            149
+#define opad_HeHealth_size                       89
 #define opad_HeKeySettings_size                  40
 #define opad_HeLiveSample_size                   24
 #define opad_HelloAck_size                       475

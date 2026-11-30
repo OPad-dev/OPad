@@ -27,7 +27,7 @@ extern "C" {
  */
 /**
  * @brief Keep calibration in the Hall Effect V3 store (NVS_NS_CAL3, "opad_cal3")
- * instead of V1's. Call before he_cal_init, once, at boot.
+ * instead of the prototype module's. Call before he_cal_init, once, at boot.
  */
 void he_cal_use_v3_store(void);
 
@@ -43,7 +43,7 @@ void he_cal_get(uint8_t key_index, he_calibration_t *out);
 
 /**
  * @brief Get every key's active calibration (key 3 stays the factory
- * default, invalid, on V1). Thread-safe.
+ * default, invalid, without he_cal_use_v3_store). Thread-safe.
  */
 void he_cal_get_all(he_calibration_t out[HE_KEYS_MAX]);
 

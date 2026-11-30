@@ -8,7 +8,7 @@
  * host as LogEvents (tags "he.*"), so it works during a map with opad-daemon
  * and tosu running; the daemon also writes them to he-debug.log.
  *
- * It costs latency (work in the frame interrupt, a busier CDC task), which
+ * It costs latency (work in every frame, a busier CDC task), which
  * is accepted for a debug build. Outside it every call below is a no-op.
  */
 
@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-// Frames of history logged before each press or release (250 us each)
+// Frames of history logged before each press or release (50 us each)
 #define HE_DEBUG_PRE 12
 
 typedef struct {
@@ -34,13 +34,14 @@ typedef struct {
 
 #ifdef CONFIG_OPAD_HE_DEBUG
 
-// Frame interrupt, under the backend's s_lock: newest reading per key (-1 = none)
-void he_debug_isr_frame(int32_t raw0, int32_t raw1);
-// Frame interrupt: the engine just pressed or released key `key`
+// Every frame, under the backend's s_lock: each key's reading as the engine
+// sees it (-1 = none)
+void he_debug_isr_frame(const int32_t raw[3]);
+// Same place: the engine just pressed or released key `key`
 void he_debug_isr_edge(uint8_t key, he_rt_event_t ev, he_rt_state_t from, he_rt_state_t to,
                        int32_t extreme, int32_t raw, int64_t now_us);
 
-// Task context only (never the interrupt)
+// Task context only (never the sampler)
 void he_debug_start(void);
 // The line ring both halves log into (HE here, MX in mx_debug.c); true once open
 bool he_debug_log_open(void);
@@ -55,7 +56,7 @@ bool he_debug_pending(void);
 
 #else
 
-static inline void he_debug_isr_frame(int32_t raw0, int32_t raw1) { (void)raw0; (void)raw1; }
+static inline void he_debug_isr_frame(const int32_t raw[3]) { (void)raw; }
 static inline void he_debug_isr_edge(uint8_t key, he_rt_event_t ev, he_rt_state_t from, he_rt_state_t to,
                                      int32_t extreme, int32_t raw, int64_t now_us)
 {

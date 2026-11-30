@@ -17,7 +17,7 @@
 typedef enum {
     NVS_NS_COUNTERS = 0,  // lifetime counters, generation       (was "osupad")
     NVS_NS_CONFIG,        // device config, owner, HE settings   (was "osupad_cfg")
-    NVS_NS_CAL,           // HE V1 calibration                   (was "osupad_cal")
+    NVS_NS_CAL,           // prototype HE module calibration, unused (was "osupad_cal")
     NVS_NS_CAL3,          // HE V3 calibration                   (was "osupad_cal3")
     NVS_NS_UI,            // screen layouts                      (was "osupad_ui")
     NVS_NS_COUNT

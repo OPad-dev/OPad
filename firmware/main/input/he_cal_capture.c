@@ -37,6 +37,7 @@ void he_cal_capture_init(he_cal_capture_t *cap, const he_cal_capture_cfg_t *cfg)
     cap->rest_min = INT32_MAX;
     cap->rest_max = INT32_MIN;
     cap->press_min = INT32_MAX;
+    cap->press_max = INT32_MIN;
 }
 
 bool he_cal_capture_feed_rest(he_cal_capture_t *cap, int32_t raw)
@@ -91,12 +92,22 @@ static void sort_peaks(int32_t *p, uint8_t n)
     }
 }
 
+// A reading as one that rises with the press: mirrored about rest for a
+// magnet that faces the other way
+static int32_t rising(const he_cal_capture_t *cap, int32_t raw)
+{
+    return cap->falling ? 2 * cap->calculated_rest - raw : raw;
+}
+
 static bool finish_press_evaluation(he_cal_capture_t *cap)
 {
-    // Between strokes the key comes fully up. Coming up well below the
+    // Between strokes the key comes fully up. Coming up well past the
     // measured rest means rest was taken with the key partly held, so every
     // threshold built from it would be off: fail before judging the peaks.
-    if (cap->press_min < cap->calculated_rest - cap->cfg.rest_pressed_margin) {
+    // (A key held deep enough during rest first looks like a switch of the
+    // other polarity when it is let go; its presses then land here too.)
+    int32_t up_most = rising(cap, cap->falling ? cap->press_max : cap->press_min);
+    if (up_most < cap->calculated_rest - cap->cfg.rest_pressed_margin) {
         cap->stage = HE_CAL_STAGE_FAILED;
         cap->error = HE_CAL_ERR_REST_PRESSED;
         return false;
@@ -139,7 +150,7 @@ static bool finish_press_evaluation(he_cal_capture_t *cap)
     }
 
     cap->result.rest = cap->calculated_rest;
-    cap->result.full = median;
+    cap->result.full = rising(cap, median);  // back to what the ADC reads
     cap->result.valid = true;
     cap->stage = HE_CAL_STAGE_COMPLETE;
     cap->error = HE_CAL_ERR_NONE;
@@ -158,6 +169,20 @@ bool he_cal_capture_feed_press(he_cal_capture_t *cap, int32_t raw)
     if (raw < cap->press_min) {
         cap->press_min = raw;
     }
+    if (raw > cap->press_max) {
+        cap->press_max = raw;
+    }
+    if (!cap->direction_known) {
+        if (raw >= press_threshold) {
+            cap->direction_known = true;
+        } else if (raw <= cap->calculated_rest - cap->cfg.press_arm_span) {
+            cap->direction_known = true;
+            cap->falling = true;
+        } else {
+            return false;
+        }
+    }
+    raw = rising(cap, raw);
 
     if (!cap->in_stroke) {
         if (raw >= press_threshold) {

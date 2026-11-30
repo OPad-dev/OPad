@@ -105,11 +105,17 @@ static void test_corruptions(void)
     bad.version = 2;
     assert(!he_cal_record_validate(&bad));
 
-    // 4. Inverted span (full <= rest)
+    // 4. No span (full == rest)
     bad = rec;
-    bad.keys[0].full = bad.keys[0].rest - 10;
+    bad.keys[0].full = bad.keys[0].rest;
     bad.crc32 = he_cal_crc32(&bad, offsetof(he_cal_record_t, crc32));
     assert(!he_cal_record_validate(&bad));
+
+    // 4b. full below rest is a magnet facing the other way: a valid record
+    he_cal_record_t reversed = rec;
+    reversed.keys[0].full = reversed.keys[0].rest - 450;
+    reversed.crc32 = he_cal_crc32(&reversed, offsetof(he_cal_record_t, crc32));
+    assert(he_cal_record_validate(&reversed));
 
     // 5. Out of bounds (rest < 0)
     bad = rec;
