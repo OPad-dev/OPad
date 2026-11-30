@@ -19,8 +19,8 @@ The input subsystem reads mechanical switches or Hall Effect sensors, decides pr
 | `BOARD_MODULE_NONE` (hand-wired) | ~0 V | `keypad.c` on the configured pins (defaults GPIO14 / GPIO9) |
 | `BOARD_MODULE_MX` (MX V1) | ~0.30 V | `keypad.c`; default pins are moved to GPIO10 / GPIO7 (`BOARD_MX_KEY1_GPIO` / `BOARD_MX_KEY2_GPIO`) |
 | `BOARD_MODULE_MX_V3` | ~2.24 V | `keypad.c` on GPIO10 / GPIO7, plus Key 3 on GPIO6 (`keypad_set_key3_gpio(BOARD_MX3_KEY3_GPIO)`); keys off on a turned-over cable |
-| `BOARD_MODULE_HE` (HE V1) | ~1.06 V | `he_backend.c` with `HE_SOURCE_ESP_ADC`, only when built with `CONFIG_OPAD_HE_BACKEND`; otherwise keys off with an LCD notice |
-| `BOARD_MODULE_HE_V3` | ~1.65 V | `he_backend.c` with `HE_SOURCE_ADS7028` (always built in); the key pins are the module's SPI lines |
+| `BOARD_MODULE_HE` (prototype HE module) | ~1.06 V | nothing: keys off with an LCD notice (`keys_unsupported` in `app_main.c`). Its input path was removed; only the ADS7028 module exists |
+| `BOARD_MODULE_HE_V3` | ~1.65 V | `he_backend.c` (always built in); the key pins are the module's SPI lines |
 
 For HE and unsupported modules the keypad is disabled before its ISR is armed (`keypad_set_input_enabled(false)`) and the pins parked analog or detached, so analog sensor outputs can never type.
 
@@ -39,20 +39,21 @@ For HE and unsupported modules the keypad is disabled before its ISR is armed (`
 
 ## Hall Effect Input (`he_backend.c`)
 
-[/firmware/main/input/he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) owns both HE sources and feeds every frame through one step, `process_frame()`: median per key, health bookkeeping, `he_rt_step()` per key, and `key_event_press_accepted()` on a down event. Design record: [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md); concepts: [Hall Effect and Rapid Trigger](../../explanation/hall-effect.md).
+[/firmware/main/input/he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) feeds every frame through one step, `process_frame()`: each key's reading (mirrored for a reversed magnet, below), health bookkeeping, `he_rt_step()` per key, and `key_event_press_accepted()` on a down event. Design record: [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md); concepts: [Hall Effect and Rapid Trigger](../../explanation/hall-effect.md).
 
-| | V1 (`HE_SOURCE_ESP_ADC`) | V3 (`HE_SOURCE_ADS7028`) |
+| | The ADS7028 module (`he_spi_source.c`) |
 |---|---|---|
-| Sampling | ADC1 continuous DMA, `ADC_CHANNEL_9` (Key 1, GPIO10) and `ADC_CHANNEL_6` (Key 2, GPIO7) alternating at `HE_SAMPLE_HZ = 64000` | GPTimer wakes `he_spi` every `HE_SPI_FRAME_US = 50` µs (20 kHz); ADS7028 auto-sequence over AIN5 / AIN4 / AIN3 = Keys 1 / 2 / 3 |
-| Frame | `HE_FRAME_CONVS = 16` (8 per key), one frame per 250 µs; median of the valid readings (`he_frame.c`) | 4 conversions read at 40 MHz on SPI3 (no DMA; after the first read, straight on the registers via `ads7028_read16_again`), the first dropped as stale; each CRC-checked (`ads7028.c`) and matched to its key by channel ID (`he_spi_frame.c`) |
-| Who reports | IRAM ADC ISR `on_frame` steps the engine and notifies `he_task` only on a key change; `he_task` calls `publish()` | The sampler task calls `publish()` itself (`on_spi_frame`), avoiding a hand-over that cost ~100 µs of tail |
-| Keys | 2 | 3 |
-| Build | `CONFIG_OPAD_HE_BACKEND` | always |
+| Sampling | GPTimer wakes `he_spi` every `HE_SPI_FRAME_US = 50` µs (20 kHz); ADS7028 auto-sequence over AIN5 / AIN4 / AIN3 = Keys 1 / 2 / 3 |
+| Frame | 4 conversions read at 40 MHz on SPI3 (no DMA; after the first read, straight on the registers via `ads7028_read16_again`), the first dropped as stale; each CRC-checked (`ads7028.c`) and matched to its key by channel ID (`he_spi_frame.c`) |
+| Who reports | The sampler task calls `publish()` itself (`on_spi_frame`), avoiding a hand-over to `he_task` that cost ~100 µs of tail |
+| Keys | 3 (`HE_KEYS_MAX`) |
 
 - **`publish()`** (IRAM, under `s_publish_mutex`) calls `key_event_report()` once per changed key, in order, from whichever task publishes.
-- **Health (`he_health.c`, pure C)**: `he_task` checks every 2 ms (`HE_CHECK_TICKS`). A key with no valid reading for `HE_STALL_US = 5000` µs is released and ignored; no frames at all for that long releases every key and restarts the source with back-off from 10 ms to 1 s (`HE_RESTART_BACKOFF_MIN_US` / `_MAX_US`). Both keys absent for `HE_ABSENT_US = 100 ms` means the module was removed. These values are marked provisional (OPEN G) in the source.
+- **Health (`he_health.c`, pure C)**: `he_task` checks every 2 ms (`HE_CHECK_TICKS`). A key with no valid reading for `HE_STALL_US = 5000` µs is released and ignored; no frames at all for that long releases every key and restarts the source with back-off from 10 ms to 1 s (`HE_RESTART_BACKOFF_MIN_US` / `_MAX_US`). Every key absent for `HE_ABSENT_US = 100 ms` means the module was removed. These values are marked provisional (OPEN G) in the source.
+- **Health counters (`he_backend_get_stats`)**: frames, late frames (gap over two frame periods), `long_gaps` (gap over `HE_STALL_US`), the longest gap, CRC and SPI errors from the sampler, foreign words, railed samples, key faults, stalls, restarts, and bitmasks of the keys faulted now and of the mirrored ones. `protocol.c` sends them in `DeviceStatus.he_calibration.health` (`HeHealth` in [/protocol/opad.proto](https://github.com/OPad-dev/OPad/blob/main/protocol/opad.proto)); `opadctl status` prints them as "HE Readings" and the app's Troubleshooting page shows a card. A flash write stops the sampler for its length, so `long_gaps` with no `stalls` is the healthy answer to one; [/scripts/he_stall_test.py](https://github.com/OPad-dev/OPad/blob/main/scripts/he_stall_test.py) forces writes and checks exactly that.
+- **Magnet polarity (`he_params.h`)**: a key whose magnet faces the other way reads lower as it is pressed. Its calibration is stored as read (`full < rest`, `he_cal_falls()`); `build_params()` builds thresholds from the mirrored record (`he_cal_rising()`) and sets `s_mirror[k]`, and `process_frame()` mirrors that key's readings (`HE_RAW_MAX - raw`) before the engine, the debug log and the health checks. Calibration capture is fed the readings as the ADC gave them. A key whose direction changes with a new calibration is released first (`he_backend_reload_params`). The host always gets rising values (`DeviceStatus` reports `he_cal_rising()`).
 - **Rapid Trigger engine (`he_rt.c`, pure C, host-tested)**: states `HE_RT_ARMED`, `HE_RT_PRESSED`, `HE_RT_RT_RELEASED`. Plain mode presses at `actuation` and releases at `release`; Rapid Trigger releases after `rt_release` counts up from the peak and re-presses after `rt_press` down from the trough while deeper than `release` (or `top_reset` in continuous mode). `need_release` makes a key held at boot, after a parameter change or after a fault (`he_rt_fault`) come up before it can press ([/firmware/main/input/he_rt.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_rt.h)).
-- **Thresholds (`he_params.c`)**: settings are 0.1 % steps of the calibrated span (`HE_PCT_FULL = 1000`), turned into raw counts off the key path and floored at a noise limit (`HE_PROVISIONAL_LIMITS`).
+- **Thresholds (`he_params.c`)**: settings are 0.1 % steps of the calibrated span (`HE_PCT_FULL = 1000`), turned into raw counts off the key path and floored at a noise limit (`HE_PROVISIONAL_LIMITS`, 32 counts, not yet measured on this module: [/scripts/he_noise.py](https://github.com/OPad-dev/OPad/blob/main/scripts/he_noise.py) measures it from the debug firmware's log).
 
 ### Calibration and the lock (decision D7)
 
@@ -61,19 +62,19 @@ An uncalibrated HE pad is locked: `he_backend_reload_params()` gives every key `
 | File | Role |
 |---|---|
 | [/firmware/main/input/he_cal.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal.c), [he_cal_record.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_record.c) | A/B calibration records in NVS ([config and NVS](config-and-nvs.md#hall-effect-calibration-records)) |
-| [/firmware/main/input/he_cal_runner.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_runner.c) | Stages `REST`, `KEY1`, `KEY2`, `KEY3` (V3), `SUCCESS` / `FAILED`; 5 full presses per key |
-| [/firmware/main/input/he_cal_capture.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_capture.c) | Rest window (spread ≤ 36, mean 1500..2500), median of 5 peaks, `rest_pressed_margin = 72` |
+| [/firmware/main/input/he_cal_runner.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_runner.c) | Stages `REST`, `KEY1`, `KEY2`, `KEY3`, `SUCCESS` / `FAILED`; 5 full presses per key |
+| [/firmware/main/input/he_cal_capture.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_capture.c) | Rest window (spread ≤ 36, mean 1500..2500), the stroke's direction from the first excursion of `press_arm_span = 120` either way, median of 5 peaks, `rest_pressed_margin = 72` |
 | [/firmware/main/input/he_cal_button.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_button.c) | On-screen button hit test: down and up inside, excursion < `GESTURE_SWIPE_PX` |
 | [/firmware/main/input/he_cal_barrier.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_barrier.h), [/firmware/main/usb/usb_report_barrier.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/usb/usb_report_barrier.c) | `he_backend_start_calibration()` suppresses the keys, waits (≤ 100 ms each) for the reporter to publish the releases and for TinyUSB callbacks to drain, and only then starts capture; a failure restores the old thresholds |
 | [/firmware/main/input/he_cal_touch_guard.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_touch_guard.h) | Refuses a start while a touch is still in flight ("Release the touchscreen first") |
 
-Calibration samples arrive at 4 kHz on both sources: V3 passes one frame in `HE_CAL_EVERY_V3 = 5`.
+Calibration samples arrive at 4 kHz: one frame in `HE_CAL_EVERY = 5` is passed on.
 
 ## Unified Key Events (`key_event.c`)
 
 Every source converges on [/firmware/main/input/key_event.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_event.c):
 
-- **`key_event_press_accepted()` (`IRAM_ATTR`)**: relaxed atomic increments of `s_lifetime_presses[k]` (64-bit) and `s_map_presses[k]` (32-bit, zeroed by the host per attempt), stores `s_last_press_us[k]`, and for a game key (`s_game_keys` mask, [/firmware/main/input/game_keys.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/game_keys.h)) pushes the timestamp to the press log.
+- **`key_event_press_accepted()` (`IRAM_ATTR`)**: stores `s_last_press_us[k]` for every key (the counters' flash write waits for 30 s without a press on any of them, or 5 minutes at the most: `counters_checkpoint_due`, `runtime.c`). Only for a game key (`s_game_keys` mask, `game_keys_counted()` in [/firmware/main/input/game_keys.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/game_keys.h)) it then makes relaxed atomic increments of `s_lifetime_presses[k]` (64-bit) and `s_map_presses[k]` (32-bit, zeroed by the host per attempt) and pushes the timestamp to the press log. A key that is not a game key types its key and is not counted.
 - **`key_event_report()` (`IRAM_ATTR`)**: calls `usb_hid_handle_key_event()` **first** ([USB](usb.md#split-endpoint-hid-submission-usb_hidc)); then `latency_stats_record()` on success or `latency_stats_record_deferred()` when the endpoint was busy, toggles the bench debug GPIO if enabled, and on a press calls `ui_notify_activity()` (one atomic store).
 - **Press log ([/firmware/main/input/press_log.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/press_log.c))**: lock-free single-producer ring of `PRESS_LOG_CAPACITY = 128` key-downs with pad timestamps, drained by the protocol task for the host's tap rate; a full log drops the newest press and counts it.
 - **Latency stats ([/firmware/main/input/latency_stats.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/latency_stats.c))**: lock-free edge-to-submit histogram (p50/p99/p99.9/max, deferred count), what `opadctl latency` shows.

@@ -75,7 +75,7 @@ Excluidos a propósito: `19`/`20` (USB D-/D+), `43`/`44` (consola UART0), `47`/`
 | Teclas de juego | `game_keys` | `uint8_t` | `1`–`6`: una o dos de las teclas 1–3 | `0x03` (teclas 1 y 2) |
 <!-- src: /firmware/main/config/device_config.h#device_config_ext_t, /firmware/main/config/config_validate.c#device_config_validate_ext -->
 
-`game_keys` es una máscara de bits: bit 0 = tecla 1, bit 1 = tecla 2, bit 2 = tecla 3. Solo las pulsaciones de las teclas de juego cuentan para el total, el ritmo de pulsación y las estadísticas de mapa, y solo ellas se envían como eventos `KeyPress`. Cada tecla conserva igualmente su propio contador de por vida. `0` y `0x07` (las tres) se rechazan: osu!standard se juega con dos teclas.
+`game_keys` es una máscara de bits: bit 0 = tecla 1, bit 1 = tecla 2, bit 2 = tecla 3. Solo las pulsaciones de las teclas de juego cuentan para el total, el ritmo de pulsación y las estadísticas de mapa, y solo ellas se envían como eventos `KeyPress`. Una tecla que no es de juego escribe su tecla y no se cuenta en absoluto (el firmware hasta 1.0.0-rc.3 seguía subiendo su propio contador de por vida). `0` y `0x07` (las tres) se rechazan: osu!standard se juega con dos teclas.
 <!-- src: /firmware/main/config/device_config.h#DEVICE_CONFIG_DEFAULT_GAME_KEYS, /protocol/opad.proto#ConfigPayload -->
 
 ## Deslizamientos en la pantalla táctil (`cfg`)

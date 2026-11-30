@@ -5,11 +5,11 @@ sidebar:
   order: 4
 ---
 
-A Hall Effect switch has a magnet in its stem, and a sensor under it measures how far the key is pressed. Calibration records each key's reading at rest and at a full press, so the pad knows each key's travel. Until a Hall Effect pad is calibrated it is locked to its calibration screen: it sends no keys, swipes are off, and a touch only presses that screen's button ([decision D7](../specs/v2-hall-effect-decisions.md)). <!-- src: /firmware/main/ui/he_cal_ui.c --> <!-- src: /docs/specs/v2-hall-effect-decisions.md -->
+A Hall Effect switch has a magnet in its stem, and a sensor under it measures how far the key is pressed. Calibration records each key's reading at rest and at a full press, so the pad knows each key's travel. The magnet may face either way: the pad finds which while you calibrate. <!-- src: /firmware/main/input/he_cal_capture.c --> Until a Hall Effect pad is calibrated it is locked to its calibration screen: it sends no keys, swipes are off, and a touch only presses that screen's button ([decision D7](../specs/v2-hall-effect-decisions.md)). <!-- src: /firmware/main/ui/he_cal_ui.c --> <!-- src: /docs/specs/v2-hall-effect-decisions.md -->
 
 ## What you need
 
-- An OPad with a Hall Effect module installed (V1 2-key or V3 3-key). <!-- src: /firmware/main/input/he_backend.c -->
+- An OPad with a Hall Effect module installed (three keys). <!-- src: /firmware/main/input/he_backend.c -->
 - A flat, steady desk so the switches do not move during rest capture. <!-- src: /firmware/main/input/he_cal_runner.c -->
 - Optionally, the OPad desktop app, for guided calibration and for tuning actuation and rapid trigger. Calibration also works on the pad alone, without the app. <!-- src: /firmware/main/ui/he_cal_ui.c -->
 
@@ -67,7 +67,7 @@ If a check fails, the pad shows **Calibration failed** and the reason. Without t
 
 - **Keep both keys still while resting** (`HE_CAL_ERR_REST_NOT_STILL`): A key moved or vibrated during rest capture. Place the pad on a steady surface, keep fingers off all keys, and retry.
 - **A key was pressed while resting** (`HE_CAL_ERR_REST_PRESSED`): a key was held down during Step 1. Start again with every key fully released.
-- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) or **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): Check that magnetic (Hall Effect) switches are seated properly and, on V3, run `opadctl pad test --magnet` or **Troubleshooting** -> **Board test** to check the cable and sensors. <!-- src: /desktop/cli/src/main.rs#run -->
+- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) or **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): Check that magnetic (Hall Effect) switches are seated properly and run `opadctl pad test --magnet` or **Troubleshooting** -> **Board test** to check the cable and sensors. <!-- src: /desktop/cli/src/main.rs#run -->
 - **Press each key all the way down** (`HE_CAL_ERR_SPAN_TOO_SMALL`) or **Press the same way every time** (`HE_CAL_ERR_PEAKS_INCONSISTENT`): Bottom out each switch fully and consistently on all 5 presses, letting the stem return completely to rest between presses.
 - **Press exactly 5 times** (`HE_CAL_ERR_TOO_FEW_PEAKS` / `HE_CAL_ERR_TOO_MANY_PEAKS`): Make 5 clean, distinct full presses without double-bouncing mid-press.
 - **The OPad app disconnected** or **Could not save calibration**: check the USB connection and try again while no map is running.

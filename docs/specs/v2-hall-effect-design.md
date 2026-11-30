@@ -3,6 +3,13 @@ title: "Hall Effect Module: Design Draft"
 description: "Early architecture draft for the Hall Effect magnetic switch module and rapid trigger engine."
 ---
 
+**2026-11-30:** the module this was written for (two sensors read by the
+ESP32's own ADC) never left the prototype stage. Its firmware path and the
+bench tools named below (`CONFIG_OPAD_HALL_BENCH`, `hall_bench.c`, `scripts/hall_bench.py`) were removed; `git log` has them. The
+current module and its decisions are in
+`docs/specs/v2-hall-effect-decisions.md` and
+`docs/explanation/hall-effect.md`. The rest stands as it was written.
+
 **Status:** draft, 2026-10-10, updated after the first discussion. Nothing here is decided until we have
 talked it through. It turns `docs/specs/v2-rapid-trigger.md` (the plan
 written before the board existed) into a design for the board that now

@@ -5,11 +5,11 @@ sidebar:
   order: 4
 ---
 
-Un interruptor Hall Effect lleva un imán en el vástago, y un sensor debajo mide cuánto está pulsada la tecla. La calibración registra la lectura de cada tecla en reposo y a fondo, para que el teclado conozca el recorrido de cada una. Hasta que un teclado Hall Effect se calibra, queda bloqueado en su pantalla de calibración: no envía teclas, los deslizamientos están desactivados y un toque solo pulsa el botón de esa pantalla ([decisión D7](../../specs/v2-hall-effect-decisions.md)). <!-- src: /firmware/main/ui/he_cal_ui.c --> <!-- src: /docs/specs/v2-hall-effect-decisions.md -->
+Un interruptor Hall Effect lleva un imán en el vástago, y un sensor debajo mide cuánto está pulsada la tecla. La calibración registra la lectura de cada tecla en reposo y a fondo, para que el teclado conozca el recorrido de cada una. El imán puede estar en cualquiera de los dos sentidos: el teclado lo averigua mientras calibras. <!-- src: /firmware/main/input/he_cal_capture.c --> Hasta que un teclado Hall Effect se calibra, queda bloqueado en su pantalla de calibración: no envía teclas, los deslizamientos están desactivados y un toque solo pulsa el botón de esa pantalla ([decisión D7](../../specs/v2-hall-effect-decisions.md)). <!-- src: /firmware/main/ui/he_cal_ui.c --> <!-- src: /docs/specs/v2-hall-effect-decisions.md -->
 
 ## Qué necesitas
 
-- Un OPad con un módulo Hall Effect montado (V1 de 2 teclas o V3 de 3 teclas). <!-- src: /firmware/main/input/he_backend.c -->
+- Un OPad con un módulo Hall Effect montado (tres teclas). <!-- src: /firmware/main/input/he_backend.c -->
 - Una mesa plana y estable para que los interruptores no se muevan durante la captura en reposo. <!-- src: /firmware/main/input/he_cal_runner.c -->
 - Opcionalmente, la app de escritorio de OPad, para la calibración guiada y para ajustar la actuación y el rapid trigger. La calibración también funciona solo con el teclado, sin la app. <!-- src: /firmware/main/ui/he_cal_ui.c -->
 
@@ -67,7 +67,7 @@ Si falla una comprobación, el teclado muestra **Calibration failed** y el motiv
 
 - **Keep both keys still while resting** (`HE_CAL_ERR_REST_NOT_STILL`): una tecla se movió o vibró durante la captura en reposo. Pon el teclado sobre una superficie estable, aparta los dedos de todas las teclas y vuelve a intentarlo.
 - **A key was pressed while resting** (`HE_CAL_ERR_REST_PRESSED`): había una tecla pulsada durante el Step 1. Empieza de nuevo con todas las teclas totalmente sueltas.
-- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) o **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): comprueba que los interruptores magnéticos (Hall Effect) están bien asentados y, en V3, ejecuta `opadctl pad test --magnet` o **Troubleshooting** -> **Board test** para revisar el cable y los sensores. <!-- src: /desktop/cli/src/main.rs#run -->
+- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) o **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): comprueba que los interruptores magnéticos (Hall Effect) están bien asentados y ejecuta `opadctl pad test --magnet` o **Troubleshooting** -> **Board test** para revisar el cable y los sensores. <!-- src: /desktop/cli/src/main.rs#run -->
 - **Press each key all the way down** (`HE_CAL_ERR_SPAN_TOO_SMALL`) o **Press the same way every time** (`HE_CAL_ERR_PEAKS_INCONSISTENT`): lleva cada interruptor hasta el fondo de forma completa y uniforme en las 5 pulsaciones, dejando que el vástago vuelva del todo al reposo entre una y otra.
 - **Press exactly 5 times** (`HE_CAL_ERR_TOO_FEW_PEAKS` / `HE_CAL_ERR_TOO_MANY_PEAKS`): haz 5 pulsaciones completas, limpias y separadas, sin rebotes a mitad de pulsación.
 - **The OPad app disconnected** o **Could not save calibration**: comprueba la conexión USB y vuelve a intentarlo sin ningún mapa en curso.

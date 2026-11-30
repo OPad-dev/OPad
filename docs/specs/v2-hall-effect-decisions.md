@@ -17,25 +17,39 @@ Bench numbers below are from `docs/specs/v2-hall-effect-design.md` §10b
 normal full press +447 / +508 counts, 1 ms-average rest sd 2.8 / 2.6,
 single-conversion rest sd 5.9 / 5.3, about 0.875 mV per count at 12 dB.
 
+**2026-11-30:** this record was started for the first Hall Effect module
+(V1.1: two sensors read by the ESP32's own ADC). That module and its
+successor never left the prototype stage and their firmware path has been
+removed. The Hall Effect module is the third design: three sensors and a TI
+ADS7028 ADC on the module, read over SPI. D2, D3, D4, D6 and D7 apply to it
+as written; D1 and D5 are replaced below. The bench numbers are the
+prototype's and stay for the record.
+
 ## Implementation status
+
+The last two columns were filled in for the prototype module. What has been
+run on a pad with the current module is in
+`docs/history/2026-11-20-v3-modules-handoff.md` and `docs/testing-checklist.md` §15.
 
 | Part | Implemented | Host-tested | Hardware-tested | Performance-validated |
 |---|---|---|---|---|
 | Decision engine (`firmware/main/input/he_rt.c`) | yes | yes (`firmware/test/host/test_he_rt.c`) | no | no |
 | Settings → thresholds (`firmware/main/input/he_params.c`) | yes | yes (`firmware/test/host/test_he_rt.c`) | no | no |
 | Shared key-event path (`firmware/main/input/key_event.c`): counters, press log, HID report, latency stats for both backends | yes, MX moved onto it | no (needs ESP-IDF) | no: MX needs a recheck on the pad | no: MX latency to remeasure |
-| Frame parser (`firmware/main/input/he_frame.c`) | yes | yes (`firmware/test/host/test_he_frame.c`) | no | no |
-| ADC DMA backend + HID integration (`firmware/main/input/he_backend.c`, `CONFIG_OPAD_HE_BACKEND`, default off) | yes, loads calibration from NVS | no (needs ESP-IDF) | no | no |
+| ADS7028 driver and frame decode (`firmware/main/input/ads7028.c`, `he_spi_frame.c`) | yes | yes (`firmware/test/host/test_ads7028.c`, `test_he_spi_frame.c`) | see below | see below |
+| Frame source, backend and HID integration (`firmware/main/input/he_spi_source.c`, `he_backend.c`; always built) | yes, loads calibration from NVS | no (needs ESP-IDF) | see below | see below |
+| Magnet polarity (`he_params.h`, `he_cal_capture.c`, `he_backend.c`) | yes | yes (`test_he_cal_capture.c`, `test_he_cal.c`, `test_he_rt.c`) | no | no |
+| Health counters to the host (`he_backend_get_stats`, `HeHealth` in `protocol/opad.proto`, `opadctl status`) | yes | desktop model test only | no | no |
 | Health and back-off state machine (`firmware/main/input/he_health.c`) | yes | yes (`firmware/test/host/test_he_health.c`) | no | no |
 | Calibration record & A/B NVS storage (`firmware/main/input/he_cal_record.c`, `firmware/main/input/he_cal.c`) | yes | yes (`firmware/test/host/test_he_cal.c`) | no | no |
 | Calibration capture algorithm (`firmware/main/input/he_cal_capture.c`) | yes | yes (`firmware/test/host/test_he_cal_capture.c`) | no | no |
 | Keypad keycode staging (`firmware/main/input/keypad.c`) | yes | yes (`firmware/test/host/test_keypad_staged.c`) | no | no |
 | Per-key HE settings in dedicated NVS record (`firmware/main/config/he_config_record.c`, `device_config.c`) | yes, blob v7 retained + 'he_cfg' key | yes (`firmware/test/host/test_config.c`) | no | no |
 | Protocol & host integration (`protocol/opad.proto`, `firmware/main/protocol/protocol.c`, `desktop/`) | yes (HelloAck capabilities, ConfigPayload HE settings, DeviceStatus calibration status) | yes (Rust workspace tests + host test_config) | no | no |
-| Raw trace stream + analysis (`CONFIG_OPAD_HE_TRACE`, `scripts/he_trace.py`, `firmware/tools/he_replay.c`) | yes | analysis checked on a synthetic trace only | no | no |
+| Noise and stall measurements (`CONFIG_OPAD_HE_DEBUG`, `scripts/he_noise.py`, `scripts/he_stall_test.py`) | yes | noise script checked on a synthetic log only | no | no |
 | Calibration wizard UI on pad / app (`firmware/main/ui/he_cal_ui.c`, `desktop/gui/src/pages.rs`) | implemented; review limitations in `docs/history/2026-10-21-he-calibration-report.md` | runner/button/sampling/storage and desktop state tests; not the physical screen/touch flow | no | no |
 
-The backend calls the engine from `on_frame` and builds thresholds at start
+The sampler task calls the engine (`on_spi_frame`) and the backend builds thresholds at start
 and reload (`firmware/main/input/he_backend.c`). The key-event move keeps every MX key-path function in IRAM
 (`gpio_isr_handler`, `keypad_task`, `key_event_press_accepted`,
 `key_event_report`, `usb_hid_handle_key_event`, checked with `nm` on
@@ -44,56 +58,44 @@ limits what the HE backend can add to internal RAM.
 
 ## Decisions
 
-### D1 — ADC sampling — Confirmed
+### D1 — ADC sampling — Replaced by the module's ADC (2026-11)
 
-- **Decision:** ADC1 continuous (DMA), key 1 (GPIO10, CH9) and key 2 (GPIO7,
-  CH6) alternating, 64 000 conversions/s, 16 conversions (64 bytes) per DMA
-  frame = 250 µs, 12-bit, 12 dB. The decision uses the newest valid
-  conversion per key in each frame. The ID line is not sampled during play.
-- **Rationale:** ADC1 is the only S3 ADC with working DMA; 250 µs frames keep
-  the wait for a sample well under the 1 ms USB poll.
-- **Trade-offs:** newest-sample noise is single-conversion noise (sd ~5.5),
-  about twice the 1 ms-average noise the bench measured.
-- **Driver facts (ESP-IDF v5.5.2, `components/esp_adc/adc_continuous.c`):**
-  `on_conv_done` runs in the ADC ISR and gets the finished DMA buffer
-  directly; the driver also copies every frame into its ringbuffer from the
-  ISR; 5 DMA buffers rotate (`INTERNAL_BUF_NUM`), so a buffer is reused 1.25
-  ms after it completes; the S3 allows up to 83 333 conversions/s
-  (`SOC_ADC_SAMPLE_FREQ_THRES_HIGH`). `CONFIG_ADC_CONTINUOUS_ISR_IRAM_SAFE` is
-  off by default: without it the ISR cannot run while flash is being written
-  (NVS, OTA), and frames are lost.
-- **Verification:** not yet measured on the pad (frame rate, overflows, 30 min
-  stress).
-
-- **Backend as built (`he_backend.c`):** the engine runs in the frame
-  interrupt (`on_frame`, core 0, IRAM); the interrupt wakes `he_task` (core 0,
-  `configMAX_PRIORITIES - 1`, IRAM) only when a key changes, and the task calls
-  `key_event_report` as the MX keypad task does. No task wakes per frame. The
-  latency stats measure frame interrupt → USB submit; the newest conversion is
-  at most one conversion time (~16 µs) older than the interrupt. The driver's
-  ringbuffer is kept at 2 frames and never read: the key path reads the DMA
-  buffer in the interrupt. `CONFIG_OPAD_HE_BACKEND` selects
-  `ADC_CONTINUOUS_ISR_IRAM_SAFE`; everything the interrupt calls is in IRAM
-  and none of it references flash (checked with `nm`/`objdump` on
-  `build-he/opad-firmware.elf`). Static DIRAM with HE on: 93.4 % (22 KB left, `idf.py size`, 2026-10-21; the calibration sample buffers take ~4 KB).
+- **Decision:** the ADS7028 on the module converts keys 1, 2 and 3 (AIN5,
+  AIN4, AIN3, auto-sequence), read over SPI3 at 40 MHz with a CRC on every
+  word. One frame every 50 µs (20 kHz, `HE_SPI_FRAME_US`): four reads, the
+  first stale, then one per key, each matched to its key by the channel ID
+  in the word (`firmware/main/input/he_spi_source.c`, `he_spi_frame.c`).
+  The decision uses that one reading per key. The ID line is not sampled
+  during play.
+- **Rationale:** converting next to the sensors keeps the analog signal off
+  the module cable; 50 µs frames keep the wait for a sample far under the
+  1 ms USB poll. Measurements: `docs/hardware/components/ads7028.md`.
+- **Earlier decision:** ADC1 continuous (DMA) on the ESP32, two keys, 64 000
+  conversions/s in 250 µs frames. Its firmware path was removed with the
+  prototype modules; `git log` has it.
+- **Backend as built (`he_backend.c`):** a GPTimer wakes the sampler task
+  (`he_spi`, core 0, `configMAX_PRIORITIES - 1`, IRAM) every frame; it steps
+  the engine and reports a key change itself (`on_spi_frame`, `publish`).
+  `he_task` (same core and priority) only watches health and makes the
+  releases that faults, pauses and calibration need. The sampler is a task,
+  not an interrupt: a flash write stops it for the length of the write
+  (OPEN G).
 - **Health (provisional, OPEN G):** checked every 2 ms by `he_task`. A key
-  with no valid conversion (readings at 0 or 4095 do not count) for 5 ms is
-  released and ignored until readings return; no frames for 5 ms releases
-  both and restarts the ADC with a 10 ms → 1 s back-off. The board test skips
-  its ID reading while HE owns ADC1.
-- **Module swaps while powered:** the key pins carry the internal pull-up
-  (a working sensor reads ~2 counts higher, bench §10 of the design doc), so
-  with nothing plugged in or an MX module every reading sits at a rail and
-  both keys fault. After 100 ms of that, the module monitor asks `he_task`
-  to pause the ADC for one module-ID reading (`he_backend_probe_module`):
-  nothing → the LCD says so; MX → a red notice asks for a restart (the app's
-  Restart, or a replug), since the key input is only chosen at boot
-  (`firmware/main/input/module_monitor.c`). Only `he_task` ever stops and
-  starts the ADC: the driver's ADC1 lock is a mutex, and releasing it from
-  another task panics (FreeRTOS's mutex-holder assert).
+  with no valid reading for 5 ms is released and ignored until readings
+  return; no frames for 5 ms releases every key and restarts the ADC with a
+  10 ms → 1 s back-off (`firmware/main/input/he_health.c`). The pad counts
+  all of it (late frames, pauses over 5 ms, CRC and SPI errors, key faults,
+  stalls, restarts) and reports it in `DeviceStatus.he_calibration.health`
+  (`he_backend_get_stats`, `protocol/opad.proto`).
+- **Module swaps while powered:** with the module unplugged every key loses
+  its readings and faults. After 100 ms of that, the module monitor asks
+  `he_task` to pause the source for one module-ID reading
+  (`he_backend_probe_module`): nothing → the LCD says so; MX → a red notice
+  asks for a restart (the app's Restart, or a replug), since the key input
+  is only chosen at boot (`firmware/main/input/module_monitor.c`). Only
+  `he_task` ever stops and starts the source.
 - **Factory thresholds (provisional, OPEN C):** plain mode, actuation 50 %,
-  hysteresis 10 % of a 450-count span from a 2086 rest, floors 32 counts. For
-  testing only.
+  hysteresis 10 %, floors 32 counts. For testing only.
 
 ### D2 — Filtering — Confirmed
 
@@ -155,10 +157,14 @@ Implemented in `he_rt.c`, per key:
   every setting is used as is, down to a true 1 %; the sensor's noise can then
   press the key by itself. Stored in the `he_cfg` record's flags.
 
-### D5 — Hardware — Confirmed
+### D5 — Hardware — Replaced (2026-11)
 
-DRV5055A3, ADC1, V1.1 HE board, current case. No A2, no external ADC unless a
-measured limit requires it. GPIO6/4/2 stay reserved.
+Three DRV5055A3 sensors and a TI ADS7028 ADC on the module, read over SPI3
+(`firmware/main/input/ads7028.c`, `docs/hardware/components/ads7028.md`).
+The earlier text, "DRV5055A3, ADC1, V1.1 HE board, no external ADC unless a
+measured limit requires it", met that limit: the analog lines picked up
+noise on the module cable (`hardware/pcb/V2/README.md`). A sensor's magnet
+may face either way (D7).
 
 ### D6 — USB delivery — Confirmed
 
@@ -206,14 +212,24 @@ does it itself only when no app is there.
   for its presses however long it takes; only the app can cancel a run it
   started.
 - **A key held during rest is caught (owner, 2026-10-21).** If a key comes
-  back up more than `rest_pressed_margin` (72 counts, provisional) below the
-  measured rest while pressing, rest was taken with it held and the attempt
+  back up more than `rest_pressed_margin` (72 counts, provisional) past the
+  measured rest, on the side away from its presses, rest was taken with it
+  held and the attempt
   fails (`HE_CAL_ERR_REST_PRESSED`, `firmware/main/input/he_cal_capture.c`).
+- **A magnet may face either way (owner, 2026-11-30).** A reversed magnet
+  makes the reading fall as the key goes down. Capture takes the direction
+  from the first excursion of `press_arm_span` (120 counts) either side of
+  rest, and the record stores the key as read: `full` below `rest` for a
+  reversed magnet. The backend mirrors that key's readings (`HE_RAW_MAX -
+  raw`, `he_params.h`) before the engine, so D3 and D4 are unchanged and the
+  host always gets a rising key. Firmware older than this rejects such a
+  record and asks for a calibration, which it then cannot finish for that
+  key, as before.
 
 - **Record & NVS storage (`firmware/main/input/he_cal_record.c`, `firmware/main/input/he_cal.c`):**
   Pure-C record `he_cal_record_t` with schema versioning (`HE_CAL_VERSION = 1`),
   per-key `rest`, `full`, `valid` flags, and a 32-bit CRC (`he_cal_crc32`).
-  Stored in NVS namespace `"opad_cal"` (`osupad_cal` on firmware up to 1.0.0-rc, copied over at boot by `config/nvs_ns.c`) using an A/B slot ping-pong scheme with
+  Stored in NVS namespace `"opad_cal3"` (`osupad_cal3` on firmware up to 1.0.0-rc, copied over at boot by `config/nvs_ns.c`; `cal_a` / `cal_b` hold keys 1–2, `cal3_a` / `cal3_b` key 3) using an A/B slot ping-pong scheme with
   32-bit monotonic sequence numbers. An interrupted write leaves the other slot intact.
   Corrupt or missing records fall back to uncalibrated factory defaults (`valid = false`)
   without erasing NVS. Writes are gated by runtime mode: deferred during `PLAYING` or
@@ -224,7 +240,7 @@ does it itself only when no app is there.
   (default 64 frame samples / 16 ms at 4 kHz in the UI flow, noise spread ≤ 36 counts, rejected if reading is out
   of physical rest bounds 1500..2500 or moving). Detects 5 stroke peaks on the sample stream; selects
   the **median** peak (ignoring extreme bottom-out / overtravel presses). Validates that
-  the signal rises on press (`peak > rest`), travel span exceeds `min_span` (≥ 250 counts),
+  the travel span, in whichever direction the key moved, exceeds `min_span` (≥ 250 counts),
   and every peak's absolute deviation from the median is within `max_peak_diff`
   (≤ 120 counts). Tested in
   `firmware/test/host/test_he_cal_capture.c` with synthetic bench noise.
@@ -244,20 +260,20 @@ does it itself only when no app is there.
 
 | ID | Question | Evidence so far | Needed |
 |---|---|---|---|
-| A | Minimum rapid-trigger movement (noise floor) | 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9 | raw 250 µs-frame traces at rest, held mid-travel, 30 min; replay false events vs floor |
-| B | 64 vs 80 kS/s | 80 kS/s is inside the S3 limit | only if A shows a benefit |
-| C | Default actuation point | subjective half press ≈ 23 % of key 1's span; 50 % stays test-only (owner, 2026-10-20) | strokes with the raw build |
+| A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module: not measured; the floor is 32 counts for every key (`HE_PROVISIONAL_LIMITS`) | `scripts/he_noise.py` on the debug firmware, at rest and with a map playing (testing checklist HE-CAL-16); it also answers whether D2 needs a spike filter |
+| B | 64 vs 80 kS/s | Closed: it was about the ESP32's own ADC. The module's ADC is read at 20 kHz frames (D1) | – |
+| C | Default actuation point | subjective half press ≈ 23 % of key 1's span on the prototype; 50 % stays test-only (owner, 2026-10-20) | an owner decision, with strokes on the current module |
 | D | Top reset region | as A | as A |
 | E | Host-visible latency, missed sub-poll taps | MX ~70 µs edge → submit | USB capture on the host |
 | F | USB-only recovery details | A/B OTA with rollback until USB configures (`app_main.c`), 16 MB flash with ~11.9 MiB past the last partition (`partitions.csv`) | separate proposal before any partition change |
-| G | ADC stall watchdog timeout | proposal ~5 ms | stress with display, USB, NVS/OTA writes |
+| G | ADC stall watchdog timeout | 5 ms in use (`HE_STALL_US`). A flash write stops the sampler task for its length | `scripts/he_stall_test.py` (testing checklist HE-CAL-15); stress with display and USB |
 
 ## HE debug firmware (owner, 2026-10-22)
 
 A permanent debug build for chasing wrong presses on HE pads, kept after
 any fix (`CONFIG_OPAD_HE_DEBUG`, `firmware/main/input/he_debug.c`). It
-logs every press and release the engine makes with the 12 frames (3 ms) of
-readings before it, per-second reading ranges per key, ADC health (late
+logs every press and release the engine makes with the 12 frames (0.6 ms) of
+readings before it, per-second reading ranges and largest step per key, ADC health (late
 frames, longest gap, stray and railed readings, key faults, stalls,
 interrupt time), the pad's state, whether a screen animation runs, and the
 chip temperature. Lines are LogEvents tagged `he.*`, sent in every state, so
@@ -278,46 +294,47 @@ Line formats, readings relative to the calibrated rest in raw counts:
 `he.edge` `K2 DOWN A>P raw+154 act+104 rel+52 top+52 pk+154` (states:
 A armed, P pressed, R rapid-trigger released); `he.pre` the 12 readings
 before it, oldest first (`x` = no reading in that frame); `he.sec`
-`K1 min..max avg K2 ...`; `he.adc` per-second deltas; `he.cfg` thresholds
+one line per key, `K3 min..max avg step` (step: the largest change between
+two consecutive readings); `he.adc` per-second deltas; `he.cfg` thresholds
 whenever they are rebuilt; `he.touch` finger down/up and the touch
 controller's mode; `he.ctx` state, animation, touch time and touch-controller
 reads that second, temperature, and edges/lines lost. Presses carry their own
-frame time (the `[ms]` field). Analyse with `scripts/he_debug_log.py`.
+frame time (the `[ms]` field). Analyse presses with `scripts/he_debug_log.py`
+and noise with `scripts/he_noise.py`.
 
 ## Reproducing the measurements
 
-### Raw noise and the rapid-trigger floor (OPEN A, D)
+### Noise and the rapid-trigger floor (OPEN A, D)
 
-Build the trace firmware (`CONFIG_OPAD_HE_TRACE`, in `firmware/main/Kconfig.projbuild`):
-
-```sh
-cd firmware
-printf 'CONFIG_OPAD_HE_BACKEND=y\nCONFIG_OPAD_HE_TRACE=y\n' > /tmp/sdkconfig.het
-idf.py -B build-het -D SDKCONFIG=build-het/sdkconfig \
-  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;/tmp/sdkconfig.het" build
-opadctl flash build-het/opad-firmware.bin
-```
-
-Then record each condition on its own, nothing moving during the recording:
+Flash the HE debug firmware (above), leave the pad untouched for at least
+five minutes with opad-daemon running, then:
 
 ```sh
-scripts/he_trace.py record /dev/ttyACM0 60 rest.bin        # both keys untouched
-scripts/he_trace.py record /dev/ttyACM0 60 held1.bin       # key 1 held still part way down
-scripts/he_trace.py record /dev/ttyACM0 1800 rest30.bin    # long rest run
-scripts/he_trace.py analyse rest.bin                       # again, later
+scripts/he_noise.py --last 300        # the newest boot in ~/.local/share/opad/he-debug.log
 ```
 
-The stream (`he_trace_task` in `firmware/main/input/he_backend.c`) carries
-every conversion with a frame sequence number, so lost frames show up; the
-pad's own counters (frames, late frames, longest gap, frame interrupt cost)
-come once a second. The analysis (`firmware/tools/he_replay.c`) reports
-spread and retrace per key for three estimators (newest conversion, mean of
-the newest two, mean of all eight) and replays the trace through the
-firmware's engine at sensitivities from 4 to 64 counts, counting false
-events with the key held PRESSED and RT_RELEASED. The floor for OPEN A is
-the smallest sensitivity with no false events over the longest hold, plus a
-margin we agree on. The trace build loads core 1 and USB, so its latency
-figures do not count.
+It reads the per-key `he.sec` lines and gives, per pad state (idle, playing),
+the worst peak-to-peak reading within a second and the largest change
+between two consecutive readings (50 µs apart), against the firmware's noise
+floor and calibration's rest limits (`he_cal_capture.c`). Rapid trigger
+measures from the extreme a key reached, so the floor has to clear the whole
+peak-to-peak, with a margin. A single-reading step near the floor is what a
+spike filter would be for (D2 has none). Repeat with osu! playing a map on
+autoplay, pad untouched: the screen and USB are busier then. The debug build
+adds latency, so its latency figures do not count.
+
+### The stall watchdog under flash writes (OPEN G)
+
+The sampler is a task: a flash write stops it for the length of the write.
+With the release firmware, the pad idle and opad-daemon running:
+
+```sh
+scripts/he_stall_test.py
+```
+
+It forces settings writes and compares the pad's HE health counters before
+and after. Pauses over `HE_STALL_US` with no stall, key fault or ADC restart
+counted is a pass; a stall means a key held during a write would be let go.
 
 ## Superseded
 

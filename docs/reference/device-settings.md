@@ -75,7 +75,7 @@ Left out on purpose: `19`/`20` (USB D-/D+), `43`/`44` (UART0 console), `47`/`48`
 | Game keys | `game_keys` | `uint8_t` | `1`–`6`: one or two of keys 1–3 | `0x03` (keys 1 and 2) |
 <!-- src: /firmware/main/config/device_config.h#device_config_ext_t, /firmware/main/config/config_validate.c#device_config_validate_ext -->
 
-`game_keys` is a bitmask, bit 0 = key 1, bit 1 = key 2, bit 2 = key 3. Only the game keys' presses count toward the total, the tap rate and map stats, and only they are sent as `KeyPress` events. Every key still keeps its own lifetime counter. `0` and `0x07` (all three) are refused: osu!standard plays with two keys.
+`game_keys` is a bitmask, bit 0 = key 1, bit 1 = key 2, bit 2 = key 3. Only the game keys' presses count toward the total, the tap rate and map stats, and only they are sent as `KeyPress` events. A key that is not a game key types its key and is not counted at all (firmware up to 1.0.0-rc.3 still raised its own lifetime counter). `0` and `0x07` (all three) are refused: osu!standard plays with two keys.
 <!-- src: /firmware/main/config/device_config.h#DEVICE_CONFIG_DEFAULT_GAME_KEYS, /protocol/opad.proto#ConfigPayload -->
 
 ## Touchscreen swipes (`cfg`)

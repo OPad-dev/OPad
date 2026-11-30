@@ -20,7 +20,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 | [/firmware/main/config/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/config) | Device config blobs, validation, owner ID, HE settings record, NVS namespace migration |
 | [/firmware/main/counters/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/counters) | Lifetime counter persistence and host-sync rules |
 | [/firmware/main/runtime/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/runtime) | `IDLE`/`PLAYING`/`COOLDOWN` state machine and deferred flushes |
-| [/firmware/main/diag/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/diag) | Diagnostic event ring, board self-test, ADS7028 test, Hall bench and UI perf builds |
+| [/firmware/main/diag/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/diag) | Diagnostic event ring, board self-test, ADS7028 test and the UI perf build |
 | [/firmware/boards/waveshare_esp32s3_touch_lcd_2/](https://github.com/OPad-dev/OPad/tree/main/firmware/boards/waveshare_esp32s3_touch_lcd_2) | Pin map, key GPIO arming, backlight, ST7789 display bring-up, module ID ADC reads |
 | [/firmware/test/host/](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host) | Host-compiled unit tests for the pure-C modules (`run_tests.sh`, part of `make check`) |
 
@@ -50,7 +50,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 | `module_mon` | 1 | `tskIDLE_PRIORITY + 1` | 3072 | [/firmware/main/input/module_monitor.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/module_monitor.c) | Turns the keys off when a module is swapped while powered (not on MX pads) |
 | `runtime_task` | 1 | `tskIDLE_PRIORITY + 1` | 4096 | [/firmware/main/runtime/runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c) | State machine, deferred NVS flushes, host-requested restart |
 
-Debug and measurement builds add `he_debug` / `mx_debug` (core 1, `tskIDLE_PRIORITY + 2`, `CONFIG_OPAD_HE_DEBUG`), `he_trace` (core 1, `tskIDLE_PRIORITY + 2`, `CONFIG_OPAD_HE_TRACE`) and `hall_bench` (core 0, `configMAX_PRIORITIES - 3`, `CONFIG_OPAD_HALL_BENCH`).
+The debug build adds `he_debug` / `mx_debug` (core 1, `tskIDLE_PRIORITY + 2`, `CONFIG_OPAD_HE_DEBUG`).
 
 ## The Keypress Path
 
@@ -114,7 +114,7 @@ Only the LVGL widgets the layouts use are enabled (label, bar, image, observer, 
 
 ## IRAM Placement and Memory Layout
 
-- **IRAM linker fragment** ([/firmware/main/linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf)): `keypad:keypad_task`, all of `usb_hid`, `he_frame`, `he_rt`, `he_spi_source:sampler_task` and `he_spi_frame` are `noflash`, plus TinyUSB's `tud_hid_n_ready` / `tud_hid_n_report` / `tud_hid_n_keyboard_report`, the `usbd` endpoint helpers, `tu_edpt_claim` / `tu_edpt_release`, `tu_hwfifo_write` and the whole of `dcd_dwc2`. Other key-path functions carry `IRAM_ATTR` in the source (`gpio_isr_handler`, `debounce_step`, `key_event_press_accepted`, `key_event_report`, `usb_hid_handle_key_event`, HE `process_frame` / `publish`). A cache miss while core 1 is busy otherwise cost the key path 170–240 µs.
+- **IRAM linker fragment** ([/firmware/main/linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf)): `keypad:keypad_task`, all of `usb_hid`, `he_rt`, `he_spi_source:sampler_task` and `he_spi_frame` are `noflash`, plus TinyUSB's `tud_hid_n_ready` / `tud_hid_n_report` / `tud_hid_n_keyboard_report`, the `usbd` endpoint helpers, `tu_edpt_claim` / `tu_edpt_release`, `tu_hwfifo_write` and the whole of `dcd_dwc2`. Other key-path functions carry `IRAM_ATTR` in the source (`gpio_isr_handler`, `debounce_step`, `key_event_press_accepted`, `key_event_report`, `usb_hid_handle_key_event`, HE `process_frame` / `publish`). A cache miss while core 1 is busy otherwise cost the key path 170–240 µs.
 - **Internal RAM vs PSRAM**: only the keys, USB and DMA buffers need internal RAM. With `CONFIG_OPAD_LVGL_PSRAM=y` (default), LVGL's pool is allocated from PSRAM at boot ([/firmware/main/ui/lvgl_psram_pool.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/lvgl_psram_pool.h)). `EXT_RAM_BSS_ATTR` puts `s_layouts` ([/firmware/main/ui/ui_port.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/ui_port.c)), `s_pending_layouts` ([/firmware/main/ui/ui_store.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/ui_store.c)), `s_subjects` / `s_str_buf` / `s_str_prev` ([/firmware/main/ui/core/ui_data.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/core/ui_data.c)), and the parser, decoded message and layout buffers in [/firmware/main/protocol/protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c) in PSRAM. The two 40-line draw buffers (`UI_DRAW_BUF_LINES = 40`, 25.6 KB each) stay in internal DMA RAM ([/firmware/main/ui/ui.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/ui.h)).
 
 ## Compile-Time Kconfig Options
@@ -126,13 +126,10 @@ Defined in [/firmware/main/Kconfig.projbuild](https://github.com/OPad-dev/OPad/b
 | `CONFIG_OPAD_TEST_FAIL_LCD` / `CONFIG_OPAD_TEST_FAIL_NVS` | Fault injection: `board_display_init` / NVS init fail, to prove headless keyboard and RAM-only counters |
 | `CONFIG_OPAD_BENCH_HID_ONLY` / `CONFIG_OPAD_BENCH_NO_DISPLAY` | Latency stages A (HID and keypad only) and B (CDC on, no display) ([Latency Measurement](../latency-testing.md)) |
 | `CONFIG_OPAD_BENCH_DEBUG_GPIO` / `CONFIG_OPAD_BENCH_DEBUG_GPIO_NUM` (default `4`) | Toggles a GPIO right after HID submit for a logic analyser |
-| `CONFIG_OPAD_HE_BACKEND` | Hall Effect **V1** input over ADC1 continuous DMA (selects `ADC_CONTINUOUS_ISR_IRAM_SAFE`). HE V3 (ADS7028 over SPI) is always built in |
-| `CONFIG_OPAD_HE_TRACE` | Streams every raw V1 conversion (~150 KB/s) over CDC for `scripts/he_trace.py`; needs the daemon stopped |
-| `CONFIG_OPAD_HE_DEBUG` | Debug firmware: logs every HE press (`he.*`) or MX tap (`he.mx*`) as LogEvents the daemon writes to `he-debug.log`; version gets `+hedebug`. Adds latency on purpose |
-| `CONFIG_OPAD_HALL_BENCH` | Raw HE V1 sensor text stream over CDC for `scripts/hall_bench.py` ([diagnostics](diag.md)) |
+| `CONFIG_OPAD_HE_DEBUG` | Debug firmware: logs every HE press (`he.*`) or MX tap (`he.mx*`) as LogEvents the daemon writes to `he-debug.log`, plus one line per key each second with its range and largest step (`he.sec`, read by `scripts/he_noise.py`); version gets `+hedebug`. Adds latency on purpose. Hall Effect input itself (ADS7028 over SPI) is always built in |
 | `CONFIG_OPAD_UI_PERF_TEST` | Fake session loop with LVGL FPS/memory overlays and `DIAG_EVENT_UI_PERF` |
 | `CONFIG_OPAD_LVGL_PSRAM` (default `y`) | LVGL pool in PSRAM; with it in internal RAM an HE V3 pad had too little DMA RAM left for the draw buffers |
 | `CONFIG_OPAD_DEBUG_I2C_SCAN` | Probes all touch-bus I2C addresses at boot (up to ~1.3 s) |
 
 > [!WARNING]
-> Benchmark, trace, debug and fault-injection builds are not release builds. Latency measured with `CONFIG_OPAD_HE_TRACE` or `CONFIG_OPAD_HE_DEBUG` does not count.
+> Benchmark, debug and fault-injection builds are not release builds. Latency measured with `CONFIG_OPAD_HE_DEBUG` does not count.

@@ -3,6 +3,13 @@ title: "Rapid Trigger (Hall-Effect Keys) Plan"
 description: "Initial blueprint and design proposal for Hall Effect sensing and Rapid Trigger on OPad."
 ---
 
+**2026-11-30:** the module this was written for (two sensors read by the
+ESP32's own ADC) never left the prototype stage. Its firmware path and the
+bench tools named below (`OPAD_HALL_BENCH`, `scripts/hall_bench.py`) were removed; `git log` has them. The
+current module and its decisions are in
+`docs/specs/v2-hall-effect-decisions.md` and
+`docs/explanation/hall-effect.md`. The rest stands as it was written.
+
 **Companion to:** `opad_technical_spec_v1.md` and `opad_remaining_work_v1.md`
 **Audience:** the project owner, Antigravity and other coding agents
 **Starts after:** the Linux v1.0 release (v1 hardware and firmware must keep working)

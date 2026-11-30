@@ -1,11 +1,11 @@
 ---
 title: Subsistema de diagnóstico del firmware
-description: Referencia de implementación del búfer circular de eventos de diagnóstico, la autoprueba de la placa portadora y del módulo, y el modo de banco de pruebas Hall Effect con streaming.
+description: Referencia de implementación del búfer circular de eventos de diagnóstico y de la autoprueba de la placa portadora y del módulo.
 sidebar:
   order: 8
 ---
 
-El subsistema de diagnóstico ofrece un registro de eventos en búfer circular sin reservas de memoria, pruebas eléctricas de las PCB de la placa portadora y del módulo, y un modo de banco de pruebas de sensores Hall Effect que se activa en tiempo de compilación.
+El subsistema de diagnóstico ofrece un registro de eventos en búfer circular sin reservas de memoria y pruebas eléctricas de las PCB de la placa portadora y del módulo.
 
 ## Búfer circular de diagnóstico (`diag.c`)
 
@@ -40,15 +40,7 @@ Dos de ellos necesitan más detalle:
 Implementada en [/firmware/main/diag/board_test.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/board_test.c) y lanzada con el mensaje del host `run_board_test` (`opadctl pad test`, o **Troubleshooting** → **Board test** en la GUI). La tarea del protocolo la rechaza fuera de `IDLE` (`"not while a map is played"`) y mientras se ejecuta la detección de pines (`"pin detection is running"`), porque la prueba reconfigura los pines de tecla ([/firmware/main/protocol/protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)). Pasos:
 
 1. **Prueba de pull de las líneas de tecla (`keypad_line_test`)**: cambia temporalmente cada GPIO de tecla armado entre pull-up y pull-down internos (`LINE_TEST_SETTLE_US = 300` µs) para comprobar si los pull-ups externos de 10 kΩ de un módulo MX mantienen la línea alta frente al pull-down, o si un interruptor está mantenido o cortocircuitado a `GND`.
-2. **Lectura del ID del módulo (`board_read_module_id`)**: muestrea las tensiones en abierto y con carga en el pin ADC del ID del módulo (`GPIO 8`) para clasificarlo como `MX`, `HE`, `HE_V3`, `MX_V3` o `NONE` (se omite en HE V1, donde el DMA continuo del ADC1 es dueño del ADC1, y se usa en su lugar el módulo del arranque).
+2. **Lectura del ID del módulo (`board_read_module_id`)**: muestrea las tensiones en abierto y con carga en el pin ADC del ID del módulo (`GPIO 8`) para clasificarlo como `MX`, `HE`, `HE_V3`, `MX_V3` o `NONE`.
 3. **Sondeo de cable invertido (`board_probe_reversed_cable`)**: cuando ningún módulo responde en `GPIO 8` y `GPIO 2` (`BOARD_REVERSE_PROBE_GPIO`) no es un pin de tecla, busca un cable invertido.
-4. **Prueba de continuidad y puentes de las líneas libres de V1 (`test_spares`)**: en los módulos V1 `MX` / `HE`, prueba `GPIO 6`, `GPIO 4` y `GPIO 2` con pull-up/pull-down y lleva a nivel bajo los pines vecinos de uno en uno para detectar cortos entre pines (`bridged_gpios`).
+4. **Prueba de continuidad y puentes de las líneas libres de V1 (`test_spares`)**: en un módulo `MX` V1 o en el módulo `HE` prototipo, prueba `GPIO 6`, `GPIO 4` y `GPIO 2` con pull-up/pull-down y lleva a nivel bajo los pines vecinos de uno en uno para detectar cortos entre pines (`bridged_gpios`).
 5. **Prueba del ADS7028 de HE V3 (`he_adc_test_run`, [/firmware/main/diag/he_adc_test.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/he_adc_test.c))**: en `BOARD_MODULE_HE_V3`, reinicia el ADS7028, lee sus registros de estado y muestrea los sensores. Si el muestreador SPI está en marcha, se pausa durante la prueba (`he_backend_run_paused`, soltando antes las teclas); si en cambio en ese módulo están armados los pines de tecla MX, la prueba se omite con `"key input is on: restart the pad"`, porque seleccionar el ADC (CS es GPIO10) pulsaría una tecla.
-
-## Modo de banco de pruebas Hall Effect (`hall_bench.c`)
-
-Solo se compila con `CONFIG_OPAD_HALL_BENCH=y` (no es una compilación de release; para `opad-daemon`, porque envía texto plano por CDC) ([/firmware/main/diag/hall_bench.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/hall_bench.c)):
-
-- Muestrea cuatro canales del ADC1 a `BENCH_SAMPLE_HZ = 64000` Hz (`BENCH_FRAME_CONVS = 64`, tramas de 1 ms): Key 1 (`ADC_CHANNEL_9`), Key 2 (`ADC_CHANNEL_6`), ID del módulo (`ADC_CHANNEL_7`) y referencia (`ADC_CHANNEL_5`, `GPIO 6`).
-- Ejecuta su propia tarea `hall_bench` (núcleo 0, `configMAX_PRIORITIES - 3`) y emite líneas promediadas cada 1 ms `H,<ms>,<key1>,<key2>`, resúmenes de dispersión por canal cada 1 s `S,<key>,<n>,<min>,<max>,<mean>,<stddev_x100>,<overflows>`, líneas de fase del ciclo de pull `P,<phase>` y líneas de error `E,start|restart|read,...` para `scripts/hall_bench.py`.
-- También muestra en la LCD una vista en vivo de tensión/barra de las 2 teclas (`hall_bench_show_ui`, temporizador de 33 ms, midiendo el reposo durante los primeros `BENCH_REST_MS = 500` ms).

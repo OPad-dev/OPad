@@ -38,7 +38,7 @@ flowchart LR
 
 - The input tasks (`keypad_task` in [keypad.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/keypad.c) for switches, `he_task` in [he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) and the V3 sampler `he_spi` in [he_spi_source.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_spi_source.c) for Hall Effect) run at `configMAX_PRIORITIES - 1`.
 - The TinyUSB task runs one level below them (`tusb_cfg.task.priority = configMAX_PRIORITIES - 2`, `xCoreID = 0` in [app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c)), so only key input outranks USB.
-- The path runs from IRAM. [linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf) places `keypad_task`, all of `usb_hid`, `he_frame`, `he_rt`, the V3 sampler and TinyUSB's HID and DWC2 hot paths in internal RAM. From flash, the key path shares the instruction cache with Core 1's screen work; the comment in `linker.lf` records a press taking ~240 µs to reach USB that way, against ~70 µs from IRAM.
+- The path runs from IRAM. [linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf) places `keypad_task`, all of `usb_hid`, `he_rt`, the Hall Effect sampler and TinyUSB's HID and DWC2 hot paths in internal RAM. From flash, the key path shares the instruction cache with Core 1's screen work; the comment in `linker.lf` records a press taking ~240 µs to reach USB that way, against ~70 µs from IRAM.
 
 **Core 1** runs the work that is allowed to be slow:
 

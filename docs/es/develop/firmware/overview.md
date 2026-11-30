@@ -20,7 +20,7 @@ Páginas de los subsistemas: [entrada](input.md), [USB y tarea del protocolo](us
 | [/firmware/main/config/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/config) | Blobs de configuración del dispositivo, validación, ID de propietario, registro de ajustes HE, migración de namespaces NVS |
 | [/firmware/main/counters/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/counters) | Persistencia de los contadores de por vida y reglas de sincronización con el host |
 | [/firmware/main/runtime/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/runtime) | Máquina de estados `IDLE`/`PLAYING`/`COOLDOWN` y escrituras diferidas |
-| [/firmware/main/diag/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/diag) | Anillo de eventos de diagnóstico, autoprueba de placa, prueba del ADS7028, compilaciones de banco Hall y de rendimiento de UI |
+| [/firmware/main/diag/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/diag) | Anillo de eventos de diagnóstico, autoprueba de placa, prueba del ADS7028 y la compilación de rendimiento de UI |
 | [/firmware/boards/waveshare_esp32s3_touch_lcd_2/](https://github.com/OPad-dev/OPad/tree/main/firmware/boards/waveshare_esp32s3_touch_lcd_2) | Mapa de pines, armado de los GPIO de teclas, retroiluminación, arranque de la pantalla ST7789, lecturas ADC del ID de módulo |
 | [/firmware/test/host/](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host) | Tests unitarios compilados en el host para los módulos en C puro (`run_tests.sh`, parte de `make check`) |
 
@@ -50,7 +50,7 @@ Páginas de los subsistemas: [entrada](input.md), [USB y tarea del protocolo](us
 | `module_mon` | 1 | `tskIDLE_PRIORITY + 1` | 3072 | [/firmware/main/input/module_monitor.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/module_monitor.c) | Desactiva las teclas si se cambia un módulo en caliente (no en pads MX) |
 | `runtime_task` | 1 | `tskIDLE_PRIORITY + 1` | 4096 | [/firmware/main/runtime/runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c) | Máquina de estados, escrituras NVS diferidas, reinicio pedido por el host |
 
-Las compilaciones de depuración y medida añaden `he_debug` / `mx_debug` (núcleo 1, `tskIDLE_PRIORITY + 2`, `CONFIG_OPAD_HE_DEBUG`), `he_trace` (núcleo 1, `tskIDLE_PRIORITY + 2`, `CONFIG_OPAD_HE_TRACE`) y `hall_bench` (núcleo 0, `configMAX_PRIORITIES - 3`, `CONFIG_OPAD_HALL_BENCH`).
+La compilación de depuración añade `he_debug` / `mx_debug` (núcleo 1, `tskIDLE_PRIORITY + 2`, `CONFIG_OPAD_HE_DEBUG`).
 
 ## La ruta de una pulsación
 
@@ -114,7 +114,7 @@ Solo están activados los widgets de LVGL que usan los layouts (label, bar, imag
 
 ## Colocación en IRAM y distribución de memoria
 
-- **Fragmento de enlazador para IRAM** ([/firmware/main/linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf)): `keypad:keypad_task`, todo `usb_hid`, `he_frame`, `he_rt`, `he_spi_source:sampler_task` y `he_spi_frame` son `noflash`, junto con `tud_hid_n_ready` / `tud_hid_n_report` / `tud_hid_n_keyboard_report` de TinyUSB, las funciones auxiliares de endpoints de `usbd`, `tu_edpt_claim` / `tu_edpt_release`, `tu_hwfifo_write` y todo `dcd_dwc2`. Otras funciones de la ruta de teclas llevan `IRAM_ATTR` en el código (`gpio_isr_handler`, `debounce_step`, `key_event_press_accepted`, `key_event_report`, `usb_hid_handle_key_event`, `process_frame` / `publish` de HE). Si no, un fallo de caché mientras el núcleo 1 está ocupado le costaba a la ruta de teclas 170–240 µs.
+- **Fragmento de enlazador para IRAM** ([/firmware/main/linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf)): `keypad:keypad_task`, todo `usb_hid`, `he_rt`, `he_spi_source:sampler_task` y `he_spi_frame` son `noflash`, junto con `tud_hid_n_ready` / `tud_hid_n_report` / `tud_hid_n_keyboard_report` de TinyUSB, las funciones auxiliares de endpoints de `usbd`, `tu_edpt_claim` / `tu_edpt_release`, `tu_hwfifo_write` y todo `dcd_dwc2`. Otras funciones de la ruta de teclas llevan `IRAM_ATTR` en el código (`gpio_isr_handler`, `debounce_step`, `key_event_press_accepted`, `key_event_report`, `usb_hid_handle_key_event`, `process_frame` / `publish` de HE). Si no, un fallo de caché mientras el núcleo 1 está ocupado le costaba a la ruta de teclas 170–240 µs.
 - **RAM interna frente a PSRAM**: solo las teclas, el USB y los búferes DMA necesitan RAM interna. Con `CONFIG_OPAD_LVGL_PSRAM=y` (por defecto), el pool de LVGL se reserva en PSRAM al arrancar ([/firmware/main/ui/lvgl_psram_pool.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/lvgl_psram_pool.h)). `EXT_RAM_BSS_ATTR` coloca en PSRAM `s_layouts` ([/firmware/main/ui/ui_port.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/ui_port.c)), `s_pending_layouts` ([/firmware/main/ui/ui_store.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/ui_store.c)), `s_subjects` / `s_str_buf` / `s_str_prev` ([/firmware/main/ui/core/ui_data.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/core/ui_data.c)) y los búferes del parser, del mensaje decodificado y del layout de [/firmware/main/protocol/protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c). Los dos búferes de dibujo de 40 líneas (`UI_DRAW_BUF_LINES = 40`, 25,6 KB cada uno) se quedan en RAM interna apta para DMA ([/firmware/main/ui/ui.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ui/ui.h)).
 
 ## Opciones Kconfig en tiempo de compilación
@@ -126,13 +126,10 @@ Definidas en [/firmware/main/Kconfig.projbuild](https://github.com/OPad-dev/OPad
 | `CONFIG_OPAD_TEST_FAIL_LCD` / `CONFIG_OPAD_TEST_FAIL_NVS` | Inyección de fallos: falla `board_display_init` / la inicialización de NVS, para demostrar el teclado sin pantalla y los contadores solo en RAM |
 | `CONFIG_OPAD_BENCH_HID_ONLY` / `CONFIG_OPAD_BENCH_NO_DISPLAY` | Etapas de latencia A (solo HID y teclado) y B (CDC activo, sin pantalla) ([Medición de latencia](../latency-testing.md)) |
 | `CONFIG_OPAD_BENCH_DEBUG_GPIO` / `CONFIG_OPAD_BENCH_DEBUG_GPIO_NUM` (por defecto `4`) | Conmuta un GPIO justo después del envío HID, para un analizador lógico |
-| `CONFIG_OPAD_HE_BACKEND` | Entrada Hall Effect **V1** por DMA continuo del ADC1 (selecciona `ADC_CONTINUOUS_ISR_IRAM_SAFE`). HE V3 (ADS7028 por SPI) se compila siempre |
-| `CONFIG_OPAD_HE_TRACE` | Envía por CDC cada conversión en bruto de V1 (~150 KB/s) para `scripts/he_trace.py`; requiere el daemon parado |
-| `CONFIG_OPAD_HE_DEBUG` | Firmware de depuración: registra cada pulsación HE (`he.*`) o toque MX (`he.mx*`) como LogEvents que el daemon escribe en `he-debug.log`; la versión lleva `+hedebug`. Añade latencia a propósito |
-| `CONFIG_OPAD_HALL_BENCH` | Flujo de texto en bruto de los sensores HE V1 por CDC para `scripts/hall_bench.py` ([diagnóstico](diag.md)) |
+| `CONFIG_OPAD_HE_DEBUG` | Firmware de depuración: registra cada pulsación HE (`he.*`) o toque MX (`he.mx*`) como LogEvents que el daemon escribe en `he-debug.log`, más una línea por tecla cada segundo con su rango y su mayor salto (`he.sec`, que lee `scripts/he_noise.py`); la versión lleva `+hedebug`. Añade latencia a propósito. La entrada Hall Effect en sí (ADS7028 por SPI) se compila siempre |
 | `CONFIG_OPAD_UI_PERF_TEST` | Bucle de sesión simulada con superposiciones de FPS/memoria de LVGL y `DIAG_EVENT_UI_PERF` |
 | `CONFIG_OPAD_LVGL_PSRAM` (por defecto `y`) | Pool de LVGL en PSRAM; con él en RAM interna, a un pad HE V3 le quedaba muy poca RAM DMA para los búferes de dibujo |
 | `CONFIG_OPAD_DEBUG_I2C_SCAN` | Sondea al arrancar todas las direcciones I2C del bus táctil (hasta ~1,3 s) |
 
 > [!WARNING]
-> Las compilaciones de banco de pruebas, traza, depuración e inyección de fallos no son compilaciones de release. La latencia medida con `CONFIG_OPAD_HE_TRACE` o `CONFIG_OPAD_HE_DEBUG` no cuenta.
+> Las compilaciones de banco de pruebas, depuración e inyección de fallos no son compilaciones de release. La latencia medida con `CONFIG_OPAD_HE_DEBUG` no cuenta.

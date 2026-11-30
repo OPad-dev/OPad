@@ -204,7 +204,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | Message | Direction | Purpose |
 |---|---|---|
 | `HeKeySettings` | inside `ConfigPayload` | Per-key travel settings and `HeRtMode` (see [Device Settings Reference](device-settings.md#hall-effect-keys-he_cfg-he_cfg3)). |
-| `HeCalibrationStatus` | inside `DeviceStatus` | Per-key calibrated flag and rest/full readings for keys 1–3, `is_locked`, `is_calibrating`, `noise_floor_rest`, `noise_floor_movement`. |
+| `HeCalibrationStatus` | inside `DeviceStatus` | Per-key calibrated flag and rest/full readings for keys 1–3, `is_locked`, `is_calibrating`, `noise_floor_rest`, `noise_floor_movement`, and `health` (`HeHealth`, field 14, absent from firmware up to 1.0.0-rc.3): readings taken, late ones, pauses over the stall time, CRC and SPI errors, key faults, stalls, restarts, and bitmasks of the keys with no reading now and of those whose readings the pad mirrors (reversed magnet). Rest/full are always reported rising. |
 | `start_he_calibration` / `cancel_he_calibration` | host → pad | Start or cancel interactive calibration. |
 | `HeCalibrationProgress` | pad → host | `HeCalStage`, `key_index` (`1`–`3`, `0` at rest or done), `presses_done` (`0`–`5`), `HeCalError`, `error_message`, `raw_value`, and rest/full per key on success. Refused starts report `stage = FAILED`, `error = NONE` with a message. |
 | `he_live_view` → `HeLiveSample` | host → pad → host | `true` streams raw readings and pressed state per key about 50 times a second (`HE_LIVE_PERIOD_US` = 20 ms) for the next 2 s (`HE_LIVE_KEEPALIVE_US`); send it again to keep it going, `false` stops. Never streamed during a map or its cooldown. |

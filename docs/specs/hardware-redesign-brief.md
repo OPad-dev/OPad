@@ -92,6 +92,11 @@ to about halfway between 1.06 and 1.65 V (~1.35 V) and add a V2 class.
 
 ### 1.5 Firmware facts that constrain hardware
 
+**2026-11-30:** the first three facts below describe the prototype HE path
+(`CONFIG_OPAD_HE_BACKEND`, ADC1 DMA, `he_frame.c`), removed since: one
+firmware now serves every module by ID, and HE input is the ADS7028 over SPI,
+always built in (`docs/develop/firmware/input.md`).
+
 - **HE input is off in a normal build:** `CONFIG_OPAD_HE_BACKEND`, "experimental",
   `default n` (`firmware/main/Kconfig.projbuild:35`). Only `sdkconfig.hedebug`
   turns it on (with the debug log). **Open:** make one firmware that serves

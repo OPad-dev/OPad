@@ -167,11 +167,11 @@ All three automatic-update switches are on by default.
 | Tab | Content |
 |---|---|
 | **Logs** | The log of the pad, the OPad service, the app and tosu, with **LEVEL** and **SOURCE** filters, **Clear**, **Copy**, **Save log**, and **Newest first** / **Oldest first**. |
-| **Key test** | Live key cards; presses under 15 ms counted as chatter (with an optional beep), 15–35 ms as **RAPID FLUTTER**, presses within 10 ms of the other key as **SIMULTANEOUS PRESSES (NKRO)**; the Hall Effect or MX press monitor. |
-| **Board test** | **Run the board test** (`RunBoardTest`); a **Set Key 1 = GPIO10, Key 2 = GPIO7** fix when the pins are wrong for the carrier; the Hall Effect V3 magnet test; **Restart pad**. |
+| **Key test** | Live key cards; presses under 15 ms counted as chatter (with an optional beep), 15–35 ms as **RAPID FLUTTER**, presses within 10 ms of the other key as **SIMULTANEOUS PRESSES (NKRO)**; on a Hall Effect pad, **Hall Effect Readings** (`Every reading arrived` or what the pad lost, from its own counters, and a reversed magnet); the Hall Effect or MX press monitor. |
+| **Board test** | **Run the board test** (`RunBoardTest`); a **Set Key 1 = GPIO10, Key 2 = GPIO7** fix when the pins are wrong for the carrier; the Hall Effect magnet test; **Restart pad**. |
 | **Connection** | Measured values only: the OPad service, the pad, osu! (tosu), **Pad ID**, **Board**, **Firmware**, and **App to service** with **Measure**. On Linux, a warning when tosu may not be allowed to read osu!'s memory. |
 | **Report** | **Save report…** and **Copy**: one JSON file with the app, OS, service, pad, board test and settings details, and a preview of what is in it. |
-<!-- src: /desktop/gui/src/troubleshooting.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting.rs#view_input_tester, /desktop/gui/src/troubleshooting.rs#view_board_test, /desktop/gui/src/troubleshooting.rs#view_restart, /desktop/gui/src/troubleshooting.rs#view_connection, /desktop/gui/src/troubleshooting.rs#view_export_bundle, /desktop/gui/src/troubleshooting.rs#generate_diagnostic_bundle -->
+<!-- src: /desktop/gui/src/troubleshooting.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting.rs#view_input_tester, /desktop/gui/src/troubleshooting.rs#view_he_health, /desktop/gui/src/troubleshooting.rs#view_board_test, /desktop/gui/src/troubleshooting.rs#view_restart, /desktop/gui/src/troubleshooting.rs#view_connection, /desktop/gui/src/troubleshooting.rs#view_export_bundle, /desktop/gui/src/troubleshooting.rs#generate_diagnostic_bundle -->
 
 ## Tray Menu
 

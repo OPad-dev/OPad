@@ -113,6 +113,8 @@ Envía `GetStatus` e imprime una línea por campo: <!-- src: /desktop/cli/src/ma
 | `Running Slot` | `ota_0`, `ota_1` o `unknown (firmware predates the OTA layout)`. |
 | `Input Module` | `Hall Effect`, solo se imprime cuando el teclado usa un backend de entrada Hall Effect. |
 | `HE Calibrated` | Estado de calibración por tecla (`K1`, `K2`, y `K3` en teclados de tres teclas), solo en teclados Hall Effect. |
+| `HE Readings` | `OK` o `PROBLEM` con lo que ha fallado (una tecla sin lecturas, paradas, lecturas dañadas en el cable del módulo) y después los contadores del teclado desde que arrancó: lecturas tomadas, dañadas, fallos de tecla, paradas, reinicios y el hueco más largo. Solo con un firmware que los envíe. |
+| `HE Magnet` | Las teclas con el imán al revés (`K2 reversed`); el teclado refleja sus lecturas. Solo aparece cuando hay alguna. |
 | `Key 1 (K1)`, `Key 2 (K2)`, `Key 3 (K3)` | Carácter de la tecla y total de pulsaciones de por vida. `Key 3` solo en teclados de tres teclas. |
 | `Game Keys` | La selección de teclas de juego, solo en teclados de tres teclas. |
 | `Total Presses` | Suma de los totales de por vida de las teclas de juego. |

@@ -172,7 +172,7 @@ found and delivered.
 - [ ] `cargo deny check` and `python3 scripts/check_reuse.py` pass locally.
 - [x] Every CI job green on `main` again (2026-11-21). Keep it so on the release commit: versions, Rust Linux, Rust Windows, Windows GUI, firmware host tests, protobuf drift, firmware build, licences.
 - [ ] The firmware CI artifact is byte-for-byte what `release-firmware.yml` would publish (same IDF image, same `sdkconfig.defaults`, no local `sdkconfig` drift).
-- [ ] No debug option is on in the release image: every `CONFIG_OPAD_TEST_*`, `BENCH_*`, `HALL_BENCH`, `HE_TRACE`, `HE_DEBUG`, `UI_PERF_TEST`, `DEBUG_I2C_SCAN` is `n` in `firmware/build/config/sdkconfig.h` of the release build (`firmware/main/Kconfig.projbuild`).
+- [ ] No debug option is on in the release image: every `CONFIG_OPAD_TEST_*`, `BENCH_*`, `HE_DEBUG`, `UI_PERF_TEST`, `DEBUG_I2C_SCAN` is `n` in `firmware/build/config/sdkconfig.h` of the release build (`firmware/main/Kconfig.projbuild`).
 - [ ] Dependabot or Renovate is on for GitHub Actions and Cargo, so the next rustls advisory arrives as a PR rather than a red CI.
 - [ ] Branch protection on `main`: CI required, linear history, no force-push.
 

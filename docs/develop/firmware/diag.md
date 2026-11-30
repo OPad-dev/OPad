@@ -1,11 +1,11 @@
 ---
 title: Firmware Diagnostics Subsystem
-description: Implementation reference for the diagnostic event ring buffer, carrier/module board self-test, and Hall Effect bench streaming mode.
+description: Implementation reference for the diagnostic event ring buffer and the carrier/module board self-test.
 sidebar:
   order: 8
 ---
 
-The diagnostics subsystem provides zero-allocation ring-buffer event logging, carrier/module PCB electrical testing, and a compile-time Hall Effect sensor bench mode.
+The diagnostics subsystem provides zero-allocation ring-buffer event logging and carrier/module PCB electrical testing.
 
 ## Diagnostic Ring Buffer (`diag.c`)
 
@@ -40,15 +40,7 @@ Two of them need more detail:
 Implemented in [/firmware/main/diag/board_test.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/board_test.c) and invoked by the `run_board_test` host message (`opadctl pad test`, or the GUI's **Troubleshooting** → **Board test**). The protocol task refuses it outside `IDLE` (`"not while a map is played"`) and while pin detection runs (`"pin detection is running"`), because the test reconfigures key pins ([/firmware/main/protocol/protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)). Steps:
 
 1. **Key line pull test (`keypad_line_test`)**: Temporarily switches each armed key GPIO between internal pull-up and pull-down (`LINE_TEST_SETTLE_US = 300` µs) to verify whether an MX module's external 10 kΩ pull-ups hold the line high against pull-down, or whether a switch is held / shorted to `GND`.
-2. **Module ID read (`board_read_module_id`)**: Samples open and loaded voltages on the module ID ADC pin (`GPIO 8`) to classify `MX`, `HE`, `HE_V3`, `MX_V3`, or `NONE` (skipped on V1 HE where ADC1 continuous DMA owns ADC1, using boot module instead).
+2. **Module ID read (`board_read_module_id`)**: Samples open and loaded voltages on the module ID ADC pin (`GPIO 8`) to classify `MX`, `HE`, `HE_V3`, `MX_V3`, or `NONE`.
 3. **Reversed-cable probe (`board_probe_reversed_cable`)**: When no module answers on `GPIO 8` and `GPIO 2` (`BOARD_REVERSE_PROBE_GPIO`) is not a key pin, probes for a reversed cable.
-4. **V1 spare-line continuity & bridge test (`test_spares`)**: For V1 `MX` / `HE` modules, tests `GPIO 6`, `GPIO 4`, and `GPIO 2` with pull-up/pull-down and drives neighboring pins low one at a time to detect pin-to-pin shorts (`bridged_gpios`).
+4. **V1 spare-line continuity & bridge test (`test_spares`)**: For a V1 `MX` module or the prototype `HE` module, tests `GPIO 6`, `GPIO 4`, and `GPIO 2` with pull-up/pull-down and drives neighboring pins low one at a time to detect pin-to-pin shorts (`bridged_gpios`).
 5. **HE V3 ADS7028 test (`he_adc_test_run`, [/firmware/main/diag/he_adc_test.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/he_adc_test.c))**: For `BOARD_MODULE_HE_V3`, resets the ADS7028, reads its status registers and samples the sensors. If the SPI sampler is running it is paused for the test (`he_backend_run_paused`, keys released first); if instead the MX key pins are armed on that module, the test is skipped with `"key input is on: restart the pad"`, since selecting the ADC (CS is GPIO10) would press a key.
-
-## Hall Effect Bench Mode (`hall_bench.c`)
-
-Compiled only when `CONFIG_OPAD_HALL_BENCH=y` (not a release build; stop `opad-daemon` because it streams plain text over CDC) ([/firmware/main/diag/hall_bench.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/hall_bench.c)):
-
-- Samples four ADC1 channels at `BENCH_SAMPLE_HZ = 64000` Hz (`BENCH_FRAME_CONVS = 64`, 1 ms frames): Key 1 (`ADC_CHANNEL_9`), Key 2 (`ADC_CHANNEL_6`), module ID (`ADC_CHANNEL_7`), and reference (`ADC_CHANNEL_5`, `GPIO 6`).
-- Runs its own `hall_bench` task (core 0, `configMAX_PRIORITIES - 3`) and emits 1 ms averaged lines `H,<ms>,<key1>,<key2>`, 1 s per-channel spread summaries `S,<key>,<n>,<min>,<max>,<mean>,<stddev_x100>,<overflows>`, pull-cycle phase lines `P,<phase>`, and `E,start|restart|read,...` error lines for `scripts/hall_bench.py`.
-- Also displays a live 2-key voltage/bar view on the LCD (`hall_bench_show_ui`, 33 ms timer, measuring rest during the first `BENCH_REST_MS = 500` ms).

@@ -167,11 +167,11 @@ Los tres interruptores de actualización automática vienen activados.
 | Pestaña | Contenido |
 |---|---|
 | **Logs** | El registro del teclado, del servicio de OPad, de la aplicación y de tosu, con filtros **LEVEL** y **SOURCE**, **Clear**, **Copy**, **Save log** y **Newest first** / **Oldest first**. |
-| **Key test** | Tarjetas de tecla en vivo; las pulsaciones de menos de 15 ms cuentan como rebote (con pitido opcional), las de 15–35 ms como **RAPID FLUTTER**, las que caen a menos de 10 ms de la otra tecla como **SIMULTANEOUS PRESSES (NKRO)**; el monitor de pulsaciones Hall Effect o MX. |
-| **Board test** | **Run the board test** (`RunBoardTest`); el arreglo **Set Key 1 = GPIO10, Key 2 = GPIO7** cuando los pines no son los de la placa base; la prueba de imán de Hall Effect V3; **Restart pad**. |
+| **Key test** | Tarjetas de tecla en vivo; las pulsaciones de menos de 15 ms cuentan como rebote (con pitido opcional), las de 15–35 ms como **RAPID FLUTTER**, las que caen a menos de 10 ms de la otra tecla como **SIMULTANEOUS PRESSES (NKRO)**; en un teclado Hall Effect, **Hall Effect Readings** (`Every reading arrived` o lo que el teclado perdió, según sus propios contadores, y un imán al revés); el monitor de pulsaciones Hall Effect o MX. |
+| **Board test** | **Run the board test** (`RunBoardTest`); el arreglo **Set Key 1 = GPIO10, Key 2 = GPIO7** cuando los pines no son los de la placa base; la prueba de imán de Hall Effect; **Restart pad**. |
 | **Connection** | Solo valores medidos: el servicio de OPad, el teclado, osu! (tosu), **Pad ID**, **Board**, **Firmware** y **App to service** con **Measure**. En Linux, un aviso cuando tosu puede no tener permiso para leer la memoria de osu!. |
 | **Report** | **Save report…** y **Copy**: un archivo JSON con los datos de la aplicación, el sistema, el servicio, el teclado, la prueba de placa y los ajustes, y una vista previa de lo que contiene. |
-<!-- src: /desktop/gui/src/troubleshooting.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting.rs#view_input_tester, /desktop/gui/src/troubleshooting.rs#view_board_test, /desktop/gui/src/troubleshooting.rs#view_restart, /desktop/gui/src/troubleshooting.rs#view_connection, /desktop/gui/src/troubleshooting.rs#view_export_bundle, /desktop/gui/src/troubleshooting.rs#generate_diagnostic_bundle -->
+<!-- src: /desktop/gui/src/troubleshooting.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting.rs#view_input_tester, /desktop/gui/src/troubleshooting.rs#view_he_health, /desktop/gui/src/troubleshooting.rs#view_board_test, /desktop/gui/src/troubleshooting.rs#view_restart, /desktop/gui/src/troubleshooting.rs#view_connection, /desktop/gui/src/troubleshooting.rs#view_export_bundle, /desktop/gui/src/troubleshooting.rs#generate_diagnostic_bundle -->
 
 ## Menú de la bandeja
 
