@@ -281,6 +281,12 @@ esp_err_t ui_init(void)
     lvgl_port_stop();
     lv_tick_set_cb(ui_tick_ms);
     lv_timer_enable(true);
+    // LV_USE_TJPGD is on for TJpgDec itself (flash_anim.c); LVGL also makes
+    // it an image decoder, asked first about every image drawn. Its info
+    // callback keeps a 4 KB work buffer on the stack: with it the easter egg's
+    // GIF overflowed this task's stack and restarted the pad. No JPEG goes
+    // through LVGL, so the decoder goes
+    lv_tjpgd_deinit();
     // The boot clip first; the screens below are built behind it
     flash_anim_boot(s_disp);
     easter_egg_init();
