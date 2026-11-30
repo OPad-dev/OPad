@@ -152,8 +152,7 @@ int board_get_key2_gpio(void);
  */
 typedef enum {
     BOARD_MODULE_NONE  = 0,  /**< No module detected (ID line floating) */
-    BOARD_MODULE_MX    = 1,  /**< MX V1, two keys (~0.30 V) */
-    BOARD_MODULE_HE    = 2,  /**< Hall Effect V1, analog on the key pins (~1.06 V) */
+    BOARD_MODULE_PROTOTYPE = 2,  /**< A module from before V3 (ID below 1.35 V): not read */
     BOARD_MODULE_HE_V3 = 3,  /**< Hall Effect V3, ADS7028 over SPI (~1.65 V) */
     BOARD_MODULE_MX_V3 = 4,  /**< MX V3, three keys (~2.24 V) */
 } board_module_type_t;
@@ -215,14 +214,6 @@ board_module_type_t board_module_from_id(int open_mv, int loaded_mv);
  *        board_read_module_id does: the board test reads both on a V3 carrier.
  */
 esp_err_t board_read_module_id_on(int gpio, int *out_open_mv, int *out_loaded_mv);
-
-/**
- * @brief ID voltage (mV) with GPIO2 pulled up and ID pulled down: about
- *        1.5 V when an MX module hangs on a pin 1 <-> 8 reversed cable,
- *        near 0 V or the module's divider otherwise. GPIO2 is reset after.
- *        Call only when GPIO2 is not a key pin.
- */
-esp_err_t board_probe_reversed_cable(int *out_mv);
 
 #ifdef __cplusplus
 }

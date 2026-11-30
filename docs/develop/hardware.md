@@ -63,9 +63,8 @@ The firmware reads the ID divider once at boot and picks the module's input path
 
 | Module | Divider (`R_top / R_bottom`) | Nominal ID | Cut-off Range |
 |---|---|---|---|
-| **MX V1** | `100 kΩ / 10 kΩ` | `0.30 V` | `60 mV` – `680 mV` (loaded >= `60 mV`) |
-| **HE V1.1** | `100 kΩ / 47 kΩ` | `1.06 V` | `680 mV` – `1350 mV` |
-| **HE V3 (and V2)** | `100 kΩ / 100 kΩ` | `1.65 V` | `1350 mV` – `1950 mV` |
+| **A module from before V3** (not supported: keys off) | — | — | `60 mV` – `1350 mV` (loaded >= `60 mV`) |
+| **HE V3** | `100 kΩ / 100 kΩ` | `1.65 V` | `1350 mV` – `1950 mV` |
 | **MX V3** | `47 kΩ / 100 kΩ` | `2.24 V` | `1950 mV` – `2600 mV` |
 | **None** | Floating or shorted to 3V3 | `~0 V` or `>= 2.6 V` | Hand-wired defaults |
 

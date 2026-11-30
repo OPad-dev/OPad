@@ -196,7 +196,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | `KeyPressBatch` | teclado → anfitrión | Pulsaciones de las teclas de juego desde el último lote (`KeyPress`: `key`, `t_us` en el reloj del teclado), `now_us` y `dropped`. Solo se envía mientras `HostStatus.playing`, desde la tarea del protocolo, nunca desde la ruta de entrada. |
 | `reset_latency_stats` | anfitrión → teclado | Borra las estadísticas de latencia del teclado. |
 | `request_logs` → `LogEventBatch` | anfitrión → teclado → anfitrión | Eventos de diagnóstico, como mucho 8 por lote. |
-| `run_board_test` → `BoardTestResult` | anfitrión → teclado → anfitrión | Mediciones de las PCB de la placa portadora y del módulo en `IDLE`: tensiones de ID de módulo, `InputModule` al arrancar y actual, `cable_reversed`, GPIO de las teclas, máscaras de pines con pull-up, pull-down y puenteados, y en Hall Effect V3 un `HeAdcTest` (estado del ADS7028, recorrido de registros, calibración de offset, barrido de SCLK, tres ráfagas de sensores). |
+| `run_board_test` → `BoardTestResult` | anfitrión → teclado → anfitrión | Mediciones de las PCB de la placa portadora y del módulo en `IDLE`: tensiones de ID de módulo, `InputModule` al arrancar y actual, `cable_reversed`, GPIO de las teclas, máscaras de pines con pull-up y pull-down, y en Hall Effect V3 un `HeAdcTest` (estado del ADS7028, recorrido de registros, calibración de offset, barrido de SCLK, tres ráfagas de sensores). |
 <!-- src: /protocol/opad.proto#CounterSyncRequest, /protocol/opad.proto#KeyPressBatch, /protocol/opad.proto#BoardTestResult, /protocol/opad.proto#HeAdcTest -->
 
 ### Hall Effect

@@ -43,11 +43,11 @@ static void show_module_notice(board_module_type_t now)
 {
     if (now == BOARD_MODULE_NONE) {
         ui_show_notice("Input module unplugged.\nKeys are off until it is back.");
-    } else if (now == BOARD_MODULE_HE) {
-        ui_show_notice("Prototype Hall Effect module.\nThis firmware cannot read its keys.");
+    } else if (now == BOARD_MODULE_PROTOTYPE) {
+        ui_show_notice("Prototype input module.\nThis firmware cannot read its keys.");
     } else if (now == BOARD_MODULE_HE_V3) {
         ui_show_notice("Hall Effect module connected.\nRestart the pad to use it\n(Restart in the OPad app, or replug USB).");
-    } else if (now == BOARD_MODULE_MX || now == BOARD_MODULE_MX_V3) {
+    } else if (now == BOARD_MODULE_MX_V3) {
         ui_show_notice("MX module connected.\nRestart the pad to use it\n(Restart in the OPad app, or replug USB).");
     }
     // MODULE_WATCH_UNKNOWN: named by the next full reading
@@ -72,9 +72,9 @@ static void act(module_watch_t *watch, uint8_t now, int open_mv)
         if (he_backend_running()) {
             ui_clear_notice();  // the sensors read again; keys return once seen up
             ESP_LOGI(TAG, "HE module back");
-        } else if (boot == BOARD_MODULE_HE) {
+        } else if (boot == BOARD_MODULE_PROTOTYPE) {
             // Back to how it booted: this firmware cannot read that module
-            ui_show_notice("Prototype Hall Effect module.\nThis firmware cannot read its keys.");
+            ui_show_notice("Prototype input module.\nThis firmware cannot read its keys.");
         } else if (boot == BOARD_MODULE_HE_V3 || boot == BOARD_MODULE_MX_V3) {
             // Modules the pad booted with but reads no keys from: an MX V3 on a
             // turned-over cable, or an HE module whose input failed to start

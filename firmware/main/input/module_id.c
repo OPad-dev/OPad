@@ -4,10 +4,8 @@ module_id_t module_id_classify(int open_mv, int loaded_mv)
 {
     if (open_mv < 0 || loaded_mv < 0 || loaded_mv < MODULE_ID_PRESENT_MIN_MV) {
         return MODULE_ID_NONE;      // floating, or unreadable
-    } else if (open_mv < MODULE_ID_MX_MAX_MV) {
-        return MODULE_ID_MX;        // 0.30 V
-    } else if (open_mv < MODULE_ID_HE_MAX_MV) {
-        return MODULE_ID_HE;        // 1.06 V
+    } else if (open_mv < MODULE_ID_PROTOTYPE_MAX_MV) {
+        return MODULE_ID_PROTOTYPE; // a module from before V3
     } else if (open_mv < MODULE_ID_HE_V3_MAX_MV) {
         return MODULE_ID_HE_V3;     // 1.65 V
     } else if (open_mv < MODULE_ID_MX_V3_MAX_MV) {

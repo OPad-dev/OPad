@@ -28,7 +28,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 
 `app_main` brings HID up first and treats everything after it as optional, so a failure in the screen, NVS or protocol never costs the keyboard ([/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c)):
 
-1. `device_config_init()` (NVS config, or defaults), then `board_detect_module()` reads the input module ID and picks the key source (MX pins, HE V1 ADC, HE V3 SPI, or keys off for an unsupported module).
+1. `device_config_init()` (NVS config, or defaults), then `board_detect_module()` reads the input module ID and picks the key source (MX pins, Hall Effect over SPI, or keys off for an unsupported module).
 2. `key_event_init()`, `keypad_init()` and `usb_hid_init()`, then `tinyusb_driver_install()` with the TinyUSB task on core 0 at `configMAX_PRIORITIES - 2`. **Failures up to here are fatal** (`ESP_ERROR_CHECK`).
 3. Non-fatal from here on: `usb_cdc_init()` / `usb_cdc_start_task()`, `he_backend_start()` for a Hall Effect module, `counters_init()` (adds the NVS totals to whatever was pressed since boot), `runtime_init()`, `board_backlight_init()` and `ui_init()`, `touch_retry_init()`, and `module_monitor_start()` (not on an MX pad, whose ID is read once at boot).
 4. `DIAG_EVENT_MEMORY` records free internal RAM and the largest DMA-capable block.
@@ -60,10 +60,8 @@ Everything on this path is on core 0 and in IRAM; nothing from core 1 (screen, p
 flowchart LR
     subgraph core0["Core 0"]
         ISR["gpio_isr_handler<br/>debounce_step EDGE<br/>key_event_press_accepted"] -->|vTaskNotifyGiveFromISR| KT["keypad_task"]
-        ADC["HE V1: ADC DMA on_frame<br/>he_rt_step"] -->|notify on edge| HT["he_task publish"]
-        SPI["HE V3: he_spi sampler<br/>he_rt_step"] --> PUB["publish"]
+        SPI["Hall Effect: he_spi sampler<br/>he_rt_step"] --> PUB["publish"]
         KT --> KR["key_event_report"]
-        HT --> KR
         PUB --> KR
         KR --> HID["usb_hid_handle_key_event<br/>tud_hid_n_keyboard_report"]
         HID --> USB["TinyUSB EP 0x81 / 0x84<br/>1 ms polling"]

@@ -1327,8 +1327,8 @@ fn config_payload(config: &DeviceConfig) -> proto::ConfigPayload {
 fn input_module_from(m: i32) -> InputModule {
     match proto::InputModule::try_from(m) {
         Ok(proto::InputModule::None) => InputModule::None,
-        Ok(proto::InputModule::Mx) => InputModule::Mx,
-        Ok(proto::InputModule::HallEffect) => InputModule::HallEffect,
+        // The modules made before V3: the pad reads no keys from them
+        Ok(proto::InputModule::Mx | proto::InputModule::HallEffect) => InputModule::Prototype,
         Ok(proto::InputModule::HallEffectV3) => InputModule::HallEffectV3,
         Ok(proto::InputModule::MxV3) => InputModule::MxV3,
         _ => InputModule::Unknown,
@@ -1345,14 +1345,12 @@ fn board_test_report_from(r: &proto::BoardTestResult) -> BoardTestReport {
         module: input_module_from(r.module),
         id_mv: mv(r.id_mv),
         id_loaded_mv: mv(r.id_loaded_mv),
-        reverse_probe_mv: mv(r.reverse_probe_mv),
         key1_gpio: r.key1_gpio,
         key2_gpio: r.key2_gpio,
         keys_enabled: r.keys_enabled,
         tested_gpios: r.tested_gpios,
         high_with_pullup: r.high_with_pullup,
         high_with_pulldown: r.high_with_pulldown,
-        bridged_gpios: r.bridged_gpios,
         cable_reversed: r.cable_reversed,
         he_adc: r.he_adc.as_ref().map(he_adc_report_from),
     }

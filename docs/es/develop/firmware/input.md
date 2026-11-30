@@ -17,9 +17,8 @@ El subsistema de entrada lee interruptores mecánicos o sensores Hall Effect, de
 | Módulo (`board_module_type_t`) | Tensión de ID | Las teclas vienen de |
 |---|---|---|
 | `BOARD_MODULE_NONE` (cableado a mano) | ~0 V | `keypad.c` en los pines configurados (por defecto GPIO14 / GPIO9) |
-| `BOARD_MODULE_MX` (MX V1) | ~0,30 V | `keypad.c`; los pines por defecto pasan a GPIO10 / GPIO7 (`BOARD_MX_KEY1_GPIO` / `BOARD_MX_KEY2_GPIO`) |
 | `BOARD_MODULE_MX_V3` | ~2,24 V | `keypad.c` en GPIO10 / GPIO7, más la Key 3 en GPIO6 (`keypad_set_key3_gpio(BOARD_MX3_KEY3_GPIO)`); teclas desactivadas si el cable está dado la vuelta |
-| `BOARD_MODULE_HE` (módulo HE prototipo) | ~1,06 V | nada: teclas desactivadas con un aviso en la LCD (`keys_unsupported` en `app_main.c`). Su ruta de entrada se eliminó; solo existe el módulo con ADS7028 |
+| `BOARD_MODULE_PROTOTYPE` (un módulo anterior a V3) | por debajo de 1,35 V | nada: teclas desactivadas con un aviso en la LCD (`keys_unsupported` en `app_main.c`). Los módulos prototipo no salieron del banco de pruebas y nada los lee |
 | `BOARD_MODULE_HE_V3` | ~1,65 V | `he_backend.c` (siempre compilado); los pines de tecla son las líneas SPI del módulo |
 
 En los módulos HE y en los no soportados, el teclado se desactiva antes de armar su ISR (`keypad_set_input_enabled(false)`) y los pines se dejan en modo analógico o desconectados, para que las salidas analógicas de los sensores nunca puedan escribir.

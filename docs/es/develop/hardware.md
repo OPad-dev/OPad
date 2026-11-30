@@ -63,9 +63,8 @@ El firmware lee el divisor de ID una vez en el arranque y elige la ruta de entra
 
 | Módulo | Divisor (`R_top / R_bottom`) | ID nominal | Rango de corte |
 |---|---|---|---|
-| **MX V1** | `100 kΩ / 10 kΩ` | `0.30 V` | `60 mV` – `680 mV` (con carga >= `60 mV`) |
-| **HE V1.1** | `100 kΩ / 47 kΩ` | `1.06 V` | `680 mV` – `1350 mV` |
-| **HE V3 (y V2)** | `100 kΩ / 100 kΩ` | `1.65 V` | `1350 mV` – `1950 mV` |
+| **Un módulo anterior a V3** (no soportado: teclas desactivadas) | — | — | `60 mV` – `1350 mV` (con carga >= `60 mV`) |
+| **HE V3** | `100 kΩ / 100 kΩ` | `1.65 V` | `1350 mV` – `1950 mV` |
 | **MX V3** | `47 kΩ / 100 kΩ` | `2.24 V` | `1950 mV` – `2600 mV` |
 | **Ninguno** | Al aire o en cortocircuito con 3V3 | `~0 V` o `>= 2.6 V` | Valores por defecto del cableado a mano |
 

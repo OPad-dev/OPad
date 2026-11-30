@@ -132,11 +132,10 @@ Each module has a divider from 3V3 to GND on its ID contact. The firmware classi
 | Module | Divider | ID voltage | Read as | Reaches |
 |---|---|---|---|---|
 | None | — | — | below 60 mV | — |
-| MX V1 | 100 kΩ / 10 kΩ | 0.30 V | below 680 mV | `GPIO8` (JST cable, one way only) |
-| HE V1 | 100 kΩ / 47 kΩ | 1.06 V | below 1350 mV | `GPIO8` |
+| A module from before V3 (not supported: keys off) | — | — | below 1350 mV | `GPIO8` |
 | HE V3 | 100 kΩ / 100 kΩ | 1.65 V | below 1950 mV | `GPIO8`, or `GPIO7` turned over |
 | MX V3 | 47 kΩ / 100 kΩ | 2.24 V | below 2600 mV | `GPIO8`, or `GPIO7` turned over |
-<!-- src: /firmware/main/input/module_id.h#MODULE_ID_PRESENT_MIN_MV, /firmware/main/input/module_id.h#MODULE_ID_MX_MAX_MV, /protocol/opad.proto#InputModule -->
+<!-- src: /firmware/main/input/module_id.h#MODULE_ID_PRESENT_MIN_MV, /firmware/main/input/module_id.h#MODULE_ID_PROTOTYPE_MAX_MV, /protocol/opad.proto#InputModule -->
 
 ### USB cable (8-way, type A)
 

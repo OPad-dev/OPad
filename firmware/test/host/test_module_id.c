@@ -8,8 +8,8 @@
 
 static void test_nominal_dividers(void)
 {
-    assert(module_id_classify(300, 200) == MODULE_ID_MX);       // MX V1 100k/10k
-    assert(module_id_classify(1060, 500) == MODULE_ID_HE);      // HE V1 100k/47k
+    assert(module_id_classify(300, 200) == MODULE_ID_PROTOTYPE);   // MX prototype 100k/10k
+    assert(module_id_classify(1060, 500) == MODULE_ID_PROTOTYPE);  // HE prototype 100k/47k
     assert(module_id_classify(1650, 440) == MODULE_ID_HE_V3);   // HE V3 100k/100k
     assert(module_id_classify(2240, 1300) == MODULE_ID_MX_V3);  // MX V3 47k/100k
     printf("✓ test_nominal_dividers passed\n");
@@ -24,9 +24,8 @@ static void test_measured_he_v3(void)
 
 static void test_cut_offs(void)
 {
-    assert(module_id_classify(679, 300) == MODULE_ID_MX);
-    assert(module_id_classify(680, 300) == MODULE_ID_HE);
-    assert(module_id_classify(1349, 300) == MODULE_ID_HE);
+    assert(module_id_classify(100, 60) == MODULE_ID_PROTOTYPE);
+    assert(module_id_classify(1349, 300) == MODULE_ID_PROTOTYPE);
     assert(module_id_classify(1350, 300) == MODULE_ID_HE_V3);
     assert(module_id_classify(1949, 300) == MODULE_ID_HE_V3);
     assert(module_id_classify(1950, 300) == MODULE_ID_MX_V3);
@@ -49,8 +48,7 @@ static void test_v3_classes(void)
 {
     assert(module_id_is_v3(MODULE_ID_HE_V3));
     assert(module_id_is_v3(MODULE_ID_MX_V3));
-    assert(!module_id_is_v3(MODULE_ID_MX));
-    assert(!module_id_is_v3(MODULE_ID_HE));
+    assert(!module_id_is_v3(MODULE_ID_PROTOTYPE));
     assert(!module_id_is_v3(MODULE_ID_NONE));
     printf("✓ test_v3_classes passed\n");
 }

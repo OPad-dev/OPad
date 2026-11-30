@@ -1650,15 +1650,18 @@ fn board_test_results<'a>(
         let mv = |v: Option<u32>| v.map_or("—".to_string(), |v| format!("{v} mV"));
         rows = rows.push(
             caption(format!(
-                "Measured: {} (at boot: {}) · ID {} / {} loaded · reverse probe {} · keys GPIO{} / GPIO{}{}",
+                "Measured: {} (at boot: {}) · ID {} / {} loaded · keys GPIO{} / GPIO{}{}",
                 report.module.label(),
                 report.boot_module.label(),
                 mv(report.id_mv),
                 mv(report.id_loaded_mv),
-                mv(report.reverse_probe_mv),
                 report.key1_gpio,
                 report.key2_gpio,
-                if report.cable_reversed { " · cable turned over" } else { "" }
+                if report.cable_reversed {
+                    " · cable turned over"
+                } else {
+                    ""
+                }
             ))
             .size(11),
         );

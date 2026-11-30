@@ -72,7 +72,7 @@ If the endpoint is busy (`tud_hid_n_ready` false), the change stays pending, and
 The two mechanisms above only work if nothing else delays the input task. [System Architecture](architecture.md) covers the core split; the rules on the key path are:
 
 - **Core and priority**: the input tasks run on Core 0 at `configMAX_PRIORITIES - 1`, TinyUSB one level below. LVGL, the serial protocol and touch run on Core 1.
-- **IRAM**: `gpio_isr_handler`, `debounce_step`, `usb_hid_handle_key_event`, `latency_stats_record` and the V1 ADC frame callback carry `IRAM_ATTR`, and [linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf) places `keypad_task`, `usb_hid` and TinyUSB's HID path in IRAM, so a flash cache miss caused by Core 1 cannot stall them.
+- **IRAM**: `gpio_isr_handler`, `debounce_step`, `usb_hid_handle_key_event`, `latency_stats_record` and the Hall Effect frame handler (`process_frame`) carry `IRAM_ATTR`, and [linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf) places `keypad_task`, `usb_hid` and TinyUSB's HID path in IRAM, so a flash cache miss caused by Core 1 cannot stall them.
 - **No allocation**: debounce state, HID links and the latency histogram are static.
 - **No flash writes during a map**: NVS writes wait for `IDLE` ([runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)).
 

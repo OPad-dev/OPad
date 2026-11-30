@@ -72,7 +72,7 @@ Si el endpoint está ocupado (`tud_hid_n_ready` falso), el cambio queda pendient
 Los dos mecanismos anteriores solo funcionan si nada más retrasa la tarea de entrada. [Arquitectura del sistema](architecture.md) cubre el reparto de núcleos; las reglas de la ruta de teclas son:
 
 - **Núcleo y prioridad**: las tareas de entrada se ejecutan en el núcleo 0 a `configMAX_PRIORITIES - 1`, TinyUSB un nivel por debajo. LVGL, el protocolo serie y el tacto van en el núcleo 1.
-- **IRAM**: `gpio_isr_handler`, `debounce_step`, `usb_hid_handle_key_event`, `latency_stats_record` y el callback de trama ADC de V1 llevan `IRAM_ATTR`, y [linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf) coloca `keypad_task`, `usb_hid` y la ruta HID de TinyUSB en IRAM, así que un fallo de caché de flash provocado por el núcleo 1 no puede detenerlos.
+- **IRAM**: `gpio_isr_handler`, `debounce_step`, `usb_hid_handle_key_event`, `latency_stats_record` y el manejador de tramas Hall Effect (`process_frame`) llevan `IRAM_ATTR`, y [linker.lf](https://github.com/OPad-dev/OPad/blob/main/firmware/main/linker.lf) coloca `keypad_task`, `usb_hid` y la ruta HID de TinyUSB en IRAM, así que un fallo de caché de flash provocado por el núcleo 1 no puede detenerlos.
 - **Sin asignación de memoria**: el estado del antirrebote, los enlaces HID y el histograma de latencia son estáticos.
 - **Ninguna escritura en flash durante un mapa**: las escrituras NVS esperan a `IDLE` ([runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)).
 

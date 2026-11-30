@@ -1312,9 +1312,8 @@ mod tests {
         assert!(with(InputModule::None).key_pins_configurable());
         assert!(with(InputModule::Unknown).key_pins_configurable());
         for m in [
-            InputModule::Mx,
+            InputModule::Prototype,
             InputModule::MxV3,
-            InputModule::HallEffect,
             InputModule::HallEffectV3,
         ] {
             assert!(!with(m).key_pins_configurable(), "{m:?}");

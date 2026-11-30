@@ -196,7 +196,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | `KeyPressBatch` | pad → host | Game-key presses since the last batch (`KeyPress`: `key`, `t_us` on the pad clock), `now_us`, and `dropped`. Sent only while `HostStatus.playing`, from the protocol task, never from the input path. |
 | `reset_latency_stats` | host → pad | Clears the on-pad latency statistics. |
 | `request_logs` → `LogEventBatch` | host → pad → host | Diagnostic events, at most 8 per batch. |
-| `run_board_test` → `BoardTestResult` | host → pad → host | Carrier and module PCB measurements in `IDLE`: module ID voltages, boot and current `InputModule`, `cable_reversed`, key GPIOs, pull-up, pull-down and bridged pin masks, and on Hall Effect V3 an `HeAdcTest` (ADS7028 status, register walk, offset calibration, SCLK sweep, three sensor bursts). |
+| `run_board_test` → `BoardTestResult` | host → pad → host | Carrier and module PCB measurements in `IDLE`: module ID voltages, boot and current `InputModule`, `cable_reversed`, key GPIOs, pull-up and pull-down pin masks, and on Hall Effect V3 an `HeAdcTest` (ADS7028 status, register walk, offset calibration, SCLK sweep, three sensor bursts). |
 <!-- src: /protocol/opad.proto#CounterSyncRequest, /protocol/opad.proto#KeyPressBatch, /protocol/opad.proto#BoardTestResult, /protocol/opad.proto#HeAdcTest -->
 
 ### Hall Effect

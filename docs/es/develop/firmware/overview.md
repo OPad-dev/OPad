@@ -28,7 +28,7 @@ Páginas de los subsistemas: [entrada](input.md), [USB y tarea del protocolo](us
 
 `app_main` levanta primero el HID y trata todo lo posterior como opcional, de modo que un fallo de la pantalla, la NVS o el protocolo nunca cuesta el teclado ([/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c)):
 
-1. `device_config_init()` (configuración de NVS, o valores por defecto); después `board_detect_module()` lee el ID del módulo de entrada y elige la fuente de teclas (pines MX, ADC de HE V1, SPI de HE V3, o teclas desactivadas si el módulo no está soportado).
+1. `device_config_init()` (configuración de NVS, o valores por defecto); después `board_detect_module()` lee el ID del módulo de entrada y elige la fuente de teclas (pines MX, Hall Effect por SPI, o teclas desactivadas si el módulo no está soportado).
 2. `key_event_init()`, `keypad_init()` y `usb_hid_init()`; después `tinyusb_driver_install()` con la tarea de TinyUSB en el núcleo 0 a `configMAX_PRIORITIES - 2`. **Los fallos hasta aquí son fatales** (`ESP_ERROR_CHECK`).
 3. A partir de aquí, nada es fatal: `usb_cdc_init()` / `usb_cdc_start_task()`, `he_backend_start()` en un módulo Hall Effect, `counters_init()` (suma los totales de NVS a lo que se haya pulsado desde el arranque), `runtime_init()`, `board_backlight_init()` y `ui_init()`, `touch_retry_init()` y `module_monitor_start()` (no en un pad MX, cuyo ID se lee una sola vez al arrancar).
 4. `DIAG_EVENT_MEMORY` registra la RAM interna libre y el mayor bloque apto para DMA.
@@ -60,10 +60,8 @@ Todo lo que hay en esta ruta está en el núcleo 0 y en IRAM; nada del núcleo 1
 flowchart LR
     subgraph core0["Núcleo 0"]
         ISR["gpio_isr_handler<br/>debounce_step EDGE<br/>key_event_press_accepted"] -->|vTaskNotifyGiveFromISR| KT["keypad_task"]
-        ADC["HE V1: ADC DMA on_frame<br/>he_rt_step"] -->|notifica en cada flanco| HT["he_task publish"]
-        SPI["HE V3: muestreador he_spi<br/>he_rt_step"] --> PUB["publish"]
+        SPI["Hall Effect: muestreador he_spi<br/>he_rt_step"] --> PUB["publish"]
         KT --> KR["key_event_report"]
-        HT --> KR
         PUB --> KR
         KR --> HID["usb_hid_handle_key_event<br/>tud_hid_n_keyboard_report"]
         HID --> USB["TinyUSB EP 0x81 / 0x84<br/>sondeo de 1 ms"]

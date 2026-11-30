@@ -132,11 +132,10 @@ Cada módulo tiene un divisor de 3V3 a GND en su contacto de ID. El firmware cla
 | Módulo | Divisor | Tensión de ID | Se interpreta como | Llega a |
 |---|---|---|---|---|
 | Ninguno | — | — | por debajo de 60 mV | — |
-| MX V1 | 100 kΩ / 10 kΩ | 0,30 V | por debajo de 680 mV | `GPIO8` (cable JST, en un solo sentido) |
-| HE V1 | 100 kΩ / 47 kΩ | 1,06 V | por debajo de 1350 mV | `GPIO8` |
+| Un módulo anterior a V3 (no soportado: teclas desactivadas) | — | — | por debajo de 1350 mV | `GPIO8` |
 | HE V3 | 100 kΩ / 100 kΩ | 1,65 V | por debajo de 1950 mV | `GPIO8`, o `GPIO7` dado la vuelta |
 | MX V3 | 47 kΩ / 100 kΩ | 2,24 V | por debajo de 2600 mV | `GPIO8`, o `GPIO7` dado la vuelta |
-<!-- src: /firmware/main/input/module_id.h#MODULE_ID_PRESENT_MIN_MV, /firmware/main/input/module_id.h#MODULE_ID_MX_MAX_MV, /protocol/opad.proto#InputModule -->
+<!-- src: /firmware/main/input/module_id.h#MODULE_ID_PRESENT_MIN_MV, /firmware/main/input/module_id.h#MODULE_ID_PROTOTYPE_MAX_MV, /protocol/opad.proto#InputModule -->
 
 ### Cable USB (8 vías, tipo A)
 

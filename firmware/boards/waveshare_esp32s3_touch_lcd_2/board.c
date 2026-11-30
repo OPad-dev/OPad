@@ -440,7 +440,7 @@ static esp_err_t module_id_adc_open(module_id_adc_t *m)
     return ESP_OK;
 }
 
-// A pin a key reads digitally now. Detached (HE V3) and analog (HE V1) pins
+// A pin a key reads digitally now. Detached (HE V3) and analog (prototype) pins
 // are only recorded: an HE V3 on a turned-over cable has its ID on GPIO7.
 static bool is_key_pin(gpio_num_t gpio)
 {
@@ -576,35 +576,6 @@ esp_err_t board_read_module_id(int *out_open_mv, int *out_loaded_mv)
     return board_read_module_id_on(s_id_gpio, out_open_mv, out_loaded_mv);
 }
 
-/*
- * A V1 cable that swaps pin 1 <-> 8 puts the module's 3V3 on GPIO2 and its IN2
- * line (10k pull-up to that 3V3, on an MX module) on ID. Unpowered, the module
- * then reads as nothing at all. Pulling GPIO2 up powers that pull-up through
- * ~45k, so ID climbs to ~1.5 V against its pull-down, while with the cable the
- * right way round GPIO2 goes nowhere and ID stays at its divider (or ~0 V).
- * Pulls only: nothing is driven, whatever is wired to these pins.
- */
-esp_err_t board_probe_reversed_cable(int *out_mv)
-{
-    module_id_adc_t m;
-    esp_err_t err = module_id_adc_open(&m);
-    if (err != ESP_OK) {
-        return err;
-    }
-    gpio_num_t gpio = s_id_gpio;
-    gpio_set_direction(BOARD_REVERSE_PROBE_GPIO, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(BOARD_REVERSE_PROBE_GPIO, GPIO_PULLUP_ONLY);
-    gpio_pulldown_en(gpio);
-    gpio_pullup_dis(gpio);
-    esp_rom_delay_us(5000);
-    int mv = read_module_id_mv(m.adc, m.cali, id_channel(gpio));
-    module_id_adc_close(&m, gpio);
-    gpio_reset_pin(BOARD_REVERSE_PROBE_GPIO);
-
-    *out_mv = mv;
-    return mv < 0 ? ESP_FAIL : ESP_OK;
-}
-
 board_module_type_t board_module_from_id(int open_mv, int loaded_mv)
 {
     return (board_module_type_t)module_id_classify(open_mv, loaded_mv);
@@ -613,8 +584,7 @@ board_module_type_t board_module_from_id(int open_mv, int loaded_mv)
 static const char *module_name(board_module_type_t m)
 {
     switch (m) {
-    case BOARD_MODULE_MX:    return "MX";
-    case BOARD_MODULE_HE:    return "Hall Effect";
+    case BOARD_MODULE_PROTOTYPE: return "prototype (not supported)";
     case BOARD_MODULE_HE_V3: return "Hall Effect V3";
     case BOARD_MODULE_MX_V3: return "MX V3";
     default:                 return "none";
@@ -652,7 +622,7 @@ board_module_type_t board_detect_module(void)
             }
         }
         if (!s_boot_cable_reversed) {
-            // GPIO7 is a key pin on V1 and hand-wired pads: hand it back
+            // GPIO7 may be a key pin on a hand-wired pad: hand it back
             gpio_reset_pin(BOARD_MODULE_ID_ALT_GPIO);
         }
     }

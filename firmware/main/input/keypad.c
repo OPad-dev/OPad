@@ -52,8 +52,8 @@ static volatile int64_t s_last_transition_us[KEYPAD_KEY_COUNT] = {0, 0, 0};
 static int s_key3_gpio = -1;
 
 static TaskHandle_t s_input_task_handle = NULL;
-// Off when the input module is one v1 cannot read (Hall Effect): its analog
-// outputs on the key pins would otherwise register as presses
+// Off when the input module is one the keypad does not read (Hall Effect, or
+// a prototype): levels on the key pins would otherwise register as presses
 static volatile bool s_input_enabled = true;
 
 // Raw pin state of a key (true = pressed). IRAM: the key ISR calls it

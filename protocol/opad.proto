@@ -528,8 +528,8 @@ message DetectPinResponse {
 enum InputModule {
     INPUT_MODULE_UNKNOWN = 0;
     INPUT_MODULE_NONE = 1;           // ID floating: no module, or a hand-wired pad
-    INPUT_MODULE_MX = 2;             // 100k/10k divider, 0.30 V
-    INPUT_MODULE_HALL_EFFECT = 3;    // 100k/47k divider, 1.06 V
+    INPUT_MODULE_MX = 2;             // the MX prototype's own class; no longer sent
+    INPUT_MODULE_HALL_EFFECT = 3;    // a prototype module (ID below 1.35 V): keys off
     INPUT_MODULE_HALL_EFFECT_V3 = 4; // 100k/100k, 1.65 V: ADS7028 over SPI, three keys
     INPUT_MODULE_MX_V3 = 5;          // 47k/100k, 2.24 V: three keys
 }
@@ -543,18 +543,17 @@ message BoardTestResult {
     InputModule module = 4;          // what it measures now
     sint32 id_mv = 5;                // ID voltage, pull-down off. -1 = not measured
     sint32 id_loaded_mv = 6;         // ID voltage with the ~45k internal pull-down on
-    // ID voltage with GPIO2 pulled up: a reversed cable (pin 1 <-> 8) powers
-    // the module from GPIO2 and its IN2 pull-up lands on ID. -1 = not run
+    // A prototype cable's reversal probe. No longer run: always -1
     sint32 reverse_probe_mv = 7;
     uint32 key1_gpio = 8;
     uint32 key2_gpio = 9;
-    bool keys_enabled = 10;          // false: key input off (Hall Effect module on v1)
+    bool keys_enabled = 10;          // false: the keypad reads no key lines (HE, or no key input)
     uint64 tested_gpios = 11;        // pins with the pull tests below
     uint64 high_with_pullup = 12;    // read high with only the internal pull-up
     uint64 high_with_pulldown = 13;  // read high with only the internal pull-down
-    uint64 bridged_gpios = 14;       // spare pins that follow a neighbour driven low
+    uint64 bridged_gpios = 14;       // the prototype modules' spare lines. No longer tested: 0
     // A V3 module's ID came on GPIO7 at boot: its FFC is turned over. False
-    // on V1 boards and from firmware predating V3.
+    // from firmware predating V3.
     bool cable_reversed = 15;
     // The ADC test of a Hall Effect V3 module. Absent with any other module
     // and from firmware predating it.

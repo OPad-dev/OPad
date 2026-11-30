@@ -528,8 +528,7 @@ esp_err_t protocol_send_detect_pin_resp(uint32_t seq, uint32_t key_id, uint32_t 
 static opad_InputModule input_module_to_proto(board_module_type_t m)
 {
     switch (m) {
-    case BOARD_MODULE_MX: return opad_InputModule_INPUT_MODULE_MX;
-    case BOARD_MODULE_HE: return opad_InputModule_INPUT_MODULE_HALL_EFFECT;
+    case BOARD_MODULE_PROTOTYPE: return opad_InputModule_INPUT_MODULE_HALL_EFFECT;
     case BOARD_MODULE_HE_V3: return opad_InputModule_INPUT_MODULE_HALL_EFFECT_V3;
     case BOARD_MODULE_MX_V3: return opad_InputModule_INPUT_MODULE_MX_V3;
     default:              return opad_InputModule_INPUT_MODULE_NONE;
@@ -594,14 +593,13 @@ esp_err_t protocol_send_board_test(uint32_t seq, const char *refusal)
         out->module = input_module_to_proto(r.module);
         out->id_mv = r.id_mv;
         out->id_loaded_mv = r.id_loaded_mv;
-        out->reverse_probe_mv = r.reverse_probe_mv;
+        out->reverse_probe_mv = -1;  // a prototype cable's probe: no longer run
         out->key1_gpio = r.key1_gpio;
         out->key2_gpio = r.key2_gpio;
         out->keys_enabled = r.keys_enabled;
         out->tested_gpios = r.tested_gpios;
         out->high_with_pullup = r.high_with_pullup;
         out->high_with_pulldown = r.high_with_pulldown;
-        out->bridged_gpios = r.bridged_gpios;
         out->cable_reversed = r.cable_reversed;
         if (r.he_adc_present) {
             fill_he_adc(&r.he_adc, out);

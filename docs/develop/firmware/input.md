@@ -17,9 +17,8 @@ The input subsystem reads mechanical switches or Hall Effect sensors, decides pr
 | Module (`board_module_type_t`) | ID voltage | Keys come from |
 |---|---|---|
 | `BOARD_MODULE_NONE` (hand-wired) | ~0 V | `keypad.c` on the configured pins (defaults GPIO14 / GPIO9) |
-| `BOARD_MODULE_MX` (MX V1) | ~0.30 V | `keypad.c`; default pins are moved to GPIO10 / GPIO7 (`BOARD_MX_KEY1_GPIO` / `BOARD_MX_KEY2_GPIO`) |
 | `BOARD_MODULE_MX_V3` | ~2.24 V | `keypad.c` on GPIO10 / GPIO7, plus Key 3 on GPIO6 (`keypad_set_key3_gpio(BOARD_MX3_KEY3_GPIO)`); keys off on a turned-over cable |
-| `BOARD_MODULE_HE` (prototype HE module) | ~1.06 V | nothing: keys off with an LCD notice (`keys_unsupported` in `app_main.c`). Its input path was removed; only the ADS7028 module exists |
+| `BOARD_MODULE_PROTOTYPE` (a module from before V3) | below 1.35 V | nothing: keys off with an LCD notice (`keys_unsupported` in `app_main.c`). The prototype modules never left the bench and nothing reads them |
 | `BOARD_MODULE_HE_V3` | ~1.65 V | `he_backend.c` (always built in); the key pins are the module's SPI lines |
 
 For HE and unsupported modules the keypad is disabled before its ISR is armed (`keypad_set_input_enabled(false)`) and the pins parked analog or detached, so analog sensor outputs can never type.

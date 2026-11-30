@@ -77,8 +77,8 @@ typedef enum _opad_OtaStage {
 typedef enum _opad_InputModule {
     opad_InputModule_INPUT_MODULE_UNKNOWN = 0,
     opad_InputModule_INPUT_MODULE_NONE = 1, /* ID floating: no module, or a hand-wired pad */
-    opad_InputModule_INPUT_MODULE_MX = 2, /* 100k/10k divider, 0.30 V */
-    opad_InputModule_INPUT_MODULE_HALL_EFFECT = 3, /* 100k/47k divider, 1.06 V */
+    opad_InputModule_INPUT_MODULE_MX = 2, /* the MX prototype's own class; no longer sent */
+    opad_InputModule_INPUT_MODULE_HALL_EFFECT = 3, /* a prototype module (ID below 1.35 V): keys off */
     opad_InputModule_INPUT_MODULE_HALL_EFFECT_V3 = 4, /* 100k/100k, 1.65 V: ADS7028 over SPI, three keys */
     opad_InputModule_INPUT_MODULE_MX_V3 = 5 /* 47k/100k, 2.24 V: three keys */
 } opad_InputModule;
@@ -591,18 +591,17 @@ typedef struct _opad_BoardTestResult {
     opad_InputModule module; /* what it measures now */
     int32_t id_mv; /* ID voltage, pull-down off. -1 = not measured */
     int32_t id_loaded_mv; /* ID voltage with the ~45k internal pull-down on */
-    /* ID voltage with GPIO2 pulled up: a reversed cable (pin 1 <-> 8) powers
- the module from GPIO2 and its IN2 pull-up lands on ID. -1 = not run */
+    /* A prototype cable's reversal probe. No longer run: always -1 */
     int32_t reverse_probe_mv;
     uint32_t key1_gpio;
     uint32_t key2_gpio;
-    bool keys_enabled; /* false: key input off (Hall Effect module on v1) */
+    bool keys_enabled; /* false: the keypad reads no key lines (HE, or no key input) */
     uint64_t tested_gpios; /* pins with the pull tests below */
     uint64_t high_with_pullup; /* read high with only the internal pull-up */
     uint64_t high_with_pulldown; /* read high with only the internal pull-down */
-    uint64_t bridged_gpios; /* spare pins that follow a neighbour driven low */
+    uint64_t bridged_gpios; /* the prototype modules' spare lines. No longer tested: 0 */
     /* A V3 module's ID came on GPIO7 at boot: its FFC is turned over. False
- on V1 boards and from firmware predating V3. */
+ from firmware predating V3. */
     bool cable_reversed;
     /* The ADC test of a Hall Effect V3 module. Absent with any other module
  and from firmware predating it. */

@@ -203,7 +203,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/barrier_stubs" -I "${FW_MAIN}" \
     -o "${BIN_DIR}/test_usb_report_barrier"
 "${BIN_DIR}/test_usb_report_barrier"
 
-# 23. Which input module an ID reading names (V1 and V3)
+# 23. Which input module an ID reading names
 echo "[23/28] Running test_module_id..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/module_id.c" \

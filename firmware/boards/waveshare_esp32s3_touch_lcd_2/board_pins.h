@@ -40,12 +40,6 @@
 #define BOARD_MX_KEY2_GPIO      7
 // MX V3's key 3, on a straight FFC (contact 5, carrier socket P1-3)
 #define BOARD_MX3_KEY3_GPIO     6
-// Spare module lines (connector pins 6, 7, 8): not used by the MX module
-#define BOARD_MODULE_IO6_GPIO   6
-#define BOARD_MODULE_IO4_GPIO   4
-#define BOARD_MODULE_IO2_GPIO   2
-// Connector pin 8: where a reversed cable puts the module's 3V3
-#define BOARD_REVERSE_PROBE_GPIO GPIO_NUM_2
 
 // -----------------------------------------------------------------------------
 // V3 carrier: 14-way FFC (hardware/pcb/V3/README.md, Cables, on hw/redesign).

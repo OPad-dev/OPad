@@ -127,14 +127,13 @@ void app_main(void)
     he_cal_init();
     bool he_v3 = module == BOARD_MODULE_HE_V3;
     // An MX V3 module on a cable the right way round has its keys 1 and 2 on
-    // MX V1's pins, and key 3 on GPIO6
-    bool mx_pins = module == BOARD_MODULE_MX ||
-                   (module == BOARD_MODULE_MX_V3 && !board_boot_cable_reversed());
+    // GPIO10/GPIO7, and key 3 on GPIO6
+    bool mx_pins = module == BOARD_MODULE_MX_V3 && !board_boot_cable_reversed();
     // Modules this firmware cannot read keys from: their lines stay off. The
-    // first Hall Effect module (analog outputs on the key pins) was never
-    // sold; an MX V3 on a turned-over cable has its keys on other pins
-    bool keys_unsupported = module == BOARD_MODULE_HE ||
-                            (module == BOARD_MODULE_MX_V3 && !mx_pins);
+    // prototype modules never left the bench (one puts analog levels on the
+    // key pins); an MX V3 on a turned-over cable has its keys on other pins
+    bool prototype = module == BOARD_MODULE_PROTOTYPE;
+    bool keys_unsupported = prototype || (module == BOARD_MODULE_MX_V3 && !mx_pins);
     if (mx_pins &&
         dev_cfg.key1_gpio == DEVICE_CONFIG_DEFAULT_KEY1_GPIO &&
         dev_cfg.key2_gpio == DEVICE_CONFIG_DEFAULT_KEY2_GPIO) {
@@ -150,8 +149,7 @@ void app_main(void)
                  board_boot_cable_reversed() ? " on a turned-over cable" : "");
     } else if (keys_unsupported) {
         ESP_LOGW(TAG, "%s: no key input for it (board test only)",
-                 module == BOARD_MODULE_HE ? "Hall Effect module with analog outputs (prototype)"
-                                           : "MX V3 module on a turned-over cable");
+                 prototype ? "Prototype input module" : "MX V3 module on a turned-over cable");
     }
 
     keypad_config_t k_cfg = {
@@ -283,8 +281,8 @@ void app_main(void)
         diag_record(DIAG_EVENT_LCD_INIT_FAILED, 3 /* ERROR */, (uint32_t)err, 0);
         ESP_LOGE(TAG, "ui_init failed: %s (continuing in headless mode)", esp_err_to_name(err));
     } else if (keys_unsupported) {
-        ui_show_notice(module == BOARD_MODULE_HE
-                           ? "Prototype Hall Effect module.\nThis firmware cannot read its keys."
+        ui_show_notice(prototype
+                           ? "Prototype input module.\nThis firmware cannot read its keys."
                            : "MX V3 module on a turned-over cable.\nThis firmware cannot read its keys.");
     }
     // HE debug firmware only, and after the display: its draw buffers need

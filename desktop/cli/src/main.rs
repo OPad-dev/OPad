@@ -617,15 +617,18 @@ fn format_board_test(
     if report.ran {
         let mv = |v: Option<u32>| v.map_or("-".to_string(), |v| format!("{v} mV"));
         out += &format!(
-            "\nMeasured: module {} (boot: {}), ID {} / {} loaded, reverse probe {}, keys GPIO{} / GPIO{}{}\n",
+            "\nMeasured: module {} (boot: {}), ID {} / {} loaded, keys GPIO{} / GPIO{}{}\n",
             report.module.label(),
             report.boot_module.label(),
             mv(report.id_mv),
             mv(report.id_loaded_mv),
-            mv(report.reverse_probe_mv),
             report.key1_gpio,
             report.key2_gpio,
-            if report.cable_reversed { ", cable turned over" } else { "" }
+            if report.cable_reversed {
+                ", cable turned over"
+            } else {
+                ""
+            }
         );
         if let Some(a) = &report.he_adc {
             let hex = |v: Option<u8>| v.map_or("-".to_string(), |v| format!("0x{v:02X}"));

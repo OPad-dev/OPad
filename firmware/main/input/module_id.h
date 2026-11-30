@@ -7,18 +7,20 @@
  * Every module puts a divider from 3V3 to GND on its ID contact:
  *
  *   module   divider     ID       carrier pin it reaches
- *   MX V1    100k/10k    0.30 V   GPIO8 (JST cable, one way only)
- *   HE V1    100k/47k    1.06 V   GPIO8
  *   HE V3    100k/100k   1.65 V   GPIO8, or GPIO7 on a turned-over FFC
  *   MX V3    47k/100k    2.24 V   GPIO8, or GPIO7 on a turned-over FFC
  *
- * Cut-offs between them: 0.68 / 1.35 / 1.95 / 2.6 V
- * (hardware/pcb/V3/README.md, Cables, on branch hw/redesign).
+ * Cut-offs: 1.35 / 1.95 / 2.6 V (hardware/pcb/V3/README.md, Cables).
+ *
+ * The modules made before V3 were prototypes that never left the bench: an MX
+ * one at 0.30 V and a Hall Effect one at 1.06 V that put its sensors' analog
+ * outputs on the key pins. Any divider below 1.35 V is named a prototype so
+ * that its keys stay off; nothing reads them.
  *
  * A V3 FFC turned over connects contact k to 15 - k, so the ID lands on GPIO7
  * instead of GPIO8. GPIO7 is only read when GPIO8 shows nothing, and only the
- * V3 classes count there: on a V1 carrier GPIO7 is MX key 2 or a hand-wired
- * key, which never reads like a divider with the pull-down on.
+ * V3 classes count there: on a hand-wired pad GPIO7 may be a key, which never
+ * reads like a divider with the pull-down on.
  */
 
 #include <stdbool.h>
@@ -30,18 +32,17 @@ extern "C" {
 // Values match board_module_type_t (board.h) and must stay in step with it
 typedef enum {
     MODULE_ID_NONE = 0,
-    MODULE_ID_MX = 1,
-    MODULE_ID_HE = 2,
+    MODULE_ID_PROTOTYPE = 2,  // 1 was the MX prototype's own class
     MODULE_ID_HE_V3 = 3,
     MODULE_ID_MX_V3 = 4,
 } module_id_t;
 
 // A floating ID with the ~45k pull-down reads ~0 V; every divider holds it well
-// above. An MX V1 pad measured 140-180 mV with dips to 90 mV, so the line sits at 60 mV.
+// above. The lowest one made (the MX prototype) measured 140-180 mV with dips
+// to 90 mV, so the line sits at 60 mV.
 #define MODULE_ID_PRESENT_MIN_MV 60
 
-#define MODULE_ID_MX_MAX_MV      680
-#define MODULE_ID_HE_MAX_MV      1350
+#define MODULE_ID_PROTOTYPE_MAX_MV 1350
 #define MODULE_ID_HE_V3_MAX_MV   1950
 #define MODULE_ID_MX_V3_MAX_MV   2600
 
