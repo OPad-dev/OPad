@@ -484,12 +484,15 @@ fn min_actuation_share(app: &App, key: usize, c: &HeKeyConfig) -> f32 {
 }
 
 /// The actuation slider's lowest value. Linked keys share one slider, so it
-/// is the higher of the two keys' minimums (their calibrations differ).
+/// is the highest of the pad's keys' minimums (their calibrations differ).
 fn slider_min(app: &App, separate: bool, key: usize, c: &HeKeyConfig) -> u32 {
     if separate {
         min_actuation(app, key, c)
     } else {
-        min_actuation(app, 0, c).max(min_actuation(app, 1, c))
+        (0..key_count(app))
+            .map(|k| min_actuation(app, k, c))
+            .max()
+            .unwrap_or_else(|| min_actuation(app, key, c))
     }
 }
 
@@ -1389,7 +1392,7 @@ impl canvas::Program<Message> for SwitchView {
 mod tests {
     use super::*;
 
-    // A two-key pad (key 3 unused, as on V1 and MX)
+    // A two-key pad (key 3 unused, as on MX)
     fn pad(a: u32, b: u32) -> [HeKeyConfig; KEYS] {
         [
             HeKeyConfig {

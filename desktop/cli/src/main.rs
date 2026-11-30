@@ -841,6 +841,33 @@ async fn run(action: Action) -> Result<()> {
                             yes(cal.key2_calibrated)
                         );
                     }
+                    // Firmware that predates the health counters sends none
+                    if let Some(h) = &cal.health {
+                        let problems = h.problems();
+                        say!(
+                            "HE Readings:      {}",
+                            if problems.is_empty() { "OK" } else { "PROBLEM" }
+                        );
+                        for p in &problems {
+                            say!("                  - {p}");
+                        }
+                        say!(
+                            "                  {} taken, {} damaged, {} key faults, {} stalls, {} restarts, longest gap {} us ({} over 5 ms)",
+                            h.frames,
+                            h.crc_errors + h.spi_errors,
+                            h.key_faults,
+                            h.stalls,
+                            h.restarts,
+                            h.max_gap_us,
+                            h.long_gaps
+                        );
+                        if h.mirrored_keys != 0 {
+                            say!(
+                                "HE Magnet:        {} reversed (readings mirrored by the pad)",
+                                h.mirrored()
+                            );
+                        }
+                    }
                 }
                 say!(
                     "Key 1 (K1):       {} (Total: {} presses)",

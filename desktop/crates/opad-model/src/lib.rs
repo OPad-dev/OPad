@@ -675,6 +675,87 @@ pub struct HeCalibrationStatus {
     pub key3_rest: u32,
     #[serde(default)]
     pub key3_full: u32,
+    /// The Hall Effect input's health since the pad started; `None` from
+    /// firmware predating it
+    #[serde(default)]
+    pub health: Option<HeHealth>,
+}
+
+/// Hall Effect input health, counted by the pad since it started
+/// (`HeHealth` in opad.proto)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct HeHealth {
+    /// Readings of all keys taken (20 000 a second)
+    pub frames: u64,
+    pub late_frames: u32,
+    /// Readings that came more than the stall time (5 ms) after the one before
+    pub long_gaps: u32,
+    pub max_gap_us: u32,
+    /// Readings dropped for a CRC mismatch on the module cable
+    pub crc_errors: u32,
+    pub spi_errors: u32,
+    pub foreign_words: u32,
+    pub railed_samples: u32,
+    /// Times a key had no valid reading for the stall time and was released
+    pub key_faults: u32,
+    /// Times no reading came for the stall time: every key released, the ADC restarted
+    pub stalls: u32,
+    pub restarts: u32,
+    pub max_read_us: u32,
+    /// Bit k: key k+1 has no valid readings right now
+    pub faulted_keys: u32,
+    /// Bit k: key k+1's magnet faces the other way; the pad mirrors its readings
+    pub mirrored_keys: u32,
+}
+
+impl HeHealth {
+    /// What is wrong, in plain words; empty when the input is healthy. Counts
+    /// are since the pad started, so one line can be an old, passing event:
+    /// the keys with no readings right now come first.
+    pub fn problems(&self) -> Vec<String> {
+        let keys = |mask: u32| {
+            (0..3)
+                .filter(|k| mask & (1 << k) != 0)
+                .map(|k| format!("K{}", k + 1))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut out = Vec::new();
+        if self.faulted_keys != 0 {
+            out.push(format!(
+                "No readings from {} right now: its sensor or the module cable",
+                keys(self.faulted_keys)
+            ));
+        }
+        if self.stalls > 0 {
+            out.push(format!(
+                "The readings stopped {} time(s) and every key was released",
+                self.stalls
+            ));
+        }
+        if self.key_faults > 0 {
+            out.push(format!(
+                "A key lost its readings {} time(s) and was released",
+                self.key_faults
+            ));
+        }
+        if self.crc_errors > 0 || self.spi_errors > 0 {
+            out.push(format!(
+                "{} reading(s) arrived damaged over the module cable and were dropped",
+                self.crc_errors + self.spi_errors
+            ));
+        }
+        out
+    }
+
+    /// The keys whose magnet faces the other way, e.g. "K2"; empty for none
+    pub fn mirrored(&self) -> String {
+        (0..3)
+            .filter(|k| self.mirrored_keys & (1 << k) != 0)
+            .map(|k| format!("K{}", k + 1))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1262,6 +1343,41 @@ mod tests {
     fn counts(e: HeEffective) -> (i64, i64) {
         let c = |f: f32| (f * 446.0).round() as i64;
         (c(e.press), c(e.release))
+    }
+
+    #[test]
+    fn he_health_says_what_is_wrong_in_plain_words() {
+        let ok = HeHealth {
+            frames: 1_200_000,
+            late_frames: 4,
+            long_gaps: 1,
+            max_gap_us: 31_000,
+            ..HeHealth::default()
+        };
+        // Late readings alone are not a fault: flash writes pause them
+        assert!(ok.problems().is_empty());
+        assert_eq!(ok.mirrored(), "");
+
+        let bad = HeHealth {
+            faulted_keys: 0b100,
+            key_faults: 2,
+            stalls: 1,
+            crc_errors: 7,
+            mirrored_keys: 0b010,
+            ..ok
+        };
+        let p = bad.problems();
+        assert_eq!(p.len(), 4);
+        assert!(p[0].contains("K3"));
+        assert_eq!(bad.mirrored(), "K2");
+    }
+
+    #[test]
+    fn he_status_from_an_older_daemon_has_no_health() {
+        let old = r#"{"key1_calibrated":true,"key2_calibrated":true,"key1_rest":2000,
+            "key1_full":2500,"key2_rest":2000,"key2_full":2500}"#;
+        let s: HeCalibrationStatus = serde_json::from_str(old).unwrap();
+        assert!(s.health.is_none());
     }
 
     #[test]

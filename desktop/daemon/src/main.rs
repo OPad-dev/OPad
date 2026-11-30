@@ -437,6 +437,22 @@ async fn main() -> Result<()> {
                             is_calibrating: c.is_calibrating,
                             noise_floor_rest: c.noise_floor_rest,
                             noise_floor_movement: c.noise_floor_movement,
+                            health: c.health.map(|h| opad_model::HeHealth {
+                                frames: h.frames,
+                                late_frames: h.late_frames,
+                                long_gaps: h.long_gaps,
+                                max_gap_us: h.max_gap_us,
+                                crc_errors: h.crc_errors,
+                                spi_errors: h.spi_errors,
+                                foreign_words: h.foreign_words,
+                                railed_samples: h.railed_samples,
+                                key_faults: h.key_faults,
+                                stalls: h.stalls,
+                                restarts: h.restarts,
+                                max_read_us: h.max_read_us,
+                                faulted_keys: h.faulted_keys,
+                                mirrored_keys: h.mirrored_keys,
+                            }),
                         });
                         event_opt = Some(RuntimeEvent::DeviceStatus {
                             latency: opad_model::LatencyStats {

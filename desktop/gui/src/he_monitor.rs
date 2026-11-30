@@ -1,7 +1,7 @@
 //! HE phantom and double-press monitor for the Diagnostics page. Follows the
 //! HE debug firmware's log (`<data>/he-debug.log`, which the daemon writes,
 //! desktop/daemon/src/he_debug_log.rs) and judges every press from the pad's
-//! own readings: the 12 frames (250 us each) before it, its time and the
+//! own readings: the 12 frames (50 us each) before it, its time and the
 //! key's previous edges, all on the pad's clock. Normal firmware sends no
 //! `he.*` lines, so the monitor then shows that it has nothing to follow.
 //!
@@ -48,7 +48,7 @@ pub enum HeMonitorEvent {
     /// The pad's once-a-second line: the monitor is following live data
     /// (`mx`: from the MX module's log)
     Alive { mx: bool },
-    /// The pad pressed key `key` (1 or 2)
+    /// The pad pressed key `key` (1 to 3)
     Press { key: u8 },
     /// `time`: the log's wall-clock time of the press
     Found {
@@ -65,8 +65,8 @@ pub enum HeMonitorEvent {
 /// Turns log lines into events; one per log file followed
 #[derive(Default)]
 pub struct Judge {
-    last_down: [Option<u32>; 2],
-    last_up: [Option<u32>; 2],
+    last_down: [Option<u32>; 3],
+    last_up: [Option<u32>; 3],
     /// A press waiting for its he.pre line: key index and time
     pending: Option<(usize, String)>,
 }
@@ -97,6 +97,7 @@ fn key_index(word: &str) -> Option<usize> {
     match word {
         "K1" => Some(0),
         "K2" => Some(1),
+        "K3" => Some(2),
         _ => None,
     }
 }
@@ -299,6 +300,29 @@ mod tests {
     }
 
     const T: &str = "2026-10-22 23:09:09.100 INFO  ";
+
+    #[test]
+    fn key_3_is_judged_like_the_others() {
+        let mut j = Judge::default();
+        let e = feed(
+            &mut j,
+            &[
+                &format!("{T}he.sec   [   381000 ms] K3 -2..+3 avg+0 step4"),
+                &format!("{T}he.edge  [   381514 ms] K3 DOWN A>P raw+168 act+140"),
+                &format!("{T}he.pre   [   381514 ms] K3 +1 +0 +1 +1 +0 +2 -1 +1 +0 -1 +1 +168"),
+            ],
+        );
+        assert_eq!(e[0], HeMonitorEvent::Alive { mx: false });
+        assert_eq!(e[1], HeMonitorEvent::Press { key: 3 });
+        assert!(matches!(
+            e[2],
+            HeMonitorEvent::Found {
+                key: 3,
+                finding: HeFinding::Phantom { jump: 167, .. },
+                ..
+            }
+        ));
+    }
 
     #[test]
     fn a_jump_from_rest_is_a_phantom_and_a_1_ms_press() {

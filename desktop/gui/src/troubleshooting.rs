@@ -504,7 +504,7 @@ pub struct DiagnosticsState {
     pub restart_running: bool,
     /// The last restart request: asked, or why not
     pub restart: Option<Result<(), String>>,
-    pub he: [HeKeyCounts; 2],
+    pub he: [HeKeyCounts; 3],
     /// When the HE debug log last showed the pad's once-a-second line
     pub he_alive: Option<Instant>,
     /// The log is the MX module's (he.mx* lines)
@@ -573,10 +573,10 @@ impl DiagnosticsState {
                 self.push_event(format!("🟡 KEYS ON at {time}, after {off_ms} ms off"));
             }
             HeMonitorEvent::Press { key } => {
-                self.he[(key as usize - 1).min(1)].presses += 1;
+                self.he[(key as usize - 1).min(2)].presses += 1;
             }
             HeMonitorEvent::Found { key, time, finding } => {
-                let counts = &mut self.he[(key as usize - 1).min(1)];
+                let counts = &mut self.he[(key as usize - 1).min(2)];
                 let entry = match finding {
                     HeFinding::Phantom { jump, frames } => {
                         counts.phantoms += 1;
@@ -994,6 +994,7 @@ impl DiagnosticsState {
         column![
             cards,
             summary_card,
+            view_he_health(app),
             self.view_he_monitor(app.device_info.as_ref().is_some_and(|i| i.he_calibration)),
             event_card
         ]
@@ -1070,6 +1071,7 @@ impl DiagnosticsState {
                 .size(12),
                 key_row(0),
                 key_row(1),
+                key_row(2),
             ]
             .spacing(10),
         )
@@ -1503,6 +1505,56 @@ impl DiagnosticsState {
     }
 }
 
+/// How the Hall Effect input has been doing since the pad started, from the
+/// pad's own counters. Nothing on an MX pad or on firmware without them.
+fn view_he_health(app: &App) -> Element<'_, Message> {
+    let Some(h) = app.he_calibration.as_ref().and_then(|c| c.health) else {
+        return Space::new().height(0).into();
+    };
+    let problems = h.problems();
+    let verdict = if problems.is_empty() {
+        text("● Every reading arrived").size(12).color(theme::GREEN)
+    } else {
+        text("● The pad lost readings").size(12).color(theme::RED)
+    };
+    let mut col = column![row![
+        text("Hall Effect Readings").size(15).font(theme::FONT_BOLD),
+        Space::new().width(Length::Fill),
+        verdict,
+    ]
+    .align_y(Alignment::Center),]
+    .spacing(8);
+    for p in problems {
+        col = col.push(text(p).size(12).color(theme::RED));
+    }
+    if h.mirrored_keys != 0 {
+        col = col.push(
+            muted(format!(
+                "{}: the magnet faces the other way. The pad mirrors its readings, so it plays the same.",
+                h.mirrored()
+            ))
+            .size(12),
+        );
+    }
+    col = col.push(
+        muted(format!(
+            "Since the pad started: {} readings, {} damaged on the cable, {} key faults, {} stalls, \
+             longest pause {:.1} ms.",
+            h.frames,
+            h.crc_errors + h.spi_errors,
+            h.key_faults,
+            h.stalls,
+            h.max_gap_us as f32 / 1000.0
+        ))
+        .size(12),
+    );
+    container(col)
+        .padding(16)
+        .width(Length::Fill)
+        .style(theme::card)
+        .into()
+}
+
 fn status_color(s: CheckStatus) -> iced::Color {
     match s {
         CheckStatus::Pass => theme::GREEN,
@@ -1795,6 +1847,7 @@ pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String 
                 app.firmware_offer.as_ref().and_then(|o| o.running_partition.clone())
             }),
         },
+        "he_calibration": app.he_calibration,
         "board_test": diag.board_test.as_ref().map(|r| match r {
             Ok(report) => serde_json::json!({
                 "report": report,
