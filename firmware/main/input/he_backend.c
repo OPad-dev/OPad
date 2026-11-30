@@ -60,12 +60,15 @@ _Static_assert(HE_CAL_PERIOD_US % HE_SPI_FRAME_US == 0, "the frame period must d
 
 /*
  * Until the stored settings are applied, the factory defaults
- * (he_config_record.h) build the thresholds. The noise floors stand in for
- * OPEN A/D and are not validated; scripts/he_noise.py measures them on a pad.
- * Calibration supplies rest/full; uncalibrated pads stay locked with
- * HE_PARAMS_NEVER.
+ * (he_config_record.h) build the thresholds. Calibration supplies rest/full;
+ * uncalibrated pads stay locked with HE_PARAMS_NEVER.
+ *
+ * The noise floors, in raw counts. Measured on one pad (2026-11-30,
+ * scripts/he_noise.py): an untouched key moves 8 counts peak to peak with
+ * the pad idle and 19 while the other keys are played, and no reading
+ * jumped more than 6 counts from the one before.
  */
-static const he_limits_t HE_PROVISIONAL_LIMITS = {.min_movement = 32, .min_top_reset = 32};
+static const he_limits_t HE_NOISE_LIMITS = {.min_movement = 32, .min_top_reset = 32};
 static he_key_settings_t s_key_settings[HE_KEYS_MAX] = {
 #define HE_BOOT_SETTINGS { \
     .actuation = HE_CONFIG_DEFAULT_ACTUATION, .release_hyst = HE_CONFIG_DEFAULT_HYSTERESIS, \
@@ -377,7 +380,7 @@ static void build_params(int k, const he_calibration_t *cal, bool suppress, he_r
 {
     he_calibration_t rising = he_cal_rising(cal);
     *mirror = he_cal_falls(cal);
-    uint32_t r = he_params_build(&s_key_settings[k], &rising, &HE_PROVISIONAL_LIMITS, p);
+    uint32_t r = he_params_build(&s_key_settings[k], &rising, &HE_NOISE_LIMITS, p);
     if (suppress || HE_PARAMS_FAILED(r)) {
         if (!suppress) {
             ESP_LOGE(TAG, "Thresholds rejected (0x%lx): key %d stays up", (unsigned long)r, k + 1);
@@ -473,7 +476,7 @@ bool he_backend_is_locked(void)
 
 he_limits_t he_backend_noise_floors(void)
 {
-    return HE_PROVISIONAL_LIMITS;
+    return HE_NOISE_LIMITS;
 }
 
 bool he_backend_is_calibrating(void)

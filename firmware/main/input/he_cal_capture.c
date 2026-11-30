@@ -18,7 +18,8 @@ void he_cal_capture_default_cfg(he_cal_capture_cfg_t *cfg)
     cfg->max_peak_diff = 120;
     // Twice the allowed rest spread: a released key's noise (sd ~5.6) stays
     // well inside it, a key held about 1/6 of a 450-count stroke does not.
-    // PROVISIONAL until checked on the pad.
+    // On a pad an untouched key stayed within 16 counts of its calibrated
+    // rest (2026-11-30, scripts/he_noise.py).
     cfg->rest_pressed_margin = 72;
 }
 

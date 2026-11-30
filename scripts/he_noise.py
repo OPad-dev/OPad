@@ -2,7 +2,7 @@
 """Measure a Hall Effect pad's noise from the HE debug firmware's log.
 
 The firmware keeps every movement threshold at or above a noise floor in raw
-counts (HE_PROVISIONAL_LIMITS in he_backend.c), and calibration tells a
+counts (HE_NOISE_LIMITS in he_backend.c), and calibration tells a
 resting key from a held one by a margin (rest_pressed_margin in
 he_cal_capture.c). This reads how much an untouched key's reading really
 moves, so those numbers come from a measurement.
@@ -15,7 +15,7 @@ lowest..highest reading of that second against the key's rest, their mean,
 and the largest change between two consecutive readings (50 us apart). The
 daemon writes them to ~/.local/share/opad/he-debug.log.
 
-    scripts/he_noise.py [LOG] [--last SECONDS] [--floor 32]
+    scripts/he_noise.py [LOG] [--last S | --from S --to S] [--key N] [--state NAME] [--floor 32]
 
 Only seconds in which the key made no press or release, nor the second
 before, are counted: leave the pad untouched while it records. Results come
@@ -23,6 +23,11 @@ per pad state (idle, playing, ...), since the screen and USB traffic differ,
 and apart for a key held down (its mean sits away from rest): that row also
 carries the finger's own movement, so only the keys at rest decide the
 verdicts.
+
+The log cannot tell an untouched key from one a finger rests on or presses
+part of the way: that moves the reading without a press. So judge only what
+was really left alone: a stretch of time (--from/--to, seconds since the pad
+started), or during a map the key nobody plays (--state playing --key 3).
 LOG may be a .gz. Plain Python 3, no deps.
 """
 
@@ -61,6 +66,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("log", nargs="?", default=os.path.expanduser("~/.local/share/opad/he-debug.log"))
     ap.add_argument("--last", type=int, default=0, help="only the last SECONDS of the pad's newest boot")
+    ap.add_argument("--from", dest="start", type=float, default=None, help="only from this second of the pad's uptime")
+    ap.add_argument("--to", dest="end", type=float, default=None, help="only up to this second of the pad's uptime")
+    ap.add_argument("--key", type=int, action="append", help="only this key (1-3); may be repeated")
+    ap.add_argument("--state", action="append", help="only this pad state (idle, playing, ...); may be repeated")
     ap.add_argument("--floor", type=int, default=32, help="the firmware's noise floor, in counts")
     args = ap.parse_args()
 
@@ -95,6 +104,17 @@ def main():
     if args.last:
         newest = max(s[0] for s in secs)
         secs = [s for s in secs if s[0] > newest - args.last * 1000]
+    if args.start is not None:
+        secs = [s for s in secs if s[0] >= args.start * 1000]
+    if args.end is not None:
+        secs = [s for s in secs if s[0] <= args.end * 1000]
+    if args.key:
+        secs = [s for s in secs if s[1] in args.key]
+    if args.state:
+        secs = [s for s in secs if s[6] in args.state]
+    if not secs:
+        print("Nothing left in that selection.")
+        return 2
 
     # A second counts when its key made no edge in it or in the one before
     def touched(ms, key):

@@ -26,7 +26,10 @@
 extern "C" {
 #endif
 
-// PROVISIONAL (OPEN G): to be validated under display, USB and flash load
+// A flash write stops the sampler for up to 65 ms and is not taken for a
+// stall (40 of 40 on a pad, 2026-11-30, scripts/he_stall_test.py): the sampler
+// runs before he_task checks. Not yet stressed with display and USB load
+// (OPEN G).
 #define HE_STALL_US               5000
 #define HE_RESTART_BACKOFF_MIN_US 10000
 #define HE_RESTART_BACKOFF_MAX_US 1000000

@@ -81,7 +81,7 @@ limits what the HE backend can add to internal RAM.
   releases that faults, pauses and calibration need. The sampler is a task,
   not an interrupt: a flash write stops it for the length of the write
   (OPEN G).
-- **Health (provisional, OPEN G):** checked every 2 ms by `he_task`. A key
+- **Health (OPEN G has what was checked):** checked every 2 ms by `he_task`. A key
   with no valid reading for 5 ms is released and ignored until readings
   return; no frames for 5 ms releases every key and restarts the ADC with a
   10 ms → 1 s back-off (`firmware/main/input/he_health.c`). The pad counts
@@ -96,7 +96,7 @@ limits what the HE backend can add to internal RAM.
   is only chosen at boot (`firmware/main/input/module_monitor.c`). Only
   `he_task` ever stops and starts the source.
 - **Factory thresholds:** the settings' factory defaults (D4); floors 32
-  counts (provisional, OPEN A).
+  counts (OPEN A has the measurement).
 
 ### D2 — Filtering — Confirmed
 
@@ -266,13 +266,13 @@ does it itself only when no app is there.
 
 | ID | Question | Evidence so far | Needed |
 |---|---|---|---|
-| A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module: not measured; the floor is 32 counts for every key (`HE_PROVISIONAL_LIMITS`) | `scripts/he_noise.py` on the debug firmware, at rest and with a map playing (testing checklist HE-CAL-16); it also answers whether D2 needs a spike filter |
+| A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module, one pad (2026-11-30, `scripts/he_noise.py`): an untouched key moves 8 counts p-p idle (290 s) and 19 while the other keys are played (170 s); largest step between two readings 6. The floor stays at 32 counts for every key (`HE_NOISE_LIMITS`); D2 needs no spike filter | more pads, and the 1-hour idle of the launch checklist |
 | B | 64 vs 80 kS/s | Closed: it was about the ESP32's own ADC. The module's ADC is read at 20 kHz frames (D1) | – |
 | C | Default actuation point | Closed (owner, 2026-11-30): every default sits at the middle of its slider, actuation at 50 % (D4) | – |
 | D | Top reset region | as A | as A |
 | E | Host-visible latency, missed sub-poll taps | MX ~70 µs edge → submit | USB capture on the host |
 | F | USB-only recovery details | A/B OTA with rollback until USB configures (`app_main.c`), 16 MB flash with ~11.9 MiB past the last partition (`partitions.csv`) | separate proposal before any partition change |
-| G | ADC stall watchdog timeout | 5 ms in use (`HE_STALL_US`). A flash write stops the sampler task for its length | `scripts/he_stall_test.py` (testing checklist HE-CAL-15); stress with display and USB |
+| G | ADC stall watchdog timeout | 5 ms in use (`HE_STALL_US`). A flash write stops the sampler for up to 65 ms and is not taken for a stall: 40 of 40 pauses on a pad (2026-11-30, `scripts/he_stall_test.py`, HE-CAL-15), since the sampler runs before `he_task` checks. Keys are not read during the pause; writes happen only in IDLE | stress with display and USB |
 
 ## HE debug firmware (owner, 2026-10-22)
 
