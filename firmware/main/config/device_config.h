@@ -33,7 +33,7 @@ extern "C" {
 #define DEVICE_CONFIG_DEFAULT_KEY1_GPIO     14   // Header P2, pin 11
 #define DEVICE_CONFIG_DEFAULT_KEY2_GPIO     9    // Header P2, pin 12
 
-// PROVISIONAL factory defaults for HE keys (docs/specs/v2-hall-effect-decisions.md D4, OPEN C/D)
+// Factory defaults for HE keys: the middle of each slider (he_config_record.h)
 #define DEVICE_CONFIG_DEFAULT_HE_ACTUATION     HE_CONFIG_DEFAULT_ACTUATION
 #define DEVICE_CONFIG_DEFAULT_HE_HYSTERESIS    HE_CONFIG_DEFAULT_HYSTERESIS
 #define DEVICE_CONFIG_DEFAULT_HE_TOP_RESET     HE_CONFIG_DEFAULT_TOP_RESET

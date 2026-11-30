@@ -117,16 +117,16 @@ Depths and distances are in 0.1 % of the key's calibrated magnetic span: `1000` 
 | Setting | Wire field (`HeKeySettings`) | Stored range | Default |
 |---|---|---|---|
 | Actuation point | `actuation` | `0`–`1000` | `500` (50.0 %) |
-| Release hysteresis | `release_hyst` | `0`–`1000` | `100` (10.0 %) |
-| Top reset | `top_reset` | `0`–`1000` | `100` (10.0 %) |
-| Rapid trigger press | `rt_press` | `0`–`1000` | `150` (15.0 %) |
-| Rapid trigger release | `rt_release` | `0`–`1000` | `150` (15.0 %) |
-| Bottom dead zone | `bottom_dead_zone` (`optional`) | `0`–`1000`, `0` = off | `0` (off) |
+| Release hysteresis | `release_hyst` | `0`–`1000` | `250` (25.0 %) |
+| Top reset | `top_reset` | `0`–`1000` | `250` (25.0 %) |
+| Rapid trigger press | `rt_press` | `0`–`1000` | `250` (25.0 %) |
+| Rapid trigger release | `rt_release` | `0`–`1000` | `250` (25.0 %) |
+| Bottom dead zone | `bottom_dead_zone` (`optional`) | `0`–`1000`, `0` = off | `150` (15.0 %) |
 | Rapid trigger mode | `rt_mode` | `HeRtMode` | Off |
 | Allow below the noise floor | `allow_below_noise_floor` (`optional`) | `bool` | `false` |
 <!-- src: /firmware/main/config/he_config_record.h#HE_CONFIG_DEFAULT_ACTUATION, /firmware/main/config/config_validate.c#device_config_validate_he, /protocol/opad.proto#HeKeySettings -->
 
-The five travel fields are `uint16_t` in the record; on the wire `0` means keep current, so the app sends `1`–`1000`. The defaults are provisional (`docs/specs/v2-hall-effect-decisions.md` D4).
+The five travel fields are `uint16_t` in the record; on the wire `0` means keep current, so the app sends `1`–`1000`. The defaults are the middle of each slider in the app, with actuation at half the span (`docs/specs/v2-hall-effect-decisions.md` D4).
 <!-- src: /firmware/main/protocol/protocol.c#apply_he_settings, /firmware/main/config/he_config_record.h -->
 
 | `HeRtMode` | Value | Stored as | Behaviour |

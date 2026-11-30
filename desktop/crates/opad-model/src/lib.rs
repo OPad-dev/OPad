@@ -514,11 +514,11 @@ impl Default for HeKeyConfig {
     fn default() -> Self {
         Self {
             actuation: 500,
-            release_hyst: 100,
-            top_reset: 100,
-            rt_press: 150,
-            rt_release: 150,
-            bottom_dead_zone: 0,
+            release_hyst: 250,
+            top_reset: 250,
+            rt_press: 250,
+            rt_release: 250,
+            bottom_dead_zone: 150,
             rt_mode: HeRtMode::Off,
             allow_below_noise_floor: false,
         }

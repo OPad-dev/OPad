@@ -94,8 +94,8 @@ limits what the HE backend can add to internal RAM.
   asks for a restart (the app's Restart, or a replug), since the key input
   is only chosen at boot (`firmware/main/input/module_monitor.c`). Only
   `he_task` ever stops and starts the source.
-- **Factory thresholds (provisional, OPEN C):** plain mode, actuation 50 %,
-  hysteresis 10 %, floors 32 counts. For testing only.
+- **Factory thresholds:** the settings' factory defaults (D4); floors 32
+  counts (provisional, OPEN A).
 
 ### D2 — Filtering — Confirmed
 
@@ -127,8 +127,13 @@ Implemented in `he_rt.c`, per key:
 
 - Region exit is `release` (actuation minus hysteresis) for plain mode and
   normal rapid trigger, `top_reset` for continuous rapid trigger.
-- Defaults: rapid trigger **off**, continuous **off** even with rapid trigger
-  on, bottom dead zone 0. Actuation, sensitivities and top reset: OPEN A, C, D.
+- Defaults (owner, 2026-11-30): rapid trigger **off**, continuous **off** even
+  with rapid trigger on, and every distance at the middle of its slider in
+  the app, for the user to move: actuation 50 %, release hysteresis, top
+  reset and both sensitivities 25 %, bottom dead zone 15 %
+  (`firmware/main/config/he_config_record.h`). With a 25 % hysteresis the
+  actuation point cannot go below 25 % plus the noise floor until the
+  release point is lowered (the release clearance in `he_params_build`).
 - Threshold changes never press a key: they apply while the key is up, or at
   its next release if held, and then the key must read ≤ `release` before it
   can press (`he_rt_set_params`).
@@ -262,7 +267,7 @@ does it itself only when no app is there.
 |---|---|---|---|
 | A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module: not measured; the floor is 32 counts for every key (`HE_PROVISIONAL_LIMITS`) | `scripts/he_noise.py` on the debug firmware, at rest and with a map playing (testing checklist HE-CAL-16); it also answers whether D2 needs a spike filter |
 | B | 64 vs 80 kS/s | Closed: it was about the ESP32's own ADC. The module's ADC is read at 20 kHz frames (D1) | – |
-| C | Default actuation point | subjective half press ≈ 23 % of key 1's span on the prototype; 50 % stays test-only (owner, 2026-10-20) | an owner decision, with strokes on the current module |
+| C | Default actuation point | Closed (owner, 2026-11-30): every default sits at the middle of its slider, actuation at 50 % (D4) | – |
 | D | Top reset region | as A | as A |
 | E | Host-visible latency, missed sub-poll taps | MX ~70 µs edge → submit | USB capture on the host |
 | F | USB-only recovery details | A/B OTA with rollback until USB configures (`app_main.c`), 16 MB flash with ~11.9 MiB past the last partition (`partitions.csv`) | separate proposal before any partition change |

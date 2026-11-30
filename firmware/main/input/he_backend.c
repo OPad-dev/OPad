@@ -32,6 +32,7 @@
 #include "input/he_spi_frame.h"
 #include "input/he_spi_source.h"
 #include "input/he_params.h"
+#include "config/he_config_record.h"
 #include "input/he_cal.h"
 #include "input/he_cal_runner.h"
 #include "input/he_cal_barrier.h"
@@ -58,17 +59,19 @@ _Static_assert(HE_CAL_PERIOD_US % HE_SPI_FRAME_US == 0, "the frame period must d
 #define HE_CHECK_TICKS (pdMS_TO_TICKS(2) ? pdMS_TO_TICKS(2) : 1)
 
 /*
- * PROVISIONAL settings used to build thresholds after calibration: plain
- * mode, press at half the span, release 10 % above it. The noise floors stand
- * in for OPEN A/D and are not validated; scripts/he_noise.py measures them on
- * a pad. None of these is a product default yet (OPEN C). Calibration
- * supplies rest/full; uncalibrated pads stay locked with HE_PARAMS_NEVER.
+ * Until the stored settings are applied, the factory defaults
+ * (he_config_record.h) build the thresholds. The noise floors stand in for
+ * OPEN A/D and are not validated; scripts/he_noise.py measures them on a pad.
+ * Calibration supplies rest/full; uncalibrated pads stay locked with
+ * HE_PARAMS_NEVER.
  */
 static const he_limits_t HE_PROVISIONAL_LIMITS = {.min_movement = 32, .min_top_reset = 32};
 static he_key_settings_t s_key_settings[HE_KEYS_MAX] = {
-    {.actuation = 500, .release_hyst = 100, .top_reset = 100, .rt_press = 150, .rt_release = 150},
-    {.actuation = 500, .release_hyst = 100, .top_reset = 100, .rt_press = 150, .rt_release = 150},
-    {.actuation = 500, .release_hyst = 100, .top_reset = 100, .rt_press = 150, .rt_release = 150},
+#define HE_BOOT_SETTINGS { \
+    .actuation = HE_CONFIG_DEFAULT_ACTUATION, .release_hyst = HE_CONFIG_DEFAULT_HYSTERESIS, \
+    .top_reset = HE_CONFIG_DEFAULT_TOP_RESET, .rt_press = HE_CONFIG_DEFAULT_RT_PRESS, \
+    .rt_release = HE_CONFIG_DEFAULT_RT_RELEASE, .bottom_dz = HE_CONFIG_DEFAULT_BOTTOM_DZ}
+    HE_BOOT_SETTINGS, HE_BOOT_SETTINGS, HE_BOOT_SETTINGS,
 };
 static uint8_t s_cal_skip;
 

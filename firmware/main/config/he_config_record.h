@@ -12,13 +12,15 @@ extern "C" {
 #define HE_CONFIG_RECORD_MAGIC   0x48454346u  // "HECF" (Hall Effect ConFig)
 #define HE_CONFIG_RECORD_VERSION 1u
 
-// PROVISIONAL factory defaults for HE keys (docs/specs/v2-hall-effect-decisions.md D4, OPEN C/D)
-#define HE_CONFIG_DEFAULT_ACTUATION     500 // 50.0% of calibrated span (provisional)
-#define HE_CONFIG_DEFAULT_HYSTERESIS    100 // 10.0% of calibrated span (provisional)
-#define HE_CONFIG_DEFAULT_TOP_RESET     100 // 10.0% of calibrated span (provisional)
-#define HE_CONFIG_DEFAULT_RT_PRESS      150 // 15.0% of calibrated span (provisional)
-#define HE_CONFIG_DEFAULT_RT_RELEASE    150 // 15.0% of calibrated span (provisional)
-#define HE_CONFIG_DEFAULT_BOTTOM_DZ     0   // Off
+// Factory defaults for HE keys: the middle of each slider in the app (the
+// owner's decision, docs/specs/v2-hall-effect-decisions.md D4). In 0.1 % of
+// the calibrated span.
+#define HE_CONFIG_DEFAULT_ACTUATION     500 // 50.0 %
+#define HE_CONFIG_DEFAULT_HYSTERESIS    250 // 25.0 %
+#define HE_CONFIG_DEFAULT_TOP_RESET     250 // 25.0 %
+#define HE_CONFIG_DEFAULT_RT_PRESS      250 // 25.0 %
+#define HE_CONFIG_DEFAULT_RT_RELEASE    250 // 25.0 %
+#define HE_CONFIG_DEFAULT_BOTTOM_DZ     150 // 15.0 %
 #define HE_CONFIG_DEFAULT_RAPID_TRIGGER false
 #define HE_CONFIG_DEFAULT_CONTINUOUS    false
 

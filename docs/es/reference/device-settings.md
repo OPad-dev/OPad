@@ -117,16 +117,16 @@ Las profundidades y distancias van en décimas de porcentaje (0,1 %) del rango m
 | Ajuste | Campo en el cable (`HeKeySettings`) | Rango guardado | Predeterminado |
 |---|---|---|---|
 | Punto de actuación | `actuation` | `0`–`1000` | `500` (50,0 %) |
-| Histéresis de liberación | `release_hyst` | `0`–`1000` | `100` (10,0 %) |
-| Reinicio superior | `top_reset` | `0`–`1000` | `100` (10,0 %) |
-| Pulsación de rapid trigger | `rt_press` | `0`–`1000` | `150` (15,0 %) |
-| Liberación de rapid trigger | `rt_release` | `0`–`1000` | `150` (15,0 %) |
-| Zona muerta inferior | `bottom_dead_zone` (`optional`) | `0`–`1000`, `0` = desactivada | `0` (desactivada) |
+| Histéresis de liberación | `release_hyst` | `0`–`1000` | `250` (25,0 %) |
+| Reinicio superior | `top_reset` | `0`–`1000` | `250` (25,0 %) |
+| Pulsación de rapid trigger | `rt_press` | `0`–`1000` | `250` (25,0 %) |
+| Liberación de rapid trigger | `rt_release` | `0`–`1000` | `250` (25,0 %) |
+| Zona muerta inferior | `bottom_dead_zone` (`optional`) | `0`–`1000`, `0` = desactivada | `150` (15,0 %) |
 | Modo de rapid trigger | `rt_mode` | `HeRtMode` | Desactivado |
 | Permitir bajo el piso de ruido | `allow_below_noise_floor` (`optional`) | `bool` | `false` |
 <!-- src: /firmware/main/config/he_config_record.h#HE_CONFIG_DEFAULT_ACTUATION, /firmware/main/config/config_validate.c#device_config_validate_he, /protocol/opad.proto#HeKeySettings -->
 
-Los cinco campos de recorrido son `uint16_t` en el registro; en el cable `0` significa mantener el valor actual, así que la aplicación envía `1`–`1000`. Los valores predeterminados son provisionales (`docs/specs/v2-hall-effect-decisions.md` D4).
+Los cinco campos de recorrido son `uint16_t` en el registro; en el cable `0` significa mantener el valor actual, así que la aplicación envía `1`–`1000`. Los valores predeterminados son la mitad de cada deslizador de la aplicación, con la actuación a mitad de recorrido (`docs/specs/v2-hall-effect-decisions.md` D4).
 <!-- src: /firmware/main/protocol/protocol.c#apply_he_settings, /firmware/main/config/he_config_record.h -->
 
 | `HeRtMode` | Valor | Se guarda como | Comportamiento |
