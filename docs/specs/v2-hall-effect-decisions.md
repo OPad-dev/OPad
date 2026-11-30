@@ -266,7 +266,7 @@ does it itself only when no app is there.
 
 | ID | Question | Evidence so far | Needed |
 |---|---|---|---|
-| A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module, one pad (2026-11-30, `scripts/he_noise.py`): an untouched key moves 8 counts p-p idle (290 s) and 19 while the other keys are played (170 s); largest step between two readings 6. The floor stays at 32 counts for every key (`HE_NOISE_LIMITS`); D2 needs no spike filter | more pads, and the 1-hour idle of the launch checklist |
+| A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module, one pad (2026-11-30, `scripts/he_noise.py`): an untouched key moves 8 counts p-p idle (290 s) and 19 while the other keys are played (170 s); largest step between two readings 6. A key held at the bottom for 25 s moved 14 counts p-p, and then rested 19 counts higher than before (−12 to +7), for the 15 minutes logged: nothing follows a rest that moves, so the floor has to cover that too (worst reading at rest after it: +13). The floor stays at 32 counts for every key (`HE_NOISE_LIMITS`); D2 needs no spike filter | more pads, the 1-hour idle of the launch checklist, and how far a rest moves over weeks |
 | B | 64 vs 80 kS/s | Closed: it was about the ESP32's own ADC. The module's ADC is read at 20 kHz frames (D1) | – |
 | C | Default actuation point | Closed (owner, 2026-11-30): every default sits at the middle of its slider, actuation at 50 % (D4) | – |
 | D | Top reset region | as A | as A |
