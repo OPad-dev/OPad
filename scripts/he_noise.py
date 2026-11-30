@@ -19,7 +19,10 @@ daemon writes them to ~/.local/share/opad/he-debug.log.
 
 Only seconds in which the key made no press or release, nor the second
 before, are counted: leave the pad untouched while it records. Results come
-per pad state (idle, playing, ...), since the screen and USB traffic differ.
+per pad state (idle, playing, ...), since the screen and USB traffic differ,
+and apart for a key held down (its mean sits away from rest): that row also
+carries the finger's own movement, so only the keys at rest decide the
+verdicts.
 LOG may be a .gz. Plain Python 3, no deps.
 """
 
@@ -103,7 +106,9 @@ def main():
         if touched(ms, key):
             skipped[key] += 1
         else:
-            groups[(st, key)].append((lo, hi, avg, step))
+            # Away from rest by more than noise could take it: a held key
+            pos = "held" if abs(avg) > 2 * args.floor else "rest"
+            groups[(st, pos, key)].append((lo, hi, avg, step))
 
     print(f"{args.log}: newest boot, {len(secs)} key-seconds"
           + (f", last {args.last} s" if args.last else ""))
@@ -114,31 +119,39 @@ def main():
     print("Counts against rest. p2p: highest minus lowest reading within one second.")
     print("step: largest change between two readings 50 us apart.")
     print()
-    print(f"{'state':<9}{'key':<4}{'secs':>6}{'lowest':>8}{'highest':>8}{'p2p med':>9}{'p2p 99%':>9}"
-          f"{'p2p max':>9}{'step 99%':>10}{'step max':>10}{'drift':>12}")
+    print(f"{'state':<9}{'key':<4}{'at':<6}{'secs':>6}{'lowest':>8}{'highest':>8}{'p2p med':>9}{'p2p 99%':>9}"
+          f"{'p2p max':>9}{'step 99%':>10}{'step max':>10}{'mean':>12}")
     worst_p2p = 0
     worst_step = 0
     worst_side = 0
-    for (st, key), rows in sorted(groups.items()):
+    held_p2p = 0
+    for (st, pos, key), rows in sorted(groups.items()):
         lo = min(r[0] for r in rows)
         hi = max(r[1] for r in rows)
         p2p = sorted(r[1] - r[0] for r in rows)
         step = sorted(r[3] for r in rows)
         avgs = [r[2] for r in rows]
-        print(f"{st:<9}K{key:<3}{len(rows):>6}{lo:>+8}{hi:>+8}{pct(p2p, 0.5):>9}{pct(p2p, 0.99):>9}"
+        print(f"{st:<9}K{key:<3}{pos:<6}{len(rows):>6}{lo:>+8}{hi:>+8}{pct(p2p, 0.5):>9}{pct(p2p, 0.99):>9}"
               f"{p2p[-1]:>9}{pct(step, 0.99):>10}{step[-1]:>10}{min(avgs):>+7}..{max(avgs):<+4}")
-        worst_p2p = max(worst_p2p, p2p[-1])
+        # A single reading's jump is electrical wherever the key sits
         worst_step = max(worst_step, step[-1])
+        if pos == "held":
+            held_p2p = max(held_p2p, p2p[-1])
+            continue
+        worst_p2p = max(worst_p2p, p2p[-1])
         worst_side = max(worst_side, -lo, hi)
     for key, n in sorted(skipped.items()):
         print(f"K{key}: {n} s left out (the key was pressed or released)")
-    total = sum(len(r) for r in groups.values())
+    total = sum(len(r) for (_, pos, _), r in groups.items() if pos == "rest")
     print()
     if total < 3 * 60:
-        print(f"Only {total} key-seconds: record at least 5 minutes untouched before trusting this.")
+        print(f"Only {total} key-seconds at rest: record at least 5 minutes untouched before trusting this.")
     f = args.floor
-    print(f"Worst peak-to-peak {worst_p2p}, worst single step {worst_step}, "
-          f"furthest from rest {worst_side}; noise floor {f}.")
+    print(f"At rest: worst peak-to-peak {worst_p2p}, furthest from rest {worst_side}. "
+          f"Worst single step {worst_step}. Noise floor {f}.")
+    if held_p2p:
+        print(f"Held down: worst peak-to-peak {held_p2p} (the finger's movement included). Rapid trigger "
+              f"sensitivities below that would release a key held this still.")
     # Rapid trigger measures from the extreme a key reached, so the noise's
     # whole peak-to-peak, not half of it, has to stay under the floor
     if worst_p2p * 3 <= f * 2:

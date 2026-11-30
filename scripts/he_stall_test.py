@@ -15,7 +15,11 @@ before and after:
     a stall or a key fault                           -> FAIL
     no pause over 5 ms happened                      -> INCONCLUSIVE, run longer
 
-    scripts/he_stall_test.py [--writes 300] [--opadctl PATH]
+    scripts/he_stall_test.py [--writes 300] [--gaps 3] [--opadctl PATH]
+
+It stops once --gaps pauses over 5 ms were seen. Whether a pause becomes a
+stall depends on which task runs first after it, so a higher --gaps is a
+stronger answer.
 
 Needs the daemon running, the pad connected, calibrated and idle (no map),
 and firmware that reports HE health. Leave the pad alone while it runs.
@@ -30,9 +34,6 @@ import struct
 import subprocess
 import sys
 import time
-
-LONG_GAPS_WANTED = 3
-
 
 def socket_path():
     xdg = os.environ.get("XDG_RUNTIME_DIR")
@@ -91,6 +92,7 @@ def health_of(status):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--writes", type=int, default=300, help="settings writes to force at most")
+    ap.add_argument("--gaps", type=int, default=3, help="stop after this many pauses over 5 ms")
     ap.add_argument("--opadctl", default="opadctl", help="the opadctl that matches the running daemon")
     args = ap.parse_args()
 
@@ -125,7 +127,7 @@ def main():
                 gaps = now["long_gaps"] - before["long_gaps"]
                 print(f"  {done:4d} writes: {gaps} pauses over 5 ms, longest so far "
                       f"{now['max_gap_us'] / 1000:.1f} ms, stalls +{now['stalls'] - before['stalls']}")
-                if gaps >= LONG_GAPS_WANTED and done >= 20:
+                if gaps >= args.gaps and done >= 20:
                     break
     finally:
         cfg["brightness"] = bright
