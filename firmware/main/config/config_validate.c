@@ -1,6 +1,7 @@
 #include "device_config.h"
 #include "input/debounce.h"
 #include <stdio.h>
+#include <string.h>
 
 #ifdef ESP_PLATFORM
 #include "sdkconfig.h"
@@ -78,6 +79,12 @@ int device_config_keep_newer_than_host(device_config_data_t *incoming,
     return kept;
 }
 
+// A HID keyboard usage a key can send
+static bool usage_valid(uint32_t usage)
+{
+    return usage >= 0x04 && usage <= 0xE7;
+}
+
 // A key is optional (0) unless the action sends it
 static bool swipe_valid(uint8_t action, uint8_t key)
 {
@@ -96,11 +103,11 @@ bool device_config_validate(const device_config_data_t *cfg, char *err_msg, size
         if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "null config");
         return false;
     }
-    if (cfg->key1_usage < 0x04 || cfg->key1_usage > 0xE7) {
+    if (!usage_valid(cfg->key1_usage)) {
         if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "invalid key1 usage 0x%02lx", (unsigned long)cfg->key1_usage);
         return false;
     }
-    if (cfg->key2_usage < 0x04 || cfg->key2_usage > 0xE7) {
+    if (!usage_valid(cfg->key2_usage)) {
         if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "invalid key2 usage 0x%02lx", (unsigned long)cfg->key2_usage);
         return false;
     }
@@ -178,6 +185,110 @@ bool device_config_blob_layout_ok(size_t len, uint32_t version)
            (len == DEVICE_CONFIG_V3_SIZE && version == 3) ||
            (len == DEVICE_CONFIG_V2_SIZE && version == 2) ||
            (len == DEVICE_CONFIG_V1_SIZE && version == 1);
+}
+
+void device_config_set_defaults(device_config_data_t *cfg)
+{
+    cfg->version = DEVICE_CONFIG_VERSION;
+    cfg->key1_usage = DEVICE_CONFIG_DEFAULT_KEY1;
+    cfg->key2_usage = DEVICE_CONFIG_DEFAULT_KEY2;
+    cfg->debounce_us = DEVICE_CONFIG_DEFAULT_DEBOUNCE_US;
+    cfg->brightness = DEVICE_CONFIG_DEFAULT_BRIGHTNESS;
+    cfg->sleep_s = DEVICE_CONFIG_DEFAULT_SLEEP_S;
+    cfg->gameplay_display_hz = DEVICE_CONFIG_DEFAULT_GAMEPLAY_DISPLAY_HZ;
+    cfg->key1_gpio = DEVICE_CONFIG_DEFAULT_KEY1_GPIO;
+    cfg->key2_gpio = DEVICE_CONFIG_DEFAULT_KEY2_GPIO;
+    memset(cfg->owner_id, 0, sizeof(cfg->owner_id));
+    cfg->swipe_left_action = DEVICE_CONFIG_DEFAULT_SWIPE_LEFT;
+    cfg->swipe_right_action = DEVICE_CONFIG_DEFAULT_SWIPE_RIGHT;
+    cfg->swipe_left_key = 0;
+    cfg->swipe_right_key = 0;
+    cfg->swipe_up_action = DEVICE_CONFIG_DEFAULT_SWIPE_UP;
+    cfg->swipe_down_action = DEVICE_CONFIG_DEFAULT_SWIPE_DOWN;
+    cfg->swipe_up_key = 0;
+    cfg->swipe_down_key = 0;
+    memset(cfg->swipe_mods, 0, sizeof(cfg->swipe_mods));
+}
+
+uint32_t device_config_sanitize_loaded(device_config_data_t *cfg)
+{
+    // The same checks as device_config_validate, one field at a time
+    uint32_t reset = 0;
+    if (!usage_valid(cfg->key1_usage)) {
+        cfg->key1_usage = DEVICE_CONFIG_DEFAULT_KEY1;
+        reset |= DEVICE_CONFIG_FIELD_KEY1_USAGE;
+    }
+    if (!usage_valid(cfg->key2_usage)) {
+        cfg->key2_usage = DEVICE_CONFIG_DEFAULT_KEY2;
+        reset |= DEVICE_CONFIG_FIELD_KEY2_USAGE;
+    }
+    if (cfg->debounce_us < DEBOUNCE_MIN_US || cfg->debounce_us > DEBOUNCE_MAX_US) {
+        cfg->debounce_us = DEVICE_CONFIG_DEFAULT_DEBOUNCE_US;
+        reset |= DEVICE_CONFIG_FIELD_DEBOUNCE;
+    }
+    if (cfg->brightness > 100) {
+        cfg->brightness = DEVICE_CONFIG_DEFAULT_BRIGHTNESS;
+        reset |= DEVICE_CONFIG_FIELD_BRIGHTNESS;
+    }
+    if (cfg->sleep_s != 0 && (cfg->sleep_s < 10 || cfg->sleep_s > 86400)) {
+        cfg->sleep_s = DEVICE_CONFIG_DEFAULT_SLEEP_S;
+        reset |= DEVICE_CONFIG_FIELD_SLEEP;
+    }
+    if (cfg->gameplay_display_hz > 60) {
+        cfg->gameplay_display_hz = DEVICE_CONFIG_DEFAULT_GAMEPLAY_DISPLAY_HZ;
+        reset |= DEVICE_CONFIG_FIELD_DISPLAY_HZ;
+    }
+    if (!device_config_key_gpio_supported(cfg->key1_gpio)) {
+        cfg->key1_gpio = DEVICE_CONFIG_DEFAULT_KEY1_GPIO;
+        reset |= DEVICE_CONFIG_FIELD_KEY1_GPIO;
+    }
+    if (!device_config_key_gpio_supported(cfg->key2_gpio)) {
+        cfg->key2_gpio = DEVICE_CONFIG_DEFAULT_KEY2_GPIO;
+        reset |= DEVICE_CONFIG_FIELD_KEY2_GPIO;
+    }
+    if (cfg->key1_gpio == cfg->key2_gpio) {
+        cfg->key1_gpio = DEVICE_CONFIG_DEFAULT_KEY1_GPIO;
+        cfg->key2_gpio = DEVICE_CONFIG_DEFAULT_KEY2_GPIO;
+        reset |= DEVICE_CONFIG_FIELD_KEY1_GPIO | DEVICE_CONFIG_FIELD_KEY2_GPIO;
+    }
+    // In swipe_mods order: up, down, left, right
+    uint8_t *const action[4] = {&cfg->swipe_up_action, &cfg->swipe_down_action,
+                                &cfg->swipe_left_action, &cfg->swipe_right_action};
+    uint8_t *const key[4] = {&cfg->swipe_up_key, &cfg->swipe_down_key,
+                             &cfg->swipe_left_key, &cfg->swipe_right_key};
+    const uint8_t def[4] = {DEVICE_CONFIG_DEFAULT_SWIPE_UP, DEVICE_CONFIG_DEFAULT_SWIPE_DOWN,
+                            DEVICE_CONFIG_DEFAULT_SWIPE_LEFT, DEVICE_CONFIG_DEFAULT_SWIPE_RIGHT};
+    const uint32_t bit[4] = {DEVICE_CONFIG_FIELD_SWIPE_UP, DEVICE_CONFIG_FIELD_SWIPE_DOWN,
+                             DEVICE_CONFIG_FIELD_SWIPE_LEFT, DEVICE_CONFIG_FIELD_SWIPE_RIGHT};
+    for (int i = 0; i < 4; i++) {
+        if (!swipe_valid(*action[i], *key[i])) {
+            *action[i] = def[i];
+            *key[i] = 0;
+            cfg->swipe_mods[i] = 0;
+            reset |= bit[i];
+        }
+    }
+    return reset;
+}
+
+bool device_config_load_blob(device_config_data_t *cfg, size_t len, uint32_t *reset_fields)
+{
+    if (!device_config_blob_layout_ok(len, cfg->version)) {
+        return false;
+    }
+    if (cfg->version == 5) {
+        bool inverted = cfg->swipe_up_action != 0;
+        cfg->swipe_up_action = inverted ? SWIPE_ACTION_VOLUME_DOWN : SWIPE_ACTION_VOLUME_UP;
+        cfg->swipe_down_action = inverted ? SWIPE_ACTION_VOLUME_UP : SWIPE_ACTION_VOLUME_DOWN;
+    }
+    // An older blob stops short, so the fields beyond it keep the defaults:
+    // unclaimed, default pins and swipe actions
+    cfg->version = DEVICE_CONFIG_VERSION;
+    uint32_t reset = device_config_sanitize_loaded(cfg);
+    if (reset_fields) {
+        *reset_fields = reset;
+    }
+    return true;
 }
 
 bool device_config_validate_ext(const device_config_ext_t *ext, char *err_msg, size_t err_msg_len)

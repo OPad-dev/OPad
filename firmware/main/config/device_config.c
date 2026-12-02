@@ -1,4 +1,5 @@
 #include "config/nvs_ns.h"
+#include "config/nvs_storage.h"
 #include "device_config.h"
 #include "input/keypad.h"
 #include "input/key_event.h"
@@ -9,7 +10,6 @@
 #include "ui/ui.h"
 #include "runtime/runtime.h"
 #include "counters/counters.h"
-#include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -109,29 +109,6 @@ static void set_dirty(bool dirty)
     portENTER_CRITICAL(&s_config_lock);
     s_dirty = dirty;
     portEXIT_CRITICAL(&s_config_lock);
-}
-
-static void set_defaults(device_config_data_t *cfg)
-{
-    cfg->version = DEVICE_CONFIG_VERSION;
-    cfg->key1_usage = DEVICE_CONFIG_DEFAULT_KEY1;
-    cfg->key2_usage = DEVICE_CONFIG_DEFAULT_KEY2;
-    cfg->debounce_us = DEVICE_CONFIG_DEFAULT_DEBOUNCE_US;
-    cfg->brightness = DEVICE_CONFIG_DEFAULT_BRIGHTNESS;
-    cfg->sleep_s = DEVICE_CONFIG_DEFAULT_SLEEP_S;
-    cfg->gameplay_display_hz = DEVICE_CONFIG_DEFAULT_GAMEPLAY_DISPLAY_HZ;
-    cfg->key1_gpio = DEVICE_CONFIG_DEFAULT_KEY1_GPIO;
-    cfg->key2_gpio = DEVICE_CONFIG_DEFAULT_KEY2_GPIO;
-    memset(cfg->owner_id, 0, sizeof(cfg->owner_id));
-    cfg->swipe_left_action = DEVICE_CONFIG_DEFAULT_SWIPE_LEFT;
-    cfg->swipe_right_action = DEVICE_CONFIG_DEFAULT_SWIPE_RIGHT;
-    cfg->swipe_left_key = 0;
-    cfg->swipe_right_key = 0;
-    cfg->swipe_up_action = DEVICE_CONFIG_DEFAULT_SWIPE_UP;
-    cfg->swipe_down_action = DEVICE_CONFIG_DEFAULT_SWIPE_DOWN;
-    cfg->swipe_up_key = 0;
-    cfg->swipe_down_key = 0;
-    memset(cfg->swipe_mods, 0, sizeof(cfg->swipe_mods));
 }
 
 // HE settings for all HE_KEYS_MAX keys: the record helpers take two at a time
@@ -355,46 +332,38 @@ esp_err_t device_config_set_he(const he_key_settings_t in[HE_KEYS_MAX])
 
 esp_err_t device_config_init(void)
 {
-    // Initialize NVS if needed
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "Erasing corrupted/outdated NVS flash in config init...");
-        diag_record(DIAG_EVENT_NVS_ERASED, 2 /* WARN */, 0, 0);
-        nvs_flash_erase();
-        err = nvs_flash_init();
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "NVS flash init failed in config: %s (using defaults)", esp_err_to_name(err));
-        set_defaults(&s_current_config);
+    // nvs_storage_init() brought NVS up (and recorded why if it could not)
+    if (!nvs_storage_ready()) {
+        ESP_LOGW(TAG, "NVS unavailable: using default config");
+        device_config_set_defaults(&s_current_config);
         he_defaults_all(s_current_he_keys);
         device_config_apply(&s_current_config);
         device_config_apply_he(s_current_he_keys);
         return ESP_OK;
     }
-    // First NVS user at boot: bring the namespaces to their opad names
-    nvs_ns_migrate();
 
     nvs_handle_t handle;
-    err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
     if (err == ESP_OK) {
         device_config_data_t loaded;
-        set_defaults(&loaded);
+        device_config_set_defaults(&loaded);
         size_t len = sizeof(loaded);
         err = nvs_get_blob(handle, NVS_KEY, &loaded, &len);
 
-        bool layout_ok = device_config_blob_layout_ok(len, loaded.version);
-        if (err == ESP_OK && layout_ok && loaded.version == 5) {
-            bool inverted = loaded.swipe_up_action != 0;
-            loaded.swipe_up_action = inverted ? SWIPE_ACTION_VOLUME_DOWN : SWIPE_ACTION_VOLUME_UP;
-            loaded.swipe_down_action = inverted ? SWIPE_ACTION_VOLUME_UP : SWIPE_ACTION_VOLUME_DOWN;
-        }
-        if (err == ESP_OK && layout_ok && device_config_validate(&loaded, NULL, 0)) {
-            if (loaded.version != DEVICE_CONFIG_VERSION) {
+        const uint32_t stored_version = loaded.version;
+        uint32_t reset_fields = 0;
+        if (err == ESP_OK && device_config_load_blob(&loaded, len, &reset_fields)) {
+            if (stored_version != DEVICE_CONFIG_VERSION) {
                 ESP_LOGI(TAG, "Migrating NVS config v%lu -> v%d",
-                         (unsigned long)loaded.version, DEVICE_CONFIG_VERSION);
-                // An older blob stops short, so the fields beyond it keep what
-                // set_defaults left: unclaimed, default swipe actions.
-                loaded.version = DEVICE_CONFIG_VERSION;
+                         (unsigned long)stored_version, DEVICE_CONFIG_VERSION);
+            }
+            if (reset_fields) {
+                // Only those fields; the owner and every other setting stay.
+                // NVS keeps the stored values until the next config write.
+                ESP_LOGW(TAG, "Stored config fields this firmware does not accept reset to default (0x%03lx)",
+                         (unsigned long)reset_fields);
+                diag_record(DIAG_EVENT_CONFIG_REJECTED, 2 /* WARN */, DIAG_CONFIG_REJECTED_STORED_FIELDS,
+                            reset_fields);
             }
             s_current_config = loaded;
             ESP_LOGI(TAG, "Loaded config from NVS: K1=0x%02lx@GPIO%lu, K2=0x%02lx@GPIO%lu, debounce=%lu us, brightness=%lu%%, sleep=%lu s",
@@ -404,7 +373,7 @@ esp_err_t device_config_init(void)
                      (unsigned long)loaded.sleep_s);
         } else {
             ESP_LOGW(TAG, "NVS config missing or invalid, using defaults");
-            set_defaults(&s_current_config);
+            device_config_set_defaults(&s_current_config);
         }
 
         // Load "he_cfg"
@@ -442,7 +411,7 @@ esp_err_t device_config_init(void)
         nvs_close(handle);
     } else {
         ESP_LOGI(TAG, "No NVS config found, using defaults");
-        set_defaults(&s_current_config);
+        device_config_set_defaults(&s_current_config);
         he_defaults_all(s_current_he_keys);
     }
 

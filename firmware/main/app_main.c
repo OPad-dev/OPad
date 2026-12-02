@@ -7,6 +7,7 @@
 
 #include "boards/waveshare_esp32s3_touch_lcd_2/board.h"
 #include "config/device_config.h"
+#include "config/nvs_storage.h"
 #include "input/keypad.h"
 #include "input/touch_retry.h"
 #include "input/module_monitor.h"
@@ -112,7 +113,9 @@ void app_main(void)
     ESP_LOGI(TAG, "  Ultra Low-Latency Rhythm Gaming Keypad");
     ESP_LOGI(TAG, "========================================");
 
-    // 1. Load device configuration from NVS (or fall back to defaults) (NON-FATAL)
+    // 1. NVS once for every module, then the device configuration from it (or
+    // the defaults) (NON-FATAL)
+    nvs_storage_init();
     device_config_init();
     device_config_data_t dev_cfg;
     device_config_get(&dev_cfg);

@@ -28,7 +28,7 @@ Páginas de los subsistemas: [entrada](input.md), [USB y tarea del protocolo](us
 
 `app_main` levanta primero el HID y trata todo lo posterior como opcional, de modo que un fallo de la pantalla, la NVS o el protocolo nunca cuesta el teclado ([/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c)):
 
-1. `device_config_init()` (configuración de NVS, o valores por defecto); después `board_detect_module()` lee el ID del módulo de entrada y elige la fuente de teclas (pines MX, Hall Effect por SPI, o teclas desactivadas si el módulo no está soportado).
+1. `nvs_storage_init()` (la única inicialización de NVS, su política de borrado y la copia de namespaces), `device_config_init()` (configuración de NVS, o valores por defecto); después `board_detect_module()` lee el ID del módulo de entrada y elige la fuente de teclas (pines MX, Hall Effect por SPI, o teclas desactivadas si el módulo no está soportado).
 2. `key_event_init()`, `keypad_init()` y `usb_hid_init()`; después `tinyusb_driver_install()` con la tarea de TinyUSB en el núcleo 0 a `configMAX_PRIORITIES - 2`. **Los fallos hasta aquí son fatales** (`ESP_ERROR_CHECK`).
 3. A partir de aquí, nada es fatal: `usb_cdc_init()` / `usb_cdc_start_task()`, `he_backend_start()` en un módulo Hall Effect, `counters_init()` (suma los totales de NVS a lo que se haya pulsado desde el arranque), `runtime_init()`, `board_backlight_init()` y `ui_init()`, `touch_retry_init()` y `module_monitor_start()` (no en un pad MX, cuyo ID se lee una sola vez al arrancar).
 4. `DIAG_EVENT_MEMORY` registra la RAM interna libre y el mayor bloque apto para DMA.

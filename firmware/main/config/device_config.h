@@ -150,6 +150,44 @@ int device_config_keep_newer_than_host(device_config_data_t *incoming,
  */
 bool device_config_blob_layout_ok(size_t len, uint32_t version);
 
+/** @brief Every field to its default: unclaimed, default keys, pins and swipes. */
+void device_config_set_defaults(device_config_data_t *cfg);
+
+// device_config_sanitize_loaded()'s result: the fields it put back to default
+#define DEVICE_CONFIG_FIELD_KEY1_USAGE  (1u << 0)
+#define DEVICE_CONFIG_FIELD_KEY2_USAGE  (1u << 1)
+#define DEVICE_CONFIG_FIELD_DEBOUNCE    (1u << 2)
+#define DEVICE_CONFIG_FIELD_BRIGHTNESS  (1u << 3)
+#define DEVICE_CONFIG_FIELD_SLEEP       (1u << 4)
+#define DEVICE_CONFIG_FIELD_DISPLAY_HZ  (1u << 5)
+#define DEVICE_CONFIG_FIELD_KEY1_GPIO   (1u << 6)
+#define DEVICE_CONFIG_FIELD_KEY2_GPIO   (1u << 7)
+#define DEVICE_CONFIG_FIELD_SWIPE_UP    (1u << 8)
+#define DEVICE_CONFIG_FIELD_SWIPE_DOWN  (1u << 9)
+#define DEVICE_CONFIG_FIELD_SWIPE_LEFT  (1u << 10)
+#define DEVICE_CONFIG_FIELD_SWIPE_RIGHT (1u << 11)
+
+/**
+ * @brief Make a stored config valid by putting back to its default only each
+ * field device_config_validate() would refuse: a key pin, a range, or a
+ * swipe (its action, key and modifiers together). The owner is never
+ * touched. A stored value can be one this firmware does not accept although
+ * the firmware that stored it did (an allow-list change, a swipe action
+ * from newer firmware after a rollback), and one such field must not cost
+ * every other setting and the owner. Returns DEVICE_CONFIG_FIELD_* bits.
+ */
+uint32_t device_config_sanitize_loaded(device_config_data_t *cfg);
+
+/**
+ * @brief Turn the "cfg" blob read from NVS into the config to run with.
+ * @p cfg holds the @p len bytes read over device_config_set_defaults(), so
+ * an older, shorter blob keeps the defaults past its end. Migrates older
+ * layouts to the current version and sanitizes the fields
+ * (device_config_sanitize_loaded; the reset bits go to @p reset_fields).
+ * Returns false for a layout this firmware does not read.
+ */
+bool device_config_load_blob(device_config_data_t *cfg, size_t len, uint32_t *reset_fields);
+
 /**
  * @brief Validate Hall Effect key configuration parameters.
  */

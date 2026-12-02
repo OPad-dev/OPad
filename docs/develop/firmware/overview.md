@@ -28,7 +28,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 
 `app_main` brings HID up first and treats everything after it as optional, so a failure in the screen, NVS or protocol never costs the keyboard ([/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c)):
 
-1. `device_config_init()` (NVS config, or defaults), then `board_detect_module()` reads the input module ID and picks the key source (MX pins, Hall Effect over SPI, or keys off for an unsupported module).
+1. `nvs_storage_init()` (the one NVS init, erase policy and namespace copy), `device_config_init()` (NVS config, or defaults), then `board_detect_module()` reads the input module ID and picks the key source (MX pins, Hall Effect over SPI, or keys off for an unsupported module).
 2. `key_event_init()`, `keypad_init()` and `usb_hid_init()`, then `tinyusb_driver_install()` with the TinyUSB task on core 0 at `configMAX_PRIORITIES - 2`. **Failures up to here are fatal** (`ESP_ERROR_CHECK`).
 3. Non-fatal from here on: `usb_cdc_init()` / `usb_cdc_start_task()`, `he_backend_start()` for a Hall Effect module, `counters_init()` (adds the NVS totals to whatever was pressed since boot), `runtime_init()`, `board_backlight_init()` and `ui_init()`, `touch_retry_init()`, and `module_monitor_start()` (not on an MX pad, whose ID is read once at boot).
 4. `DIAG_EVENT_MEMORY` records free internal RAM and the largest DMA-capable block.

@@ -22,7 +22,10 @@ enum {
     // payload field number << 16 | byte offset where decoding stopped
     DIAG_EVENT_DECODE_FAILED = 10,
     DIAG_EVENT_FRAME_TOO_LARGE = 11,     // CDC bytes dropped: arg0 = count, arg1 = DIAG_FRAME_DROP_*
-    DIAG_EVENT_CONFIG_REJECTED = 12,     // arg0 = reason code
+    // arg0 = 1: a SetConfig failed validation; DIAG_CONFIG_REJECTED_STORED_FIELDS:
+    // stored config fields reset at boot, arg1 = DEVICE_CONFIG_FIELD_* bits;
+    // otherwise the esp_err of a key pin move that failed
+    DIAG_EVENT_CONFIG_REJECTED = 12,
     DIAG_EVENT_COUNTER_SYNC_REJECTED = 13, // arg0 = reason code
     DIAG_EVENT_LAYOUT_REJECTED = 14,     // arg0 = screen_id
     DIAG_EVENT_DEFERRED_WRITE_FLUSHED = 15, // arg0 = count
@@ -43,6 +46,9 @@ enum {
     // arg1 = longest frame << 16 | average frame, both in 0.1 ms
     DIAG_EVENT_UI_PERF = 24,
 };
+
+// DIAG_EVENT_CONFIG_REJECTED arg0 for stored fields reset at boot
+#define DIAG_CONFIG_REJECTED_STORED_FIELDS 2
 
 // DIAG_EVENT_UI_PERF phases
 enum {

@@ -40,6 +40,7 @@ idf_component_register(
         "config/he_config_record.c"
         "config/owner.c"
         "config/nvs_ns.c"
+        "config/nvs_storage.c"
         "ui/ui_port.c"
         "ui/ui_store.c"
         "ui/he_cal_ui.c"

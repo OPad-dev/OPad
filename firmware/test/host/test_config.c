@@ -408,6 +408,129 @@ static void test_v7_blob_with_no_he_key(void)
     printf("✓ test_v7_blob_with_no_he_key passed\n");
 }
 
+// A full v7 blob as some firmware stored it: owned, every field off its default
+static void stored_v7(device_config_data_t *cfg)
+{
+    device_config_set_defaults(cfg);
+    cfg->key1_usage = 0x07;
+    cfg->key2_usage = 0x09;
+    cfg->debounce_us = 2000;
+    cfg->brightness = 40;
+    cfg->sleep_s = 120;
+    cfg->gameplay_display_hz = 30;
+    cfg->key1_gpio = 6;
+    cfg->key2_gpio = 2;
+    memset(cfg->owner_id, 0x5A, OWNER_ID_LEN);
+    cfg->swipe_left_action = SWIPE_ACTION_KEY;
+    cfg->swipe_left_key = 0x2C;
+    cfg->swipe_mods[2] = 0x01;
+    cfg->swipe_right_action = SWIPE_ACTION_MUTE;
+    cfg->swipe_up_action = SWIPE_ACTION_NONE;
+    cfg->swipe_down_action = SWIPE_ACTION_PLAY_PAUSE;
+}
+
+static void test_stored_blob_resets_only_the_bad_field(void)
+{
+    const size_t len = sizeof(device_config_data_t);
+    device_config_data_t cfg, want;
+    uint32_t reset = 0;
+
+    // A clean blob loads as stored
+    stored_v7(&cfg);
+    want = cfg;
+    assert(device_config_load_blob(&cfg, len, &reset));
+    assert(reset == 0 && memcmp(&cfg, &want, len) == 0);
+
+    // Key 1 on GPIO8, allowed before the 2026-09-24 allow-list change: only
+    // that pin goes back to its default; the owner and the rest stay
+    stored_v7(&cfg);
+    cfg.key1_gpio = 8;
+    want = cfg;
+    want.key1_gpio = DEVICE_CONFIG_DEFAULT_KEY1_GPIO;
+    assert(device_config_load_blob(&cfg, len, &reset));
+    assert(reset == DEVICE_CONFIG_FIELD_KEY1_GPIO);
+    assert(memcmp(&cfg, &want, len) == 0);
+    assert(device_config_validate(&cfg, NULL, 0));
+
+    // A swipe action from newer firmware (rolled back from): that swipe's
+    // action, key and modifiers go back to the default together
+    stored_v7(&cfg);
+    cfg.swipe_left_action = 9;
+    want = cfg;
+    want.swipe_left_action = DEVICE_CONFIG_DEFAULT_SWIPE_LEFT;
+    want.swipe_left_key = 0;
+    want.swipe_mods[2] = 0;
+    assert(device_config_load_blob(&cfg, len, &reset));
+    assert(reset == DEVICE_CONFIG_FIELD_SWIPE_LEFT);
+    assert(memcmp(&cfg, &want, len) == 0);
+
+    // Several bad ranges at once
+    stored_v7(&cfg);
+    cfg.key2_usage = 0x01;
+    cfg.debounce_us = 1;
+    cfg.brightness = 101;
+    cfg.sleep_s = 5;
+    cfg.gameplay_display_hz = 61;
+    cfg.swipe_up_action = SWIPE_ACTION_KEY;  // with no key
+    want = cfg;
+    want.key2_usage = DEVICE_CONFIG_DEFAULT_KEY2;
+    want.debounce_us = DEVICE_CONFIG_DEFAULT_DEBOUNCE_US;
+    want.brightness = DEVICE_CONFIG_DEFAULT_BRIGHTNESS;
+    want.sleep_s = DEVICE_CONFIG_DEFAULT_SLEEP_S;
+    want.gameplay_display_hz = DEVICE_CONFIG_DEFAULT_GAMEPLAY_DISPLAY_HZ;
+    want.swipe_up_action = DEVICE_CONFIG_DEFAULT_SWIPE_UP;
+    assert(device_config_load_blob(&cfg, len, &reset));
+    assert(reset == (DEVICE_CONFIG_FIELD_KEY2_USAGE | DEVICE_CONFIG_FIELD_DEBOUNCE |
+                     DEVICE_CONFIG_FIELD_BRIGHTNESS | DEVICE_CONFIG_FIELD_SLEEP |
+                     DEVICE_CONFIG_FIELD_DISPLAY_HZ | DEVICE_CONFIG_FIELD_SWIPE_UP));
+    assert(memcmp(&cfg, &want, len) == 0);
+
+    // A bad Key 1 pin whose default is Key 2's pin: both pins go back to
+    // their defaults rather than sharing one
+    stored_v7(&cfg);
+    cfg.key1_gpio = 8;
+    cfg.key2_gpio = DEVICE_CONFIG_DEFAULT_KEY1_GPIO;
+    assert(device_config_load_blob(&cfg, len, &reset));
+    assert(reset == (DEVICE_CONFIG_FIELD_KEY1_GPIO | DEVICE_CONFIG_FIELD_KEY2_GPIO));
+    assert(cfg.key1_gpio == DEVICE_CONFIG_DEFAULT_KEY1_GPIO && cfg.key2_gpio == DEVICE_CONFIG_DEFAULT_KEY2_GPIO);
+    assert(cfg.owner_id[0] == 0x5A && cfg.key1_usage == 0x07);
+
+    // An unknown layout is still not read at all
+    stored_v7(&cfg);
+    assert(!device_config_load_blob(&cfg, len - 1, &reset));
+
+    printf("✓ test_stored_blob_resets_only_the_bad_field passed\n");
+}
+
+static void test_older_blobs_load_and_migrate(void)
+{
+    // A v5 blob: read over the defaults, its one "inverted" byte where
+    // swipe_up_action now is
+    device_config_data_t cfg;
+    device_config_set_defaults(&cfg);
+    cfg.version = 5;
+    memset(cfg.owner_id, 0x11, OWNER_ID_LEN);
+    cfg.swipe_up_action = 1;
+    uint32_t reset = 0xFFFFFFFF;
+    assert(device_config_load_blob(&cfg, offsetof(device_config_data_t, swipe_up_action) + 1, &reset));
+    assert(reset == 0);
+    assert(cfg.version == DEVICE_CONFIG_VERSION);
+    assert(cfg.swipe_up_action == SWIPE_ACTION_VOLUME_DOWN && cfg.swipe_down_action == SWIPE_ACTION_VOLUME_UP);
+    assert(cfg.owner_id[15] == 0x11);
+
+    // A v1 blob with a bad keycode: the fields after it keep the defaults,
+    // the keycode alone is reset
+    device_config_set_defaults(&cfg);
+    cfg.version = 1;
+    cfg.key1_usage = 0xFF;
+    cfg.brightness = 55;
+    assert(device_config_load_blob(&cfg, offsetof(device_config_data_t, key1_gpio), &reset));
+    assert(reset == DEVICE_CONFIG_FIELD_KEY1_USAGE);
+    assert(cfg.key1_usage == DEVICE_CONFIG_DEFAULT_KEY1 && cfg.brightness == 55);
+    assert(cfg.version == DEVICE_CONFIG_VERSION);
+    printf("✓ test_older_blobs_load_and_migrate passed\n");
+}
+
 static void test_he_settings_equal(void)
 {
     he_key_settings_t a[2];
@@ -597,6 +720,8 @@ int main(void)
     test_swipe_actions();
     test_host_cannot_overwrite_what_it_does_not_know();
     test_v7_blob_with_no_he_key();
+    test_stored_blob_resets_only_the_bad_field();
+    test_older_blobs_load_and_migrate();
     test_he_settings_equal();
     test_corrupt_or_short_he_record();
     test_he_record_round_trip();

@@ -7,10 +7,10 @@
 #include <string.h>
 #include "counters/counters.h"
 #include "config/nvs_ns.h"
+#include "config/nvs_storage.h"
 #include "diag/diag.h"
 #include "input/key_event.h"
 #include "runtime/runtime.h"
-#include "nvs_flash.h"
 #include "nvs.h"
 
 // --- platform fakes ---------------------------------------------------------
@@ -32,6 +32,7 @@ uint64_t key_event_get_lifetime_key3(void) { return ram_k3; }
 void key_event_add_lifetime_key3(uint64_t k3) { ram_k3 += k3; }
 opad_state_t runtime_get_state(void) { return state; }
 void diag_record(uint16_t id, uint8_t sev, uint32_t a0, uint32_t a1) { (void)id; (void)sev; (void)a0; (void)a1; }
+bool nvs_storage_ready(void) { return true; }
 const char *nvs_ns_name(nvs_ns_id_t id) { (void)id; return "opad"; }
 const char *esp_err_to_name(esp_err_t code) { return code == ESP_OK ? "ESP_OK" : "error"; }
 
@@ -44,8 +45,6 @@ typedef struct {
 static nvs_vals_t flash, pending;
 static bool fail_set, fail_commit;
 
-esp_err_t nvs_flash_init(void) { return ESP_OK; }
-esp_err_t nvs_flash_erase(void) { return ESP_OK; }
 esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *h)
 {
     (void)name; (void)mode;
