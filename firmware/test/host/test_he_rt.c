@@ -478,31 +478,59 @@ static void test_params_validation(void)
         assert(p.rt_press >= move_floor && p.rt_release >= move_floor);
         assert(!p.continuous || p.rapid_trigger);
         assert(!p.rapid_trigger || c.valid);
+        // The press point is the setting, unless that sits inside the noise
+        int32_t span = c.full - c.rest;
+        int32_t asked = (span * (s.actuation > 1000 ? 1000 : s.actuation) + 500) / 1000;
+        int32_t lowest = rest_floor + move_floor;
+        assert(p.actuation == c.rest + (asked > lowest ? asked : lowest));
     }
     printf("✓ test_params_validation passed\n");
 }
 
-// 19. A low actuation point is held off rest by the noise floor alone, not by
-// the top reset setting (plain and normal rapid trigger); continuous rapid
-// trigger still keeps release at top reset. no_floor uses settings as given.
+// 19. The actuation point is used as set down to the noise (rest floor +
+// movement floor above rest). A release distance that does not fit under it
+// gets shorter, and so does continuous rapid trigger's top reset; the press
+// point only moves when it sits inside the noise. no_floor uses 1 count.
 static void test_low_actuation_floors(void)
 {
     he_rt_params_t p;
     he_key_settings_t s = plain_settings();
-    s.actuation = 10;  // 1 %; hysteresis 10 % = 45 counts at this span
+    s.actuation = 200;      // 20 % = 89 counts at this span
+    s.release_hyst = 250;   // 25 % = 112 counts: release would sit above rest
     uint32_t r = he_params_build(&s, &CAL, &LIM, &p);
-    assert(r & HE_PARAMS_ACTUATION_RAISED);
-    assert(p.release == REST + TEST_TOP_FLOOR && p.actuation == REST + TEST_TOP_FLOOR + 45);
+    assert(r == HE_PARAMS_RELEASE_SHORTENED);
+    assert(p.actuation == REST + 89 && p.release == REST + TEST_TOP_FLOOR);
 
+    // A release distance that fits is used whole, and nothing is reported
+    s.release_hyst = 100;   // 45 counts
+    r = he_params_build(&s, &CAL, &LIM, &p);
+    assert(r == HE_PARAMS_OK && p.actuation == REST + 89 && p.release == REST + 89 - 45);
+
+    // Inside the noise: the press point goes to the lowest that works
+    s.actuation = 10;
+    r = he_params_build(&s, &CAL, &LIM, &p);
+    assert(r & HE_PARAMS_ACTUATION_RAISED && r & HE_PARAMS_RELEASE_SHORTENED);
+    assert(p.release == REST + TEST_TOP_FLOOR && p.actuation == REST + TEST_TOP_FLOOR + TEST_FLOOR);
+
+    // Normal rapid trigger: the same rule as plain
     s = rt_settings(false);
-    s.actuation = 10;
+    s.actuation = 200;
+    s.release_hyst = 250;
     r = he_params_build(&s, &CAL, &LIM, &p);
-    assert(p.release == REST + TEST_TOP_FLOOR && p.actuation == REST + TEST_TOP_FLOOR + 45);
+    assert(r == HE_PARAMS_RELEASE_SHORTENED);
+    assert(p.actuation == REST + 89 && p.release == REST + TEST_TOP_FLOOR);
 
-    s = rt_settings(true);  // top reset 15 % = 67 counts
-    s.actuation = 10;
+    // Continuous leaves at top reset: that is what moves under the press point
+    s = rt_settings(true);
+    s.actuation = 200;      // 89 counts
+    s.top_reset = 250;      // 112 counts
     r = he_params_build(&s, &CAL, &LIM, &p);
-    assert(p.top_reset == REST + 67 && p.release == p.top_reset && p.actuation == REST + 67 + 45);
+    assert(r == HE_PARAMS_TOP_RESET_LOWERED);
+    assert(p.actuation == REST + 89 && p.top_reset == REST + 89 - TEST_FLOOR && p.release == p.top_reset);
+    // ... and a top reset that fits stays where it was set
+    s.top_reset = 100;      // 45 counts
+    r = he_params_build(&s, &CAL, &LIM, &p);
+    assert(r == HE_PARAMS_OK && p.top_reset == REST + 45 && p.actuation == REST + 89);
 
     // No floor: 1 % actuation with 1 % hysteresis is used as is
     s = plain_settings();
@@ -510,7 +538,8 @@ static void test_low_actuation_floors(void)
     s.release_hyst = 10;
     s.no_floor = true;
     r = he_params_build(&s, &CAL, &LIM, &p);
-    assert(p.release == REST + 1 && p.actuation == REST + 5);
+    assert(r == HE_PARAMS_RELEASE_SHORTENED);
+    assert(p.release == REST + 1 && p.actuation == REST + 4);
 
     // Without it the same settings keep the floors
     s.no_floor = false;

@@ -64,23 +64,41 @@ uint32_t he_params_build(const he_key_settings_t *s, const he_calibration_t *cal
         result |= HE_PARAMS_TOP_RESET_RAISED;
         top = rest_floor;
     }
-    p.top_reset = cal->rest + top;
 
     int32_t hyst = movement(span, clamp_pct(s->release_hyst, &result), move_floor,
                             HE_PARAMS_HYST_RAISED, &result);
-    p.actuation = cal->rest + pct_to_counts(span, clamp_pct(s->actuation, &result));
-    // The release point must clear the noise at rest, or a key could stay
-    // down. Continuous rapid trigger leaves at top_reset, so there it must
-    // also sit at or above that; otherwise top_reset is not used.
-    int32_t release_min = p.continuous ? p.top_reset : cal->rest + rest_floor;
-    if (p.actuation - hyst < release_min) {
+    // The press point is the owner's. It gives way only to the noise: the
+    // release point must clear the noise at rest, and the key needs a
+    // movement the noise cannot make between its two points. A release
+    // distance or a top reset that does not fit under it is what gets shorter.
+    int32_t act = pct_to_counts(span, clamp_pct(s->actuation, &result));
+    if (act < rest_floor + move_floor) {
         result |= HE_PARAMS_ACTUATION_RAISED;
-        p.actuation = release_min + hyst;
+        act = rest_floor + move_floor;
     }
-    p.release = p.actuation - hyst;
-    if (p.top_reset > p.release) {
-        p.top_reset = p.release;  // unused outside continuous; keeps the ordering
+    int32_t rel = act - hyst;
+    if (p.continuous) {
+        // Continuous rapid trigger leaves at top_reset; release only re-arms
+        // the key there, so it just stays at or above it
+        if (top > act - move_floor) {
+            result |= HE_PARAMS_TOP_RESET_LOWERED;
+            top = act - move_floor;
+        }
+        if (rel < top) {
+            rel = top;
+        }
+    } else {
+        if (rel < rest_floor) {
+            result |= HE_PARAMS_RELEASE_SHORTENED;
+            rel = rest_floor;
+        }
+        if (top > rel) {
+            top = rel;  // unused outside continuous; keeps the ordering
+        }
     }
+    p.actuation = cal->rest + act;
+    p.release = cal->rest + rel;
+    p.top_reset = cal->rest + top;
 
     p.rt_press = movement(span, clamp_pct(s->rt_press, &result), move_floor,
                           HE_PARAMS_RT_PRESS_RAISED, &result);

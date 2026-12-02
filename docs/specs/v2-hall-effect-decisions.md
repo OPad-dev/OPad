@@ -132,9 +132,17 @@ Implemented in `he_rt.c`, per key:
   with rapid trigger on, and every distance at the middle of its slider in
   the app, for the user to move: actuation 50 %, release hysteresis, top
   reset and both sensitivities 25 %, bottom dead zone 15 %
-  (`firmware/main/config/he_config_record.h`). With a 25 % hysteresis the
-  actuation point cannot go below 25 % plus the noise floor until the
-  release point is lowered (the release clearance in `he_params_build`).
+  (`firmware/main/config/he_config_record.h`).
+- **The actuation point wins** (owner, 2026-12-02): it is used as set down
+  to the noise (rest floor + movement floor above rest). A hysteresis that
+  does not fit between it and the rest floor is shortened, and in continuous
+  rapid trigger the top reset is lowered to a movement floor under it
+  (`he_params_build`); the app's slider goes down to that point, turns
+  yellow below where the distance fits and says where the key releases.
+  Before, the press point was moved deeper to fit them, so with the 25 %
+  defaults the slider stopped at 25 % plus the noise floor. The pad says it
+  keeps the press point in `HeCalibrationStatus.actuation_kept`; the app
+  shows older firmware its old rule (`HeRules` in `opad-model`).
 - Threshold changes never press a key: they apply while the key is up, or at
   its next release if held, and then the key must read ≤ `release` before it
   can press (`he_rt_set_params`).

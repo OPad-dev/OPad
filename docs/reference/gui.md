@@ -85,7 +85,7 @@ Every Hall Effect setting is a percentage of the key's calibrated magnetic span,
 | Control | Shown | Range |
 |---|---|---|
 | **Set keys separately** | Key feel | One column per key, or one control for all |
-| **ACTUATION POINT** | Key feel | From the lowest point the key can press at to `95.0` % |
+| **ACTUATION POINT** | Key feel | From the lowest point the key can press at to `95.0` %. Yellow, with where the key really releases, while the release distance or the top reset does not fit under it |
 | **Rapid trigger** | Key feel | Toggle |
 | **SENSITIVITY** | Key feel, rapid trigger on | `1.0`–`50.0` % |
 | **Continuous** | Key feel, rapid trigger on | Toggle |

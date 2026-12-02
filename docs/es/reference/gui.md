@@ -85,7 +85,7 @@ Cada ajuste Hall Effect es un porcentaje del recorrido magnético calibrado de l
 | Control | Se muestra | Rango |
 |---|---|---|
 | **Set keys separately** | Key feel | Una columna por tecla, o un control para todas |
-| **ACTUATION POINT** | Key feel | Desde el punto más bajo en que la tecla puede pulsar hasta `95.0` % |
+| **ACTUATION POINT** | Key feel | Desde el punto más bajo en que la tecla puede pulsar hasta `95.0` %. En amarillo, con el punto donde se libera de verdad la tecla, mientras la distancia de liberación o el reinicio superior no quepan por debajo |
 | **Rapid trigger** | Key feel | Interruptor |
 | **SENSITIVITY** | Key feel, rapid trigger activado | `1.0`–`50.0` % |
 | **Continuous** | Key feel, rapid trigger activado | Interruptor |

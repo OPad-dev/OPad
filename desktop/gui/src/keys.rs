@@ -23,7 +23,7 @@ use iced::{
 use opad_ipc::{IpcRequest, IpcResponse};
 use opad_model::{
     he_effective, he_min_actuation, key_pin, DeviceConfig, HeCalibrationStatus, HeEffective,
-    HeKeyConfig, HeLiveSample, HeRtMode, KeyPin, KEY_PINS,
+    HeKeyConfig, HeLiveSample, HeRtMode, HeRules, KeyPin, KEY_PINS,
 };
 
 /// One setting of [`HeKeyConfig`], in the pad's 0.1 % units
@@ -428,30 +428,94 @@ fn setting<'a>(
     range: std::ops::RangeInclusive<u32>,
     on_change: impl Fn(u32) -> Message + 'a,
 ) -> Element<'a, Message> {
-    column![
+    setting_alert(label, hint, None, value, range, on_change)
+}
+
+/// A setting whose value the pad cannot use whole: the slider turns yellow
+/// and `alert` says under it what the pad does instead
+fn setting_alert<'a>(
+    label: &'a str,
+    hint: impl Into<String>,
+    alert: Option<String>,
+    value: u32,
+    range: std::ops::RangeInclusive<u32>,
+    on_change: impl Fn(u32) -> Message + 'a,
+) -> Element<'a, Message> {
+    let alerted = alert.is_some();
+    let mut col = column![
         row![
             caption(label),
             Space::new().width(Length::Fill),
-            text(pct(value)).size(14)
+            text(pct(value))
+                .size(14)
+                .color(if alerted { theme::YELLOW } else { theme::WHITE })
         ],
-        slider(range, value, on_change).step(5u32),
+        slider(range, value, on_change)
+            .step(5u32)
+            .style(move |theme: &Theme, status| {
+                let mut style = iced::widget::slider::default(theme, status);
+                if alerted {
+                    style.rail.backgrounds.0 = theme::YELLOW.into();
+                    style.handle.background = theme::YELLOW.into();
+                }
+                style
+            }),
         muted(hint.into()).size(12),
     ]
-    .spacing(6)
-    .into()
+    .spacing(6);
+    if let Some(alert) = alert {
+        col = col.push(text(alert).size(12).color(theme::YELLOW));
+    }
+    col.into()
 }
 
 /// Where the pad really presses this key with these settings
 fn effective(app: &App, key: usize, c: &HeKeyConfig) -> Option<HeEffective> {
     let cal = app.he_calibration.as_ref()?;
     let (rest, full) = cal_span(cal, key)?;
-    let floors =
-        (cal.noise_floor_rest > 0).then_some((cal.noise_floor_rest, cal.noise_floor_movement));
-    he_effective(c, rest, full, floors)
+    he_effective(c, rest, full, cal.rules())
 }
 
-/// The lowest actuation the slider offers: where the key really starts to
-/// press, unless the key allows below the noise floor
+/// The keys the controls shown for `key` set: all of them while linked
+fn driven(app: &App, key: usize) -> std::ops::Range<usize> {
+    if app.keys.separate {
+        key..key + 1
+    } else {
+        0..key_count(app)
+    }
+}
+
+/// The pad keeps the press point and shortens what does not fit under it
+/// (`HeRules::ActuationKept`): where that happens with these settings, on the
+/// first of the keys they go to. `None` when every setting is used whole.
+fn shortened(app: &App, key: usize, c: &HeKeyConfig) -> Option<HeEffective> {
+    driven(app, key)
+        .filter_map(|k| effective(app, k, c))
+        .find(|e| e.release_shortened || e.top_reset_lowered)
+}
+
+/// What the actuation slider says when the release distance or the top reset
+/// does not fit under it
+fn actuation_alert(e: &HeEffective, c: &HeKeyConfig) -> String {
+    if e.top_reset_lowered {
+        format!(
+            "The top reset set ({}) does not fit under this point: continuous rapid trigger ends at {:.1} % instead.",
+            pct(c.top_reset),
+            e.top_reset * 100.0
+        )
+    } else {
+        format!(
+            "The release distance set ({}) does not fit under this point: the key releases at {:.1} %, as near the top as the sensor's noise allows.",
+            pct(c.release_hyst),
+            e.release * 100.0
+        )
+    }
+}
+
+/// The lowest actuation the slider offers: the lowest the pad uses as set,
+/// unless the key allows below the noise floor. On firmware that keeps the
+/// press point that is where the noise ends; on older firmware the release
+/// distance has to fit under it too.
 fn min_actuation(app: &App, key: usize, c: &HeKeyConfig) -> u32 {
     const SLIDER_MIN: u32 = 10;
     if c.allow_below_noise_floor && floors_known(app) {
@@ -461,9 +525,7 @@ fn min_actuation(app: &App, key: usize, c: &HeKeyConfig) -> u32 {
         .as_ref()
         .and_then(|cal| {
             let (rest, full) = cal_span(cal, key)?;
-            let floors = (cal.noise_floor_rest > 0)
-                .then_some((cal.noise_floor_rest, cal.noise_floor_movement));
-            he_min_actuation(c, rest, full, floors)
+            he_min_actuation(c, rest, full, cal.rules())
         })
         .unwrap_or(SLIDER_MIN)
         .clamp(SLIDER_MIN, 950)
@@ -503,6 +565,13 @@ fn floors_known(app: &App) -> bool {
         .is_some_and(|c| c.noise_floor_rest > 0)
 }
 
+/// The pad keeps the press point and shortens what does not fit under it
+fn actuation_kept(app: &App) -> bool {
+    app.he_calibration
+        .as_ref()
+        .is_some_and(|c| matches!(c.rules(), HeRules::ActuationKept(..)))
+}
+
 /// What most people set: where the key presses, and rapid trigger
 fn key_controls<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Message> {
     let set = move |field: Field| move |v| Message::Keys(KeysMessage::Set(key, field, v));
@@ -513,6 +582,8 @@ fn key_controls<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
             let why = if !floors_known(app) {
                 // Older firmware: release may not sit below the top reset
                 "the release point may not sit below the top reset"
+            } else if actuation_kept(app) {
+                "the press point has to clear the sensor's noise. Advanced can allow lower"
             } else if c.allow_below_noise_floor {
                 "the release point sits that far above it; a smaller release distance (Advanced) goes lower"
             } else {
@@ -534,9 +605,10 @@ fn key_controls<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
         ),
     };
     let min = slider_min(app, app.keys.separate, key, &c);
-    let mut col = column![setting(
+    let mut col = column![setting_alert(
         "ACTUATION POINT",
         actuation_hint,
+        shortened(app, key, &c).map(|e| actuation_alert(&e, &c)),
         c.actuation.max(min),
         min..=950,
         set(Field::Actuation),
@@ -609,17 +681,30 @@ fn key_advanced<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
             set(Field::RtRelease),
         ));
     }
-    col = col.push(setting(
+    let short = shortened(app, key, &c);
+    col = col.push(setting_alert(
         "RELEASE POINT",
         "Without rapid trigger, the key releases this far above the actuation point.",
+        short.filter(|e| e.release_shortened).map(|e| {
+            format!(
+                "Does not fit under the actuation point: the key releases {:.1} % above it.",
+                (e.press - e.release) * 100.0
+            )
+        }),
         c.release_hyst,
         10..=500,
         set(Field::ReleaseHyst),
     ));
     if c.rt_mode == HeRtMode::Continuous {
-        col = col.push(setting(
+        col = col.push(setting_alert(
             "TOP RESET",
             "Continuous rapid trigger ends when the key comes up above this depth.",
+            short.filter(|e| e.top_reset_lowered).map(|e| {
+                format!(
+                    "Does not fit under the actuation point: it ends at {:.1} % instead.",
+                    e.top_reset * 100.0
+                )
+            }),
             c.top_reset,
             10..=500,
             set(Field::TopReset),

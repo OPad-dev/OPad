@@ -525,6 +525,23 @@ impl Default for HeKeyConfig {
     }
 }
 
+/// How a pad turns Hall Effect settings into thresholds: it changed twice,
+/// and the app shows what the connected firmware really does
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeRules {
+    /// Firmware predating the noise floors: 32-count floors, release no
+    /// lower than the top reset depth, no per-key opt-out. A press point
+    /// that does not leave room for them is moved deeper.
+    Legacy,
+    /// The pad's noise floors in counts (rest, movement). A press point that
+    /// does not leave room for the release distance is moved deeper.
+    Floors(u32, u32),
+    /// The same floors, and the press point is kept down to the noise: the
+    /// release distance (continuous rapid trigger: the top reset) is what
+    /// gets shorter (`HeCalibrationStatus.actuation_kept`).
+    ActuationKept(u32, u32),
+}
+
 /// Where a key really presses and releases, as the pad builds its
 /// thresholds from the settings (firmware/main/input/he_params.c,
 /// `he_params_build`), in shares of the calibrated span (1.0 = full press)
@@ -533,73 +550,96 @@ pub struct HeEffective {
     pub press: f32,
     pub release: f32,
     pub top_reset: f32,
-    /// The press point sits deeper than the setting asked, to keep the
-    /// release point above its floor
+    /// The press point sits deeper than the setting asked: to stay out of
+    /// the noise, or on older firmware to fit the release distance under it
     pub press_raised: bool,
+    /// The key releases nearer the press point than the release distance
+    /// set: that distance does not fit between the press point and the noise
+    /// at rest (`HeRules::ActuationKept`, without continuous rapid trigger)
+    pub release_shortened: bool,
+    /// Continuous rapid trigger ends higher up than the top reset set, which
+    /// does not fit under the press point (`HeRules::ActuationKept`)
+    pub top_reset_lowered: bool,
 }
 
 /// `he_params_build` on the host, so the app shows the real press point
-/// before saving. `floors` are the pad's noise floors in counts (rest,
-/// movement) from `HeCalibrationStatus`; `None` means firmware predating
-/// them, which floored release at the top reset depth with 32-count floors
-/// and had no per-key opt-out. Keep in step with he_params.c; the test
-/// vectors below match firmware/test/host/test_he_rt.c.
-pub fn he_effective(
-    s: &HeKeyConfig,
-    rest: u32,
-    full: u32,
-    floors: Option<(u32, u32)>,
-) -> Option<HeEffective> {
+/// before saving. Keep in step with he_params.c (and, for the two older
+/// rules, with the firmware that had them); the test vectors below match
+/// firmware/test/host/test_he_rt.c.
+pub fn he_effective(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -> Option<HeEffective> {
     if full <= rest {
         return None;
     }
     let span = (full - rest) as i64;
     let counts = |pct: u32| (span * pct.min(1000) as i64 + 500) / 1000;
-    let (rest_floor, move_floor, legacy) = match floors {
-        Some((r, m)) if r > 0 && m > 0 => {
-            if s.allow_below_noise_floor {
-                (1, 1, false)
-            } else {
-                (r as i64, m as i64, false)
-            }
-        }
-        _ => (32, 32, true),
+    let (floors, legacy, kept) = match rules {
+        HeRules::Legacy => ((32, 32), true, false),
+        HeRules::Floors(r, m) => ((r as i64, m as i64), false, false),
+        HeRules::ActuationKept(r, m) => ((r as i64, m as i64), false, true),
+    };
+    let (rest_floor, move_floor) = if s.allow_below_noise_floor && !legacy {
+        (1, 1)
+    } else {
+        (floors.0.max(1), floors.1.max(1))
     };
     let continuous = s.rt_mode == HeRtMode::Continuous;
-    let top = counts(s.top_reset).max(rest_floor);
+    let mut top = counts(s.top_reset).max(rest_floor);
     let hyst = counts(s.release_hyst).max(move_floor);
     let asked = counts(s.actuation);
-    let release_min = if legacy || continuous {
-        top
-    } else {
-        rest_floor
-    };
-    let press = asked.max(release_min + hyst);
-    let release = press - hyst;
     let share = |c: i64| c as f32 / span as f32;
+    if !kept {
+        let release_min = if legacy || continuous {
+            top
+        } else {
+            rest_floor
+        };
+        let press = asked.max(release_min + hyst);
+        let release = press - hyst;
+        return Some(HeEffective {
+            press: share(press),
+            release: share(release),
+            top_reset: share(top.min(release)),
+            press_raised: press > asked,
+            release_shortened: false,
+            top_reset_lowered: false,
+        });
+    }
+    let press = asked.max(rest_floor + move_floor);
+    let mut release = press - hyst;
+    let (mut release_shortened, mut top_reset_lowered) = (false, false);
+    if continuous {
+        if top > press - move_floor {
+            top_reset_lowered = true;
+            top = press - move_floor;
+        }
+        release = release.max(top);
+    } else {
+        if release < rest_floor {
+            release_shortened = true;
+            release = rest_floor;
+        }
+        top = top.min(release);
+    }
     Some(HeEffective {
         press: share(press),
         release: share(release),
-        top_reset: share(top.min(release)),
+        top_reset: share(top),
         press_raised: press > asked,
+        release_shortened,
+        top_reset_lowered,
     })
 }
 
 /// The lowest actuation setting (0.1 % units) the pad uses as is, without
 /// raising it: below it the key would still press at the same, deeper point.
 /// `None` without a usable calibration.
-pub fn he_min_actuation(
-    s: &HeKeyConfig,
-    rest: u32,
-    full: u32,
-    floors: Option<(u32, u32)>,
-) -> Option<u32> {
+pub fn he_min_actuation(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -> Option<u32> {
     let raised = |pct: u32| {
         let k = HeKeyConfig {
             actuation: pct,
             ..*s
         };
-        he_effective(&k, rest, full, floors).map(|e| e.press_raised)
+        he_effective(&k, rest, full, rules).map(|e| e.press_raised)
     };
     raised(1000)?;
     // press_raised is monotonic in the setting: binary search the first one kept
@@ -679,6 +719,21 @@ pub struct HeCalibrationStatus {
     /// firmware predating it
     #[serde(default)]
     pub health: Option<HeHealth>,
+    /// The pad keeps a key's actuation point as set down to the noise and
+    /// shortens what does not fit under it; false from firmware predating it
+    #[serde(default)]
+    pub actuation_kept: bool,
+}
+
+impl HeCalibrationStatus {
+    /// How this pad's firmware builds a key's thresholds
+    pub fn rules(&self) -> HeRules {
+        match (self.noise_floor_rest, self.noise_floor_movement) {
+            (r, m) if r > 0 && m > 0 && self.actuation_kept => HeRules::ActuationKept(r, m),
+            (r, m) if r > 0 && m > 0 => HeRules::Floors(r, m),
+            _ => HeRules::Legacy,
+        }
+    }
 }
 
 /// Hall Effect input health, counted by the pad since it started
@@ -1380,8 +1435,8 @@ mod tests {
     }
 
     #[test]
-    fn he_effective_matches_the_firmware_floors() {
-        let floors = Some((32, 32));
+    fn he_effective_matches_the_floors_of_firmware_that_moved_the_press_point() {
+        let floors = HeRules::Floors(32, 32);
         let e = he_effective(&he(10, 100, 100, HeRtMode::Off, false), 2084, 2530, floors).unwrap();
         assert_eq!(counts(e), (32 + 45, 32));
         assert!(e.press_raised);
@@ -1405,7 +1460,7 @@ mod tests {
 
     #[test]
     fn he_min_actuation_is_the_first_setting_used_as_is() {
-        let floors = Some((32, 32));
+        let floors = HeRules::Floors(32, 32);
         // Key 2 on the owner's pad: rest 2087, full 2611, defaults
         let k = he(10, 100, 100, HeRtMode::Normal, false);
         let min = he_min_actuation(&k, 2087, 2611, floors).unwrap();
@@ -1444,8 +1499,77 @@ mod tests {
     #[test]
     fn he_effective_on_firmware_without_floors_uses_the_old_rule() {
         // Older firmware floored release at top reset and ignored the opt-out
-        let e = he_effective(&he(10, 100, 100, HeRtMode::Off, true), 2084, 2530, None).unwrap();
+        let e = he_effective(
+            &he(10, 100, 100, HeRtMode::Off, true),
+            2084,
+            2530,
+            HeRules::Legacy,
+        )
+        .unwrap();
         assert_eq!(counts(e), (90, 45));
+    }
+
+    // The vectors of test_low_actuation_floors in firmware/test/host/test_he_rt.c
+    #[test]
+    fn he_effective_keeps_the_press_point_like_the_firmware() {
+        let kept = HeRules::ActuationKept(32, 32);
+        let eff = |k: HeKeyConfig| he_effective(&k, 2084, 2530, kept).unwrap();
+        // 20 % with a 25 % release distance: pressed where set, released at the floor
+        let e = eff(he(200, 250, 100, HeRtMode::Off, false));
+        assert_eq!(counts(e), (89, 32));
+        assert!(e.release_shortened && !e.press_raised && !e.top_reset_lowered);
+        // A release distance that fits is used whole
+        let e = eff(he(200, 100, 100, HeRtMode::Off, false));
+        assert_eq!(counts(e), (89, 44));
+        assert!(!e.release_shortened && !e.press_raised);
+        // Inside the noise the press point goes to the lowest that works
+        let e = eff(he(10, 100, 100, HeRtMode::Off, false));
+        assert_eq!(counts(e), (64, 32));
+        assert!(e.press_raised && e.release_shortened);
+        // Normal rapid trigger: as plain
+        let e = eff(he(200, 250, 150, HeRtMode::Normal, false));
+        assert_eq!(counts(e), (89, 32));
+        assert!(e.release_shortened);
+        // Continuous: the top reset is what moves
+        let e = eff(he(200, 100, 250, HeRtMode::Continuous, false));
+        assert_eq!(counts(e), (89, 57));
+        assert_eq!((e.top_reset * 446.0).round() as i64, 57);
+        assert!(e.top_reset_lowered && !e.release_shortened && !e.press_raised);
+        let e = eff(he(200, 100, 100, HeRtMode::Continuous, false));
+        assert_eq!((e.top_reset * 446.0).round() as i64, 45);
+        assert!(!e.top_reset_lowered);
+        // The opt-out: 1 % with 1 % under it
+        let e = eff(he(10, 10, 100, HeRtMode::Off, true));
+        assert_eq!(counts(e), (4, 1));
+        // The lowest setting used as is: both floors above rest, whatever the
+        // release distance
+        let min =
+            he_min_actuation(&he(10, 250, 250, HeRtMode::Off, false), 2084, 2530, kept).unwrap();
+        assert_eq!(min, 143); // 64 counts of 446
+        assert_eq!(
+            he_min_actuation(
+                &he(10, 10, 250, HeRtMode::Continuous, false),
+                2084,
+                2530,
+                kept
+            ),
+            Some(min)
+        );
+    }
+
+    #[test]
+    fn he_rules_follow_what_the_firmware_reports() {
+        let mut cal: HeCalibrationStatus = serde_json::from_str(
+            r#"{"key1_calibrated":true,"key2_calibrated":true,"key1_rest":2000,
+            "key1_full":2500,"key2_rest":2000,"key2_full":2500}"#,
+        )
+        .unwrap();
+        assert_eq!(cal.rules(), HeRules::Legacy);
+        cal.noise_floor_rest = 32;
+        cal.noise_floor_movement = 32;
+        assert_eq!(cal.rules(), HeRules::Floors(32, 32));
+        cal.actuation_kept = true;
+        assert_eq!(cal.rules(), HeRules::ActuationKept(32, 32));
     }
 
     use super::*;

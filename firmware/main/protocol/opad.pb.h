@@ -186,6 +186,12 @@ typedef struct _opad_HeCalibrationStatus {
  predating it: the host then shows none. */
     bool has_health;
     opad_HeHealth health;
+    /* The pad uses a key's actuation point as set, down to the noise
+ (noise_floor_rest + noise_floor_movement above rest): a release
+ distance that does not fit under it is shortened, and so is continuous
+ rapid trigger's top reset. False from firmware predating it, which
+ pressed deeper than the setting to fit them. */
+    bool actuation_kept;
 } opad_HeCalibrationStatus;
 
 typedef struct _opad_DeviceStatus {
@@ -801,7 +807,7 @@ extern "C" {
 #define opad_HelloAck_init_default               {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_default, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0}
 #define opad_ClaimOwnership_init_default         {{0, {0}}}
 #define opad_DeviceStatus_init_default           {0, _opad_DeviceState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeCalibrationStatus_init_default, 0, 0}
-#define opad_HeCalibrationStatus_init_default    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_default}
+#define opad_HeCalibrationStatus_init_default    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_default, 0}
 #define opad_HeHealth_init_default               {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define opad_ConfigPayload_init_default          {0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, 0, 0, 0, 0, false, opad_HeKeySettings_init_default, false, opad_HeKeySettings_init_default, false, 0, false, opad_HeKeySettings_init_default, false, 0}
 #define opad_HeKeySettings_init_default          {0, 0, 0, 0, 0, false, 0, _opad_HeRtMode_MIN, false, 0}
@@ -841,7 +847,7 @@ extern "C" {
 #define opad_HelloAck_init_zero                  {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0}
 #define opad_ClaimOwnership_init_zero            {{0, {0}}}
 #define opad_DeviceStatus_init_zero              {0, _opad_DeviceState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeCalibrationStatus_init_zero, 0, 0}
-#define opad_HeCalibrationStatus_init_zero       {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_zero}
+#define opad_HeCalibrationStatus_init_zero       {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_zero, 0}
 #define opad_HeHealth_init_zero                  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define opad_ConfigPayload_init_zero             {0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, _opad_SwipeAction_MIN, _opad_SwipeAction_MIN, 0, 0, 0, 0, 0, 0, false, opad_HeKeySettings_init_zero, false, opad_HeKeySettings_init_zero, false, 0, false, opad_HeKeySettings_init_zero, false, 0}
 #define opad_HeKeySettings_init_zero             {0, 0, 0, 0, 0, false, 0, _opad_HeRtMode_MIN, false, 0}
@@ -913,6 +919,7 @@ extern "C" {
 #define opad_HeCalibrationStatus_key3_rest_tag   12
 #define opad_HeCalibrationStatus_key3_full_tag   13
 #define opad_HeCalibrationStatus_health_tag      14
+#define opad_HeCalibrationStatus_actuation_kept_tag 15
 #define opad_DeviceStatus_uptime_seconds_tag     1
 #define opad_DeviceStatus_state_tag              2
 #define opad_DeviceStatus_brightness_tag         3
@@ -1252,7 +1259,8 @@ X(a, STATIC,   SINGULAR, UINT32,   noise_floor_movement,  10) \
 X(a, STATIC,   SINGULAR, BOOL,     key3_calibrated,  11) \
 X(a, STATIC,   SINGULAR, UINT32,   key3_rest,        12) \
 X(a, STATIC,   SINGULAR, UINT32,   key3_full,        13) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  health,           14)
+X(a, STATIC,   OPTIONAL, MESSAGE,  health,           14) \
+X(a, STATIC,   SINGULAR, BOOL,     actuation_kept,   15)
 #define opad_HeCalibrationStatus_CALLBACK NULL
 #define opad_HeCalibrationStatus_DEFAULT NULL
 #define opad_HeCalibrationStatus_health_MSGTYPE opad_HeHealth
@@ -1763,14 +1771,14 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_DataValue_size                      71
 #define opad_DetectPinRequest_size               18
 #define opad_DetectPinResponse_size              14
-#define opad_DeviceStatus_size                   270
+#define opad_DeviceStatus_size                   272
 #define opad_DeviceToHost_size                   889
 #define opad_GameplayDisplayState_size           196
 #define opad_HeAdcChannel_size                   36
 #define opad_HeAdcSpeed_size                     18
 #define opad_HeAdcTest_size                      329
 #define opad_HeCalibrationProgress_size          107
-#define opad_HeCalibrationStatus_size            149
+#define opad_HeCalibrationStatus_size            151
 #define opad_HeHealth_size                       89
 #define opad_HeKeySettings_size                  40
 #define opad_HeLiveSample_size                   24

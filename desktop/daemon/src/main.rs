@@ -437,6 +437,7 @@ async fn main() -> Result<()> {
                             is_calibrating: c.is_calibrating,
                             noise_floor_rest: c.noise_floor_rest,
                             noise_floor_movement: c.noise_floor_movement,
+                            actuation_kept: c.actuation_kept,
                             health: c.health.map(|h| opad_model::HeHealth {
                                 frames: h.frames,
                                 late_frames: h.late_frames,

@@ -166,6 +166,12 @@ message HeCalibrationStatus {
     // The Hall Effect input's health since boot. Absent from firmware
     // predating it: the host then shows none.
     optional HeHealth health = 14;
+    // The pad uses a key's actuation point as set, down to the noise
+    // (noise_floor_rest + noise_floor_movement above rest): a release
+    // distance that does not fit under it is shortened, and so is continuous
+    // rapid trigger's top reset. False from firmware predating it, which
+    // pressed deeper than the setting to fit them.
+    bool actuation_kept = 15;
 }
 
 // Hall Effect input health, counted since boot (firmware he_backend_stats_t).

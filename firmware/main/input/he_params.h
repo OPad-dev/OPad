@@ -12,7 +12,9 @@
  *
  * Every movement threshold is held at or above a noise floor in raw counts
  * (he_limits_t). Where a setting maps below it, the floor is applied and the
- * result says so, never silently. The floor's value is not decided yet: it
+ * result says so, never silently. The actuation point is used as set down to
+ * the noise; a release hysteresis or top reset that does not fit under it is
+ * what gets shorter, and the result says that too. The floor's value is not decided yet: it
  * comes from raw-conversion noise traces (docs/specs/v2-hall-effect-design.md,
  * decision record, OPEN A and D), so callers pass it in.
  */
@@ -95,8 +97,10 @@ typedef struct {
 #define HE_PARAMS_RT_RELEASE_RAISED    (1u << 5)  // to min_movement
 #define HE_PARAMS_HYST_RAISED          (1u << 6)  // to min_movement
 #define HE_PARAMS_TOP_RESET_RAISED     (1u << 7)  // to min_top_reset
-#define HE_PARAMS_ACTUATION_RAISED     (1u << 8)  // release would sit below its floor
+#define HE_PARAMS_ACTUATION_RAISED     (1u << 8)  // it sat inside the noise at rest
 #define HE_PARAMS_BOTTOM_DZ_REDUCED    (1u << 9)  // its cap would sit below actuation
+#define HE_PARAMS_RELEASE_SHORTENED    (1u << 10) // release_hyst did not fit under actuation
+#define HE_PARAMS_TOP_RESET_LOWERED    (1u << 11) // continuous: top_reset did not fit under actuation
 
 #define HE_PARAMS_FAILED(r) (((r) & (HE_PARAMS_BAD_CALIBRATION | HE_PARAMS_BAD_LIMITS)) != 0)
 
