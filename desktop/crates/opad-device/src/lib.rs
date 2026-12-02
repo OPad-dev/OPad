@@ -461,9 +461,23 @@ impl DeviceManager {
 
             loop {
                 if is_paused_clone.load(Ordering::SeqCst) {
-                    // pause() reports its own disconnect
+                    // The worker alone reports the disconnect, so it cannot
+                    // race a HelloAck being processed (D1-05)
                     held = false;
+                    if is_conn_clone.swap(false, Ordering::SeqCst) {
+                        while cmd_rx.try_recv().is_ok() {}
+                        let _ = event_tx_clone.send(DeviceEvent::Disconnected);
+                    }
                     std::thread::sleep(Duration::from_millis(200));
+                    continue;
+                }
+
+                // Busy with ports from here (probing or opening), so a pause
+                // that waits for the port to be free waits for this too; the
+                // pause is checked again after claiming it (D1-05)
+                is_open_clone.store(true, Ordering::SeqCst);
+                if is_paused_clone.load(Ordering::SeqCst) {
+                    is_open_clone.store(false, Ordering::SeqCst);
                     continue;
                 }
 
@@ -471,6 +485,7 @@ impl DeviceManager {
                 let port_path = match discover_port(&mut probes) {
                     Some(p) => p,
                     None => {
+                        is_open_clone.store(false, Ordering::SeqCst);
                         debug!("Searching for OPad ESP32-S3 USB port...");
                         drop_held(&mut held, &mut cmd_rx);
                         last_open_error = None;
@@ -492,6 +507,7 @@ impl DeviceManager {
                         p
                     }
                     Err(e) => {
+                        is_open_clone.store(false, Ordering::SeqCst);
                         let message = e.to_string();
                         if last_open_error.as_deref() != Some(message.as_str()) {
                             warn!(
@@ -711,7 +727,6 @@ impl DeviceManager {
                 // Drain any pending commands on disconnect so they are never replayed to a new connection
                 while cmd_rx.try_recv().is_ok() {}
                 // A port that never answered Hello was never a connection
-                // (pause() reports its own disconnect)
                 if was_connected {
                     let _ = event_tx_clone.send(DeviceEvent::Disconnected);
                 }
@@ -742,10 +757,10 @@ impl DeviceManager {
         )
     }
 
+    /// Asks the worker to let go of the port. The worker reports the
+    /// disconnect when it has (D1-05).
     pub fn pause(&self) {
         self.is_paused.store(true, Ordering::SeqCst);
-        self.is_connected.store(false, Ordering::SeqCst);
-        let _ = self.event_tx.send(DeviceEvent::Disconnected);
     }
 
     /// Pause and wait until the worker has actually closed the serial port,
@@ -1575,8 +1590,10 @@ fn classify_port(name: &str, port_type: &SerialPortType) -> PortClass {
             let serial_says = info.serial_number.as_deref().map(is_opad_device_id);
             if known_vid && (product_says == Some(true) || serial_says == Some(true)) {
                 PortClass::Opad
-            } else if product_says.is_none() && serial_says.is_none() {
-                // Windows often reports neither string for composite devices
+            } else if known_vid && product_says.is_none() && serial_says.is_none() {
+                // Windows often reports neither string for composite devices.
+                // Only Espressif's VID: a port of another maker can never be a
+                // pad, and opening it can reset that board (D1-04).
                 PortClass::Probe { known_vid }
             } else {
                 PortClass::Skip
@@ -2081,6 +2098,9 @@ mod tests {
         // Right strings, foreign VID
         let foreign = usb(0x2341, 0x0043, Some("OPad"), None);
         assert_eq!(classify_port("/dev/ttyACM2", &foreign), PortClass::Skip);
+        // D1-04: another maker's port with no strings is not even probed
+        let ch340 = usb(0x1A86, 0x7523, None, None);
+        assert_eq!(classify_port("COM7", &ch340), PortClass::Skip);
     }
 
     #[test]

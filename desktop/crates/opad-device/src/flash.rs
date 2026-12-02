@@ -175,6 +175,8 @@ pub enum FlashError {
     NoDevice,
     #[error("{0} could not be opened. On Windows the port is exclusive: close anything else using it (a serial monitor, another opad-daemon) first. ({1})")]
     PortBusy(String, String),
+    #[error("The pad's boot was seen on {0}, but it was gone before it could be held in download mode. Run `opadctl recover` again and replug the cable; see docs/recovery.md.")]
+    MissedBootWindow(String),
     #[error("The pad did not re-enumerate as the ROM bootloader (303a:1001). Run `opadctl recover` and replug the pad's USB cable; see docs/recovery.md.")]
     NoBootloader,
     #[error("Several ESP32 ROM bootloader ports could be this pad ({0:?}); pass the right one with --port")]
@@ -431,9 +433,23 @@ pub async fn flash(
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<(), FlashError> {
     let boot_port = enter_bootloader(app_port, device_id).await?;
-    write_images(images, &boot_port, progress)?;
-    progress("Firmware written, rebooting into the application...");
-    reset_to_app(&boot_port)
+    // espflash and the reset sleep and wait on a child process for most of a
+    // minute: not on a runtime worker the daemon's other tasks need (D1-02)
+    blocking(|| {
+        write_images(images, &boot_port, progress)?;
+        progress("Firmware written, rebooting into the application...");
+        reset_to_app(&boot_port)
+    })
+}
+
+/// Runs blocking work from async code: off the worker's async duties on a
+/// multi-thread runtime (`block_in_place`), directly on a current-thread one,
+/// where `block_in_place` is not allowed
+fn blocking<T>(work: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
+        _ => work(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -619,8 +635,32 @@ pub fn recover(
             ignored.join(", ")
         ));
     }
-    let caught = wait_for_rom_port(timeout, &mut ignored)?;
-    usj_reset_to_download(&caught).map_err(|e| FlashError::PortBusy(caught.clone(), e))?;
+    // Every boot within `timeout` is a chance: a window missed (the app
+    // took the USB port first) waits for the next replug (D1-06)
+    let deadline = Instant::now() + timeout;
+    let mut missed: Option<String> = None;
+    let caught = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let port = match wait_for_rom_port(left, &mut ignored) {
+            Ok(port) => port,
+            Err(FlashError::NoBootloader) if missed.is_some() => {
+                return Err(FlashError::MissedBootWindow(missed.unwrap_or_default()))
+            }
+            Err(e) => return Err(e),
+        };
+        match usj_reset_to_download(&port) {
+            Ok(()) => break port,
+            Err(e) => {
+                progress(&format!(
+                    "Missed the pad's boot on {port} ({e}). Unplug the cable and plug it back in again..."
+                ));
+                // Not this same appearance again: it counts once it has left
+                // the bus and come back (newly_booted)
+                ignored.push(port.clone());
+                missed = Some(port);
+            }
+        }
+    };
     progress(&format!(
         "Caught the pad booting on {caught}, holding it in download mode..."
     ));
