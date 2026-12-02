@@ -46,16 +46,21 @@ fn main() {
         );
         println!("cargo:rustc-cfg=ui_preview_stub");
         println!("cargo:rerun-if-changed={}", ui_core.display());
+        // The firmware's own LVGL-free core (F6-08): only the drawing is a stub
         let mut build = cc::Build::new();
         build
+            .include(manifest.join("csrc/stub"))
             .include(&ui_core)
             .flag_if_supported("-std=gnu11")
             .flag_if_supported("-w")
             .opt_level(2)
             .warnings(false)
+            .file(ui_core.join("ui_model.c"))
+            .file(ui_core.join("ui_defaults.c"))
             .file(manifest.join("csrc/preview_stub.c"));
         build.compile("opad_ui_lvgl");
         println!("cargo:rerun-if-changed=csrc/preview_stub.c");
+        println!("cargo:rerun-if-changed=csrc/stub");
         return;
     }
 
@@ -91,7 +96,13 @@ fn main() {
     for file in c_files(&lvgl.join("src")) {
         build.file(file);
     }
-    for name in ["ui_data.c", "ui_screen.c", "ui_defaults.c", "ui_anim.c"] {
+    for name in [
+        "ui_model.c",
+        "ui_data.c",
+        "ui_screen.c",
+        "ui_defaults.c",
+        "ui_anim.c",
+    ] {
         build.file(ui_core.join(name));
     }
     build.file(manifest.join("csrc/preview.c"));

@@ -49,6 +49,7 @@ idf_component_register(
         "ui/he_cal_engine.c"
         "ui/easter_egg.c"
         "ui/flash_anim.c"
+        "ui/core/ui_model.c"
         "ui/core/ui_data.c"
         "ui/core/ui_screen.c"
         "ui/core/ui_defaults.c"

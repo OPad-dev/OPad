@@ -338,31 +338,6 @@ static void build_rect(lv_obj_t *scr, const ui_widget_t *w)
 
 // ---- Layout ------------------------------------------------------------------------
 
-bool ui_layout_validate(const ui_layout_t *layout, char *err, size_t err_len)
-{
-    #define FAIL(...) do { if (err && err_len) snprintf(err, err_len, __VA_ARGS__); return false; } while (0)
-    if (!layout) FAIL("no layout");
-    if (layout->count > UI_MAX_WIDGETS) FAIL("too many widgets (%u > %d)", layout->count, UI_MAX_WIDGETS);
-    for (int i = 0; i < layout->count; i++) {
-        const ui_widget_t *w = &layout->widgets[i];
-        if (w->kind >= UI_WIDGET_KIND_COUNT) FAIL("widget %d: unknown kind %u", i, w->kind);
-        if (w->font >= UI_FONT_COUNT) FAIL("widget %d: unknown font %u", i, w->font);
-        if (w->align > UI_ALIGN_RIGHT) FAIL("widget %d: unknown align %u", i, w->align);
-        if (!ui_source_info(w->source)) FAIL("widget %d: unknown source %u", i, w->source);
-        if (w->w <= 0 || w->h <= 0 || w->w > 2 * UI_SCREEN_W || w->h > 2 * UI_SCREEN_H) {
-            FAIL("widget %d: bad size %dx%d", i, w->w, w->h);
-        }
-        if (w->x < -UI_SCREEN_W || w->x > 2 * UI_SCREEN_W || w->y < -UI_SCREEN_H || w->y > 2 * UI_SCREEN_H) {
-            FAIL("widget %d: position out of range", i);
-        }
-        if (memchr(w->label, '\0', UI_LABEL_MAX) == NULL || memchr(w->suffix, '\0', UI_SUFFIX_MAX) == NULL) {
-            FAIL("widget %d: unterminated text", i);
-        }
-    }
-    return true;
-    #undef FAIL
-}
-
 lv_obj_t *ui_screen_create(const ui_layout_t *layout)
 {
     if (!ui_layout_validate(layout, NULL, 0)) {

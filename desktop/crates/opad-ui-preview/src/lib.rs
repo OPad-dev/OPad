@@ -500,6 +500,27 @@ mod tests {
         assert_eq!(one(pad), one(text(0, 0, 0, "9")));
     }
 
+    /// F6-08: the defaults are firmware/main/ui/core/ui_defaults.c in both
+    /// modes, so the stub can no longer drift. These are facts its old hand
+    /// copy had wrong.
+    #[test]
+    fn defaults_are_the_firmwares() {
+        use opad_layout::FLAG_PER_SECOND;
+        use opad_model::ui_source;
+        let playing = default_layout(SCREEN_PLAYING).unwrap();
+        let widgets = &playing.widgets[..playing.count as usize];
+        let by_source = |s: u8| widgets.iter().find(|w| w.source == s).unwrap();
+        assert_eq!(by_source(ui_source::PLAY_GRADE).h, 27);
+        for s in [
+            ui_source::PAD_K1_MAP,
+            ui_source::PAD_K2_MAP,
+            ui_source::PLAY_PPM_PEAK,
+        ] {
+            assert_ne!(by_source(s).flags & FLAG_PER_SECOND, 0, "source {s}");
+        }
+        assert!(widgets.iter().any(|w| c_str(&w.label) == "AVG KPS"));
+    }
+
     #[test]
     fn invalid_layout_is_rejected() {
         let mut layout = default_layout(SCREEN_IDLE).unwrap();

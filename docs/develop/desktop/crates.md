@@ -55,7 +55,7 @@ The desktop workspace ([/desktop/Cargo.toml](https://github.com/OPad-dev/OPad/bl
 
 ## 7. `opad-ui-preview`
 
-[/desktop/crates/opad-ui-preview/src/lib.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-ui-preview/src/lib.rs). Compiles the firmware's `ui/core` and LVGL for the host (`csrc/preview.c`) and renders RGBA buffers, so the GUI's Screen Designer shows what the pad will draw. When LVGL or the firmware's `sdkconfig` is missing, `build.rs` warns and builds `csrc/preview_stub.c` instead.
+[/desktop/crates/opad-ui-preview/src/lib.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-ui-preview/src/lib.rs). Compiles the firmware's `ui/core` and LVGL for the host (`csrc/preview.c`) and renders RGBA buffers, so the GUI's Screen Designer shows what the pad will draw. When LVGL or the firmware's `sdkconfig` is missing, `build.rs` warns and builds `csrc/preview_stub.c` instead: a mock renderer around the firmware's own `ui_model.c` and `ui_defaults.c` (with a one-line `lvgl.h` from `csrc/stub`), so the stub's structs, sources, validation and default layouts are the firmware's.
 
 ## 8. `opad-tosu`
 
