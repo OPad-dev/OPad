@@ -372,6 +372,7 @@ impl Designer {
                 if let Some(w) = self.widget_mut() {
                     w.x = w.x.saturating_add(dx);
                     w.y = w.y.saturating_add(dy);
+                    w.clamp_to_screen();
                 }
             }
             Message::Add(kind) => {
@@ -391,8 +392,9 @@ impl Designer {
                 if let Some(i) = self.selected {
                     if self.layout().widgets.len() < MAX_WIDGETS {
                         let mut copy = self.layout().widgets[i].clone();
-                        copy.x += 8;
-                        copy.y += 8;
+                        copy.x = copy.x.saturating_add(8);
+                        copy.y = copy.y.saturating_add(8);
+                        copy.clamp_to_screen();
                         self.layout_mut().widgets.push(copy);
                         self.selected = Some(self.layout().widgets.len() - 1);
                     }
@@ -632,8 +634,9 @@ impl Designer {
         match drag {
             Drag::Move { index, dx, dy } => {
                 if let Some(w) = self.layout_mut().widgets.get_mut(index) {
-                    w.x = clamp(x - dx, -w.w + 4, opad_layout::SCREEN_W - 4);
-                    w.y = clamp(y - dy, -w.h + 4, opad_layout::SCREEN_H - 4);
+                    w.x = clamp(x - dx, i16::MIN, i16::MAX);
+                    w.y = clamp(y - dy, i16::MIN, i16::MAX);
+                    w.clamp_to_screen();
                 }
             }
             Drag::Resize { index } => {
@@ -1168,6 +1171,29 @@ mod tests {
             "the unsent Idle edits are not what the pad shows"
         );
         assert!(d.dirty(), "Idle still has unapplied edits");
+    }
+
+    /// Nudging and duplicating cannot push a widget past what Apply takes
+    /// (D5-09)
+    #[test]
+    fn nudge_and_duplicate_keep_the_widget_on_screen() {
+        let mut d = loaded();
+        let _ = d.update(Message::Add(WidgetKind::Text));
+        for _ in 0..200 {
+            let _ = d.update(Message::Nudge(10, 10));
+        }
+        for _ in 0..40 {
+            let _ = d.update(Message::Duplicate);
+            let _ = d.update(Message::Delete);
+            let _ = d.update(Message::Select(d.layout().widgets.len() - 1));
+            let _ = d.update(Message::Duplicate);
+        }
+        let w = d.widget_mut().unwrap().clone();
+        assert!(
+            w.x <= opad_layout::SCREEN_W - 4 && w.y <= opad_layout::SCREEN_H - 4,
+            "{w:?}"
+        );
+        assert!(d.layout().validate().is_ok());
     }
 
     fn loaded() -> Designer {

@@ -267,6 +267,17 @@ impl Widget {
     pub fn contains(&self, x: i16, y: i16) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
+
+    /// Moves the widget the least needed to keep at least 4 px of it on the
+    /// screen, and its position inside what [`Layout::validate`] accepts.
+    /// Dragging, nudging and duplicating all go through this (D5-09).
+    pub fn clamp_to_screen(&mut self) {
+        const VISIBLE: i16 = 4;
+        let x_min = (VISIBLE - self.w).max(-SCREEN_W);
+        let y_min = (VISIBLE - self.h).max(-SCREEN_H);
+        self.x = self.x.clamp(x_min, SCREEN_W - VISIBLE);
+        self.y = self.y.clamp(y_min, SCREEN_H - VISIBLE);
+    }
 }
 
 /// `text` with each whole word KPM, PPM or KPS (any case) replaced by `unit`
@@ -512,6 +523,42 @@ mod tests {
         layout.widgets[0].label.clear();
         layout.widgets[0].suffix = "x\0".to_string();
         assert!(layout.validate().is_err());
+    }
+
+    /// Wherever a widget is put, clamping leaves part of it on screen and
+    /// inside what validate accepts (D5-09)
+    #[test]
+    fn a_clamped_widget_stays_on_screen_and_valid() {
+        for (x, y, w) in [
+            (i16::MAX, i16::MAX, 40),
+            (i16::MIN, i16::MIN, 40),
+            (2000, -5, 2 * SCREEN_W),
+            (-2000, 10, 2 * SCREEN_W),
+        ] {
+            let mut widget = Widget::new(WidgetKind::Text);
+            widget.w = w;
+            widget.x = x;
+            widget.y = y;
+            widget.clamp_to_screen();
+            assert!(
+                widget.x <= SCREEN_W - 4 && widget.x + widget.w >= 4,
+                "{widget:?}"
+            );
+            assert!(
+                widget.y <= SCREEN_H - 4 && widget.y + widget.h >= 4,
+                "{widget:?}"
+            );
+            let layout = Layout {
+                background: 0,
+                widgets: vec![widget],
+            };
+            assert!(layout.validate().is_ok(), "{x},{y},{w}");
+        }
+        // One already on screen does not move
+        let mut widget = Widget::new(WidgetKind::Text);
+        let (x, y) = (widget.x, widget.y);
+        widget.clamp_to_screen();
+        assert_eq!((widget.x, widget.y), (x, y));
     }
 
     #[test]
