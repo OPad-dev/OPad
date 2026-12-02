@@ -43,14 +43,13 @@ The GUI keeps one connection to the daemon open and subscribes to what the open 
 
 "Fetch now" (`App::poll`, after an action or on opening a page) makes a new subscription, on which the daemon sends every answer afresh; a request sent beside the feed could arrive after a newer answer.
 
-The timers are the fallback (`FeedState`): they ask as the table below says until the subscription is live, again when its connection ends, and for good with a daemon that does not know `Subscribe`. A lost feed is tried again once the daemon answers a request. When a live feed ends, the status is asked for at once, so a daemon that went away shows as offline; the app starts it again only at the timer's next status, about 2 s later (`daemon_start_held`), because an installer or the uninstaller that stopped the daemon stops the app next, and a daemon started in between would outlive both.
+While the subscription is not live (`FeedState::Starting` or `Lost`), a timer asks for the status alone: its answer means the daemon is back, and a lost feed is then tried again, which brings everything else. The handshake lets only a daemon of the app's own version answer ([IPC](../../reference/ipc.md#handshake)), so every daemon the app talks to takes `Subscribe`. When a live feed ends, the status is asked for at once, so a daemon that went away shows as offline; the app starts it again only at the timer's next status, about 2 s later (`daemon_start_held`), because an installer or the uninstaller that stopped the daemon stops the app next, and a daemon started in between would outlive both.
 
 | Timer | Interval |
 |---|---|
-| Status (`Message::Poll`) | 2 s while the daemon is offline, 1 s with the window open, 3 s hidden in the tray |
-| HE live samples (Keys page) | 20 ms |
-| Update status | 60 s, 2 s while an update is in progress |
+| Status (`Message::Poll`), only while the feed is not live | 2 s while the daemon is offline, 1 s with the window open, 3 s hidden in the tray |
 | Calibration progress (the calibration inside Keys) | 100 ms; this one runs with the feed too |
+<!-- src: /desktop/gui/src/main.rs#poll, /desktop/gui/src/main.rs#subscription, /desktop/gui/src/feed.rs -->
 
 If the daemon is offline the GUI starts it once. If the daemon answers with a different version (one of the two was updated), whichever is older restarts as the new version, once per run.
 

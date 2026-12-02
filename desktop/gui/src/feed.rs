@@ -3,9 +3,9 @@
 //!
 //! The stream makes one attempt and then stays quiet: the app keeps its
 //! timers running until `Event::Live`, takes them up again on `Event::Lost`,
-//! and starts a new stream once the daemon answers a request again. A daemon
-//! that predates `Subscribe` is reported once as `Event::Unsupported`, and
-//! the app goes on asking as it always has.
+//! and starts a new stream once the daemon answers a request again. The
+//! handshake lets only a daemon of this same version answer, so every daemon
+//! the app talks to takes `Subscribe`.
 
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -19,10 +19,8 @@ pub enum Event {
     /// Subscribed: every watch's answer follows, and the timers can stop
     Live,
     Answer(Box<IpcResponse>),
-    /// The connection could not be made or has ended
+    /// The connection could not be made, was refused, or has ended
     Lost(String),
-    /// The daemon closed the connection on `Subscribe`: it predates it
-    Unsupported,
 }
 
 /// What one stream watches. A stream is told apart by this and by `attempt`:
@@ -66,12 +64,12 @@ async fn follow(socket: &Path, watches: Vec<Watch>, output: &mut Sender<Event>) 
         Err(e) => return Event::Lost(format!("daemon unreachable: {e}")),
     };
     match opad_ipc::subscribe(&mut stream, watches).await {
-        Ok(true) => {}
-        Ok(false) => return Event::Unsupported,
-        // Refused: this daemon does not watch something this app asks for
+        Ok(()) => {}
+        // Refused: the app asked for a watch its own daemon does not take,
+        // which is a bug in one of them
         Err(opad_ipc::IpcError::Protocol(reason)) => {
             tracing::warn!("The daemon refused the subscription: {reason}");
-            return Event::Unsupported;
+            return Event::Lost(format!("subscription refused: {reason}"));
         }
         Err(e) => return Event::Lost(e.to_string()),
     }
@@ -187,19 +185,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_daemon_that_predates_subscribe_is_reported_as_such() {
-        let socket = socket("older");
+    async fn a_connection_dropped_on_subscribe_is_lost() {
+        let socket = socket("dropped");
         let listener = opad_ipc::create_listener(&socket).unwrap();
         let mut events = events(socket.clone());
 
         let mut client = accept(&listener).await;
-        // It reads the request, cannot parse it, and closes the connection
         let mut frame = [0u8; 4];
         tokio::io::AsyncReadExt::read_exact(&mut client, &mut frame)
             .await
             .unwrap();
         drop(client);
-        assert!(matches!(events.next().await, Some(Event::Unsupported)));
+        assert!(matches!(events.next().await, Some(Event::Lost(_))));
         cleanup(&socket);
     }
 

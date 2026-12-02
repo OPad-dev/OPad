@@ -593,10 +593,9 @@ impl From<Cmd> for Action {
 }
 
 async fn run_board_test(stream: &mut IpcStream) -> Result<board_test::BoardTestReport> {
-    // An older daemon cannot parse the request and drops the connection
     let resp = send_request(stream, &IpcRequest::RunBoardTest)
         .await
-        .context("The daemon did not answer; it may predate the board test")?;
+        .context("The daemon did not answer")?;
     match resp {
         IpcResponse::BoardTest(report) => Ok(report),
         IpcResponse::Error(e) => Err(refusal(stream, Fault::Failed, e).await),
@@ -1280,15 +1279,11 @@ async fn run(action: Action) -> Result<()> {
 
             // A pad that takes the image over its own connection gets it
             // there: it stays a keyboard and shows its update animation. Any
-            // other, or an older daemon, is flashed through the bootloader.
+            // other is flashed through the bootloader.
             if !full && port.is_none() {
                 if let Some(s) = stream.as_mut() {
-                    match flash_over_usb(s, &app_image).await? {
-                        UsbFlash::Done => return Ok(()),
-                        UsbFlash::Unavailable => {}
-                        UsbFlash::OldDaemon => {
-                            stream = opad_ipc::connect_and_handshake().await.ok().map(|(s, _)| s);
-                        }
+                    if flash_over_usb(s, &app_image).await? == UsbFlash::Done {
+                        return Ok(());
                     }
                 }
             }
@@ -1575,10 +1570,9 @@ async fn run(action: Action) -> Result<()> {
                 }
                 None => IpcRequest::GetTapStats,
             };
-            // An older daemon cannot parse the request and drops the connection
             let resp = send_request(daemon(&mut stream)?, &request)
                 .await
-                .context("The daemon did not answer; it may predate KPM statistics")?;
+                .context("The daemon did not answer")?;
             match resp {
                 IpcResponse::TapStats(snapshot) if json_mode() => {
                     emit(serde_json::to_value(&snapshot)?)
@@ -2229,13 +2223,12 @@ async fn running_slot(stream: Option<&mut IpcStream>) -> Option<String> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum UsbFlash {
     /// Written over USB, and the pad is back running it
     Done,
     /// The pad (or no pad) is flashed through the bootloader; nothing was sent
     Unavailable,
-    /// The daemon predates FlashOverUsb and closed the connection
-    OldDaemon,
 }
 
 async fn flash_over_usb(stream: &mut IpcStream, image: &Path) -> Result<UsbFlash> {
@@ -2264,7 +2257,10 @@ async fn flash_over_usb(stream: &mut IpcStream, image: &Path) -> Result<UsbFlash
         Ok(IpcResponse::Error(e)) => bail!("{e}"),
         Ok(IpcResponse::OperationRejected { reason }) => bail!("{reason}"),
         Ok(other) => bail!("Unexpected response from daemon: {other:?}"),
-        Err(_) => Ok(UsbFlash::OldDaemon),
+        // The daemon is this same version (the handshake makes sure), so a
+        // dropped connection is a fault, not a daemon that predates the
+        // request: the pad's state is unknown and is not flashed over
+        Err(e) => Err(anyhow::Error::new(e).context("The daemon did not answer the USB flash")),
     }
 }
 
@@ -2342,9 +2338,7 @@ async fn finish_flash(stream: Option<&mut IpcStream>) -> Option<IpcResponse> {
 }
 
 /// Hand the port back without verifying: the pad is not expected back as the
-/// app (left in the bootloader, or the flash failed). An older daemon does not
-/// know ResumeDevice and closes the connection; FinishFlash on a new one
-/// resumes it too, and its reply (the verification) is not waited for.
+/// app (left in the bootloader, or the flash failed).
 async fn resume_device(stream: Option<&mut IpcStream>) {
     let Some(stream) = stream else {
         return;
@@ -2352,21 +2346,6 @@ async fn resume_device(stream: Option<&mut IpcStream>) {
     match send_request(stream, &IpcRequest::ResumeDevice).await {
         Ok(IpcResponse::DeviceResumed) => {}
         Ok(other) => say!("⚠ Unexpected response from daemon to ResumeDevice: {other:?}"),
-        Err(_) => resume_with_finish_flash().await,
-    }
-}
-
-async fn resume_with_finish_flash() {
-    match opad_ipc::connect_and_handshake().await {
-        Ok((mut stream, _)) => {
-            // The daemon resumes as soon as it reads FinishFlash; the rest of
-            // the reply is the reconnect wait this caller does not want
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                send_request(&mut stream, &IpcRequest::FinishFlash),
-            )
-            .await;
-        }
         Err(e) => say!(
             "⚠ Could not hand the pad back to opad-daemon ({e}); restart the daemon if the pad stays disconnected"
         ),
@@ -2374,9 +2353,9 @@ async fn resume_with_finish_flash() {
 }
 
 /// While the daemon has the pad paused for us: on Ctrl-C, hand it back
-/// before exiting, instead of leaving it paused. (A newer daemon also resumes
-/// by itself when this process's connection drops; this covers older ones and
-/// says what is happening.) Clear the returned flag once the pad is handed
+/// before exiting, instead of leaving it paused. (The daemon also resumes by
+/// itself when this process's connection drops; this says what is
+/// happening.) Clear the returned flag once the pad is handed
 /// back. The watcher stays installed, because a SIGINT handler outlives its
 /// task: Ctrl-C keeps exiting the process afterwards, just without a resume.
 fn resume_on_interrupt(daemon_paused: bool) -> Option<Arc<AtomicBool>> {

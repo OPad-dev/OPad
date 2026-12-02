@@ -136,18 +136,14 @@ pub enum IpcRequest {
     FinishFlash,
     /// Hands the serial port back after PrepareFlash without waiting for the
     /// pad to return as the app: after `opadctl bootloader` (the pad stays in
-    /// ROM download mode) or a failed flash. Added after IPC v1 shipped, with
-    /// no version bump: an older daemon cannot parse it and closes the
-    /// connection, so clients fall back to FinishFlash on a new one.
+    /// ROM download mode) or a failed flash.
     ResumeDevice,
     /// Send this app image to the pad over its own connection
     /// (HelloAck.ota_chunk_max): it stays a keyboard and shows its update
     /// animation while it writes the slot it is not running, then restarts
     /// into it on trial. Answered with FlashOverUsbFinished once it is back,
     /// UsbFlashUnavailable when this pad has to be flashed through the ROM
-    /// bootloader (nothing was done), or an error. Added after IPC v1 shipped,
-    /// with no version bump: an older daemon cannot parse it and closes the
-    /// connection, and clients then flash through the bootloader.
+    /// bootloader (nothing was done), or an error.
     FlashOverUsb {
         image: String,
     },
@@ -180,12 +176,9 @@ pub enum IpcRequest {
     },
     /// Check the update feed now rather than at the daily check. Answered at
     /// once with `UpdateCheckStarted`; `GetUpdateStatus` shows the result.
-    /// Added after IPC v1 shipped: an older daemon cannot parse it and closes
-    /// the connection, which the client shows as "not available".
     CheckForUpdates,
     /// Follow another update channel, `stable` or `beta`
-    /// (docs/specs/release-and-updates.md §9.1). Added after IPC v1 shipped,
-    /// like `CheckForUpdates`.
+    /// (docs/specs/release-and-updates.md §9.1).
     SetUpdateChannel {
         channel: String,
     },
@@ -213,8 +206,6 @@ pub enum IpcRequest {
     TriggerEasterEgg,
     /// The player's tap rate (KPM): the attempt being played, the last one
     /// that ended, and the history over the configured period. Reads only.
-    /// Added after IPC v1 shipped: an older daemon cannot parse it and closes
-    /// the connection, which the client shows as "not available".
     GetTapStats,
     /// Set the statistics history period in days (0 = all time) and answer
     /// with `TapStats` for it. Kept in memory at once and saved when storage
@@ -225,13 +216,11 @@ pub enum IpcRequest {
     /// Have the pad test the carrier and input module PCBs (answered with
     /// `BoardTest`, or `Error` without a pad or with firmware predating it).
     /// It reconfigures pins for a moment, so the pad refuses it during a map.
-    /// Added after IPC v1 shipped: an older daemon cannot parse it and closes
-    /// the connection, which the client shows as "not available".
     RunBoardTest,
     /// Play a result animation on the pad now, as the results screen would
     /// (`opad_model::result_anim` ids; answered with `AnimationPlayed`, or
     /// `Error` without a pad, with firmware predating animations, or during
-    /// a map). Added after IPC v1 shipped, like `RunBoardTest`.
+    /// a map).
     PlayAnimation {
         animation: u32,
         grade: String,
@@ -239,8 +228,7 @@ pub enum IpcRequest {
     /// Restart the pad, e.g. after swapping its input module (detected only
     /// at boot). Answered with `PadRestarting` once asked; the pad saves its
     /// counters, restarts when idle and reconnects. `Error` without a pad,
-    /// with firmware predating it, or during a map. Added after IPC v1
-    /// shipped, like `RunBoardTest`.
+    /// with firmware predating it, or during a map.
     RestartPad,
     /// Start interactive Hall Effect calibration on the connected pad
     StartHeCalibration,
@@ -258,8 +246,6 @@ pub enum IpcRequest {
     /// Run this tosu from now on (picked in the app's Settings), or with
     /// `None` the one found the usual way. The daemon remembers the choice,
     /// restarts the tosu it runs with it, and answers with `TosuSource`.
-    /// The app and the daemon ship together and the handshake requires equal
-    /// versions, so no older daemon receives it.
     SetTosuPath(Option<std::path::PathBuf>),
     /// Keep this connection open and be sent the answers to `watches` as they
     /// change, instead of asking again and again. Answered with `Subscribed`;
@@ -272,10 +258,6 @@ pub enum IpcRequest {
     /// A subscribed connection carries those answers only: the one request
     /// it still takes is another `Subscribe`, which replaces the watches (an
     /// empty list stops them).
-    ///
-    /// Added after IPC v1 shipped, with no version bump: an older daemon
-    /// cannot parse it and closes the connection, and the client goes back to
-    /// asking on a timer (`subscribe` reports that as `Ok(false)`).
     Subscribe {
         watches: Vec<Watch>,
     },
@@ -753,21 +735,20 @@ pub async fn request_shutdown_at<P: AsRef<Path>>(path: P, wait: Duration) -> Shu
 }
 
 /// Asks the daemon to send the answers to `watches` as they change
-/// (`IpcRequest::Subscribe`). `Ok(true)`: read them with `read_response`.
-/// `Ok(false)`: the daemon closed the connection instead of answering, which
-/// is what one that predates `Subscribe` does; ask on a timer instead.
+/// (`IpcRequest::Subscribe`); on `Ok`, read them with `read_response`. The
+/// handshake lets only a daemon of this same version answer, so a closed
+/// connection is a broken one, never an older daemon (`IpcError::Io`).
 pub async fn subscribe<S: IpcTransport + ?Sized>(
     stream: &mut S,
     watches: Vec<Watch>,
-) -> Result<bool, IpcError> {
+) -> Result<(), IpcError> {
     match send_request(stream, &IpcRequest::Subscribe { watches }).await {
-        Ok(IpcResponse::Subscribed) => Ok(true),
+        Ok(IpcResponse::Subscribed) => Ok(()),
         Ok(IpcResponse::Error(reason)) => Err(IpcError::Protocol(reason)),
         Ok(other) => Err(IpcError::Protocol(format!(
             "Unexpected answer to Subscribe: {:?}",
             other
         ))),
-        Err(IpcError::Io(_)) => Ok(false),
         Err(e) => Err(e),
     }
 }

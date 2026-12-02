@@ -10,12 +10,6 @@ use opad_ipc::{IpcRequest, IpcResponse, TapStatsSnapshot};
 use opad_model::tap_rate::{
     history_period_label, AttemptStats, BeatmapRef, TapChannel, TapHistory, HISTORY_PERIOD_CHOICES,
 };
-use std::time::{Duration, Instant};
-
-/// The longest wait between retries once GetTapStats keeps failing
-const MAX_BACKOFF: Duration = Duration::from_secs(30);
-/// A request unanswered this long no longer holds the next one back
-const REQUEST_STALE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Default)]
 pub struct StatsState {
@@ -24,58 +18,24 @@ pub struct StatsState {
     pub error: Option<String>,
     /// Why the last period change failed
     pub period_error: Option<String>,
-    /// A period change the daemon has not answered yet. Polls answered
+    /// A period change the daemon has not answered yet. Answers that come
     /// meanwhile may still carry the old period, so they are dropped.
     pub pending_period: Option<u32>,
-    /// When the unanswered GetTapStats was sent
-    in_flight: Option<Instant>,
-    failures: u32,
-    retry_at: Option<Instant>,
 }
 
 impl StatsState {
-    /// GetTapStats, unless one is on its way or a failing daemon is being
-    /// left alone for a while (an older daemon drops the connection on it)
-    pub fn poll(&mut self) -> Option<Task<Message>> {
-        let now = Instant::now();
-        if self.in_flight.is_some_and(|t| now < t + REQUEST_STALE)
-            || self.retry_at.is_some_and(|t| now < t)
-        {
-            return None;
-        }
-        self.in_flight = Some(now);
-        Some(Task::perform(
-            ipc::request(IpcRequest::GetTapStats),
-            Message::TapStats,
-        ))
-    }
-
-    /// Opening the page tries again at once
-    pub fn reset_backoff(&mut self) {
-        self.retry_at = None;
-    }
-
+    /// The feed's answer to the `GetTapStats` watch
     pub fn received(&mut self, result: Result<IpcResponse, String>) {
-        self.in_flight = None;
         match result {
             Ok(IpcResponse::TapStats(snapshot)) => {
-                self.failures = 0;
-                self.retry_at = None;
                 self.error = None;
                 if self.pending_period.is_none() {
                     self.snapshot = Some(snapshot);
                 }
             }
-            Ok(IpcResponse::Error(e)) => self.failed(e),
-            Ok(other) => self.failed(format!("unexpected reply {other:?}")),
-            Err(e) => self.failed(e),
+            Ok(IpcResponse::Error(e)) | Err(e) => self.error = Some(e),
+            Ok(other) => self.error = Some(format!("unexpected reply {other:?}")),
         }
-    }
-
-    fn failed(&mut self, error: String) {
-        self.failures = self.failures.saturating_add(1);
-        self.retry_at = Some(Instant::now() + backoff(self.failures));
-        self.error = Some(error);
     }
 
     pub fn set_period(&mut self, days: u32) -> Task<Message> {
@@ -99,11 +59,6 @@ impl StatsState {
             Err(e) => self.period_error = Some(e),
         }
     }
-}
-
-/// 1 s after the first failure, doubling up to [`MAX_BACKOFF`]
-fn backoff(failures: u32) -> Duration {
-    Duration::from_secs(1u64 << failures.saturating_sub(1).min(5)).min(MAX_BACKOFF)
 }
 
 /// A KPM as shown: whole numbers, "-" when there is none
@@ -534,30 +489,17 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_daemon_is_polled_less_often() {
-        assert_eq!(backoff(1), Duration::from_secs(1));
-        assert_eq!(backoff(2), Duration::from_secs(2));
-        assert_eq!(backoff(4), Duration::from_secs(8));
-        assert_eq!(backoff(40), MAX_BACKOFF);
-
-        let mut s = StatsState {
-            in_flight: Some(Instant::now()),
-            ..Default::default()
-        };
+    fn a_failed_answer_shows_until_a_good_one() {
+        let mut s = StatsState::default();
         s.received(Err("connection closed".into()));
-        assert!(s.in_flight.is_none());
         assert!(s.error.is_some());
-        // Waiting out the backoff: no request
-        assert!(s.poll().is_none());
-        s.reset_backoff();
         s.received(Ok(IpcResponse::TapStats(TapStatsSnapshot::default())));
         assert!(s.error.is_none());
-        assert_eq!(s.failures, 0);
         assert!(s.snapshot.is_some());
     }
 
     #[test]
-    fn polls_do_not_undo_a_period_change() {
+    fn answers_do_not_undo_a_period_change() {
         let mut s = StatsState {
             pending_period: Some(7),
             ..Default::default()

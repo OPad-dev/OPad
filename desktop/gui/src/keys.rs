@@ -9,7 +9,7 @@
 
 use crate::theme::{self, caption, heading, muted};
 use crate::widgets::{help, pad_section, section, with_save_bar};
-use crate::{ipc, App, Message};
+use crate::{App, Message};
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::Space;
@@ -20,7 +20,7 @@ use iced::widget::{
 use iced::{
     Alignment, Color, Element, Length, Pixels, Point, Rectangle, Renderer, Size, Task, Theme,
 };
-use opad_ipc::{IpcRequest, IpcResponse};
+use opad_ipc::IpcResponse;
 use opad_model::{
     he_effective, he_min_actuation, key_pin, DeviceConfig, HeCalibrationStatus, HeEffective,
     HeKeyConfig, HeLiveSample, HeRtMode, HeRules, KeyPin, KEY_PINS,
@@ -51,7 +51,7 @@ pub enum KeysMessage {
     NoFloor(usize, bool),
     /// Back to the pad's settings (the save bar's Revert)
     Revert,
-    PollLive,
+    /// The feed's answer to its `GetHeLive` watch
     Live(Box<Result<IpcResponse, String>>),
     /// The window is about to redraw: move the drawn stems on
     Frame(iced::time::Instant),
@@ -78,7 +78,6 @@ pub struct KeysState {
     held: [Option<f32>; KEYS],
     last_frame: Option<iced::time::Instant>,
     live_supported: bool,
-    live_inflight: bool,
 }
 
 /// Keys a pad can have (Hall Effect V3 has three); [`key_count`] says how
@@ -135,7 +134,6 @@ impl KeysState {
     /// Leaving the page or losing the pad: the next live view starts fresh
     pub fn stop_live(&mut self) {
         self.live = None;
-        self.live_inflight = false;
         self.smooth = Default::default();
         self.drawn = [None; KEYS];
         self.held = [None; KEYS];
@@ -329,24 +327,13 @@ pub fn begin_save(app: &mut App) {
 pub fn update(app: &mut App, msg: KeysMessage) -> Task<Message> {
     let pad = pad_settings(&app.config);
     match msg {
-        KeysMessage::PollLive => {
-            if app.keys.live_inflight || !app.device_connected {
-                return Task::none();
-            }
-            app.keys.live_inflight = true;
-            Task::perform(ipc::request(IpcRequest::GetHeLive), |r| {
-                Message::Keys(KeysMessage::Live(Box::new(r)))
-            })
-        }
         KeysMessage::Live(result) => {
             let state = &mut app.keys;
-            state.live_inflight = false;
             match *result {
                 Ok(IpcResponse::HeLive { supported, sample }) => {
                     state.live_supported = supported;
                     state.take_sample(sample, std::time::Instant::now());
                 }
-                // An older daemon closes the connection on GetHeLive
                 _ => {
                     state.live_supported = false;
                     state.take_sample(None, std::time::Instant::now());
@@ -443,7 +430,7 @@ impl KeysState {
                 self.edit = Some(pad);
                 self.separate = differ(&pad, keys);
             }
-            KeysMessage::PollLive | KeysMessage::Live(_) | KeysMessage::Frame(_) => {}
+            KeysMessage::Live(_) | KeysMessage::Frame(_) => {}
         }
     }
 }

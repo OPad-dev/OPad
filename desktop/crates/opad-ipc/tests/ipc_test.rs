@@ -100,10 +100,10 @@ async fn test_ipc_roundtrip_requests() {
                         IpcRequest::PrepareFlash => IpcResponse::ReadyForFlash {
                             port: Some("/dev/ttyACM0".to_string()),
                         },
-                        IpcRequest::FinishFlash => IpcResponse::HandshakeAck {
-                            daemon_version: "1.0.0".to_string(),
-                            daemon_protocol: IPC_PROTOCOL_VERSION,
-                            device_connected: true,
+                        IpcRequest::FinishFlash => IpcResponse::FlashFinished {
+                            firmware_version: "1.0.0".to_string(),
+                            protocol_version: 1,
+                            compatible: true,
                         },
                         IpcRequest::UpdateConfig(cfg) => IpcResponse::ConfigUpdated {
                             config: cfg,
@@ -203,10 +203,13 @@ async fn test_ipc_roundtrip_requests() {
         .await
         .expect("finish flash");
     match finish_resp {
-        IpcResponse::HandshakeAck {
-            device_connected, ..
+        IpcResponse::FlashFinished {
+            firmware_version,
+            compatible,
+            ..
         } => {
-            assert!(device_connected);
+            assert_eq!(firmware_version, "1.0.0");
+            assert!(compatible);
         }
         other => panic!("Unexpected response: {:?}", other),
     }
@@ -530,13 +533,14 @@ fn flash_requests_keep_their_wire_form() {
     ));
 }
 
-/// A daemon that predates `Subscribe` cannot read it and closes the
-/// connection: the client is told to ask on a timer, not handed an error
+/// A connection that ends on `Subscribe` is an error: the handshake only
+/// lets a daemon of this same version answer, so there is no older one to
+/// fall back for
 #[tokio::test]
-async fn subscribe_reports_a_daemon_that_predates_it() {
+async fn subscribe_reports_a_dropped_connection_as_an_error() {
     let (mut client, mut server) = tokio::io::duplex(4096);
-    let older_daemon = tokio::spawn(async move {
-        // Reads the frame, finds it unreadable, and leaves without a word
+    let daemon = tokio::spawn(async move {
+        // Reads the frame and leaves without a word
         let mut header = [0u8; 4];
         tokio::io::AsyncReadExt::read_exact(&mut server, &mut header)
             .await
@@ -550,8 +554,9 @@ async fn subscribe_reports_a_daemon_that_predates_it() {
         request: IpcRequest::GetStatus,
         every_ms: 100,
     }];
-    assert!(!opad_ipc::subscribe(&mut client, watches).await.unwrap());
-    older_daemon.await.unwrap();
+    let got = opad_ipc::subscribe(&mut client, watches).await;
+    assert!(matches!(got, Err(opad_ipc::IpcError::Io(_))), "{got:?}");
+    daemon.await.unwrap();
 }
 
 /// What a watch may ask for: the requests that only read

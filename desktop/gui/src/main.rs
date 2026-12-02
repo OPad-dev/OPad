@@ -433,15 +433,8 @@ pub struct App {
     /// Fixed while it is open (the daemon moves the watch's own cursor), since
     /// a changed watch is a new subscription.
     log_watch_since: Option<u64>,
-    /// When GetUpdateStatus was last asked. Update state changes on the order
-    /// of hours, so it is polled every UPDATE_STATUS_POLL, at once on opening
-    /// Settings and after an update action; `None` forces the next poll.
-    update_status_polled_at: Option<std::time::Instant>,
-    /// A check or install was just asked for and its result is not in yet:
-    /// poll the update state quickly until it is
-    update_busy: bool,
-    /// Whether the daemon sends its answers as they change (`feed`), or the
-    /// timers ask for them
+    /// Whether the daemon sends its answers as they change (`feed`), or a
+    /// timer asks for the status until it answers again
     feed: FeedState,
     /// Counts the connections made for the feed: raising it makes a new one
     feed_attempt: u32,
@@ -486,14 +479,6 @@ pub struct App {
     cal_epoch: u64,
 }
 
-/// Shown when no tray host appeared: closing the window then quits the app
-/// rather than leaving it running with no way back to it
-/// How often the update state is re-asked while the window is open. Worst
-/// case the "restart to finish updating" banner shows this much late.
-const UPDATE_STATUS_POLL: Duration = Duration::from_secs(60);
-/// While a check or an install is running the answer is seconds away
-const UPDATE_STATUS_POLL_BUSY: Duration = Duration::from_secs(2);
-
 /// How often the daemon looks for a change in what it sends the app
 /// (`App::watches`). The pad and its counters; slower with the window closed,
 /// when only the tray shows any of it.
@@ -515,15 +500,13 @@ const WATCH_HE_LIVE_MS: u32 = 20;
 /// Where the daemon's answers come from
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FeedState {
-    /// A connection is being made; the timers ask meanwhile
+    /// A connection is being made; the timer asks for the status meanwhile
     Starting,
-    /// The daemon sends them as they change; the timers are off
+    /// The daemon sends them as they change; the timer is off
     Live,
-    /// The connection failed or ended; the timers ask, and a new one is made
-    /// once the daemon answers again
+    /// The connection failed or ended; the timer asks for the status, and a
+    /// new one is made once the daemon answers again
     Lost,
-    /// This daemon predates `Subscribe`; the timers ask, as they always did
-    Unsupported,
 }
 
 /// How a notice reads at a glance, and how long it stays
@@ -793,8 +776,6 @@ impl App {
             latest_log_seq: 0,
             log_keys: Default::default(),
             log_watch_since: None,
-            update_status_polled_at: None,
-            update_busy: false,
             feed: FeedState::Starting,
             feed_attempt: 0,
             local_log_seq: 0,
@@ -886,12 +867,9 @@ impl App {
         open.map(Message::WindowOpened)
     }
 
-    /// Asks the daemon for what is on screen: the status always (the tray shows
-    /// it too), the rest only while the window shows something that reads it.
-    /// Navigating and opening the window poll at once, so a page never waits a
-    /// tick for its data.
-    /// What the daemon is asked to send as it changes: the same answers, on
-    /// the same pages, that `poll` asks for on a timer
+    /// What the daemon is asked to send as it changes: the status always
+    /// (the tray shows it too), the rest only while the window shows
+    /// something that reads it
     fn watches(&self) -> Vec<opad_ipc::Watch> {
         let watch = |request, every_ms| opad_ipc::Watch { request, every_ms };
         let Some(page) = self.window.is_some().then_some(self.page) else {
@@ -977,6 +955,9 @@ impl App {
     /// Fetch what the open page shows, now. With the feed live that is a new
     /// connection, on which the daemon sends every answer afresh: a request
     /// beside the feed could arrive after a newer answer and stay on screen.
+    /// Without it, only the status is asked: its answer means the daemon is
+    /// back and starts the feed again, which brings the rest. Navigating and
+    /// opening the window poll at once, so a page never waits a tick.
     fn poll(&mut self) -> Task<Message> {
         if self.feed == FeedState::Live {
             self.feed_attempt = self.feed_attempt.wrapping_add(1);
@@ -986,78 +967,7 @@ impl App {
             return Task::none();
         }
         self.status_in_flight = true;
-        let mut tasks = vec![Task::perform(
-            ipc::request(IpcRequest::GetStatus),
-            Message::Status,
-        )];
-        let page = self.window.is_some().then_some(self.page);
-        if self.shows_tosu_source() {
-            tasks.push(Task::perform(
-                ipc::request(IpcRequest::GetTosuSource),
-                Message::TosuSource,
-            ));
-        }
-        // Live tosu values: the Dashboard's profile and now-playing cards
-        if matches!(page, Some(Page::Dashboard | Page::Designer)) {
-            tasks.push(Task::perform(
-                ipc::request(IpcRequest::GetUiValues),
-                Message::UiValues,
-            ));
-        }
-        // restart_required drives a banner on every page, but it changes
-        // rarely: a slow poll, forced when Settings opens or an update ran
-        let busy = self.update_busy || self.updates.as_ref().is_some_and(|u| u.checking);
-        let update_poll = if busy {
-            UPDATE_STATUS_POLL_BUSY
-        } else {
-            UPDATE_STATUS_POLL
-        };
-        let update_status_due = self
-            .update_status_polled_at
-            .is_none_or(|t| t.elapsed() >= update_poll);
-        if page.is_some() && update_status_due {
-            self.update_status_polled_at = Some(std::time::Instant::now());
-            tasks.push(Task::perform(
-                ipc::request(IpcRequest::GetUpdateStatus),
-                Message::UpdateStatus,
-            ));
-        }
-        // Settings' firmware row, Pad's firmware line and running slot, the
-        // report; and on every page for a pad that needs its firmware updated
-        // before anything else works
-        if matches!(
-            page,
-            Some(Page::Settings | Page::Pad | Page::Troubleshooting)
-        ) || (page.is_some() && self.incompatible.is_some())
-        {
-            tasks.push(Task::perform(
-                ipc::request(IpcRequest::GetFirmwareUpdate),
-                Message::FirmwareOffer,
-            ));
-        }
-        // Tap rate statistics, only while the Stats page shows them
-        if page == Some(Page::Stats) {
-            tasks.extend(self.stats.poll());
-        }
-        if page == Some(Page::Troubleshooting)
-            && self.diagnostics.active_tab == troubleshooting::Tab::Logs
-        {
-            let since_seq = if self.latest_log_seq > 0 {
-                Some(self.latest_log_seq)
-            } else {
-                None
-            };
-            tasks.push(Task::perform(
-                ipc::request(IpcRequest::GetLogEntries {
-                    since_seq,
-                    limit: 200,
-                    level: None,
-                    source: None,
-                }),
-                Message::Logs,
-            ));
-        }
-        Task::batch(tasks)
+        Task::perform(ipc::request(IpcRequest::GetStatus), Message::Status)
     }
 
     /// The letters keys 1-3 send as saved on the pad ("" for no Key 3)
@@ -1219,10 +1129,6 @@ impl App {
                         restart_gui(self.window.is_some());
                     }
                     _ => {
-                        // The daemon that comes back may be another one
-                        if self.feed == FeedState::Unsupported {
-                            self.feed = FeedState::Lost;
-                        }
                         self.forget_log_cursor();
                         self.daemon_online = false;
                         self.forget_pad_status();
@@ -1973,14 +1879,9 @@ impl App {
                     self.diagnostics.board_test_running = true;
                     return Task::perform(
                         async {
-                            // An older daemon cannot parse the request and drops the connection
                             match ipc::request(IpcRequest::RunBoardTest).await {
                                 Ok(IpcResponse::BoardTest(report)) => Ok(report),
-                                Ok(IpcResponse::Error(e)) => Err(e),
-                                Ok(other) => Err(format!("Unexpected response: {:?}", other)),
-                                Err(_) => Err("The daemon did not answer; it may predate the \
-                                               board test. Update OPad and try again."
-                                    .to_string()),
+                                other => Err(pad_action_failure("Board test", other)),
                             }
                         },
                         |res| {
@@ -1994,14 +1895,9 @@ impl App {
                     self.diagnostics.restart_running = true;
                     return Task::perform(
                         async {
-                            // An older daemon cannot parse the request and drops the connection
                             match ipc::request(IpcRequest::RestartPad).await {
                                 Ok(IpcResponse::PadRestarting) => Ok(()),
-                                Ok(IpcResponse::Error(e)) => Err(e),
-                                Ok(other) => Err(format!("Unexpected response: {:?}", other)),
-                                Err(_) => Err("The daemon did not answer; it may predate \
-                                               restarting the pad. Replug the pad's USB cable."
-                                    .to_string()),
+                                other => Err(pad_action_failure("Restart pad", other)),
                             }
                         },
                         |res| {
@@ -2199,8 +2095,6 @@ impl App {
                     ..
                 }) = res
                 {
-                    // An answer that is not "still checking" ends the fast polling
-                    self.update_busy = false;
                     self.updates = Some(UpdateView {
                         app,
                         tosu,
@@ -2237,11 +2131,6 @@ impl App {
                     self.feed = FeedState::Lost;
                     return self.poll();
                 }
-                feed::Event::Unsupported => {
-                    tracing::info!("This daemon sends nothing by itself; asking on a timer");
-                    self.feed = FeedState::Unsupported;
-                    return self.poll();
-                }
             },
             Message::OpenUrl(url) => {
                 // Only web pages: the URL comes from the signed feed, but a
@@ -2270,7 +2159,6 @@ impl App {
                 );
             }
             Message::InstallUpdate(component) => {
-                self.update_busy = true;
                 return act(
                     Action::InstallUpdate,
                     IpcRequest::InstallUpdate { component },
@@ -2280,7 +2168,6 @@ impl App {
                 if let Some(u) = &mut self.updates {
                     u.checking = true;
                 }
-                self.update_busy = true;
                 return act(Action::CheckUpdates, IpcRequest::CheckForUpdates);
             }
             Message::SetUpdateChannel(channel) => {
@@ -2288,7 +2175,6 @@ impl App {
                     u.channel = channel.clone();
                     u.checking = true;
                 }
-                self.update_busy = true;
                 return act(
                     Action::CheckUpdates,
                     IpcRequest::SetUpdateChannel { channel },
@@ -2388,7 +2274,6 @@ impl App {
                     return iced::exit();
                 }
                 // An install may just have changed the update state
-                self.update_status_polled_at = None;
                 return self.poll();
             }
             Message::DismissNotice(id) => self.notices.retain(|n| n.id != id),
@@ -2566,13 +2451,11 @@ impl App {
                 .map(|_| Message::Poll),
             );
         }
-        if self.feed != FeedState::Unsupported {
-            let feed = feed::Feed {
-                attempt: self.feed_attempt,
-                watches: self.watches(),
-            };
-            subscriptions.push(Subscription::run_with(feed, feed::stream).map(Message::Feed));
-        }
+        let feed = feed::Feed {
+            attempt: self.feed_attempt,
+            watches: self.watches(),
+        };
+        subscriptions.push(Subscription::run_with(feed, feed::stream).map(Message::Feed));
         if self.window.is_some() && self.page == Page::Designer {
             subscriptions.push(self.designer.subscription().map(Message::Designer));
         }
@@ -2628,14 +2511,8 @@ impl App {
             );
         }
         if self.live_view_shown() {
-            // The live switch view: the pad sends ~50 samples/s, and the
-            // stems are redrawn every display frame while they glide
-            if !live {
-                subscriptions.push(
-                    iced::time::every(Duration::from_millis(20))
-                        .map(|_| Message::Keys(keys::KeysMessage::PollLive)),
-                );
-            }
+            // The live switch view: the feed brings the pad's ~50 samples/s,
+            // and the stems are redrawn every display frame while they glide
             if self.wants_frames() {
                 subscriptions
                     .push(window::frames().map(|at| Message::Keys(keys::KeysMessage::Frame(at))));
@@ -3749,12 +3626,7 @@ impl App {
             self.keys.stop_live();
         }
         if page == Page::Settings {
-            // The Updates tab lives here; show it fresh
-            self.update_status_polled_at = None;
             self.tosu_version = settings::installed_tosu_version();
-        }
-        if page == Page::Stats {
-            self.stats.reset_backoff();
         }
         let mut tasks = vec![self.poll()];
         // Layouts change outside the designer too (opadctl, another
@@ -3916,6 +3788,26 @@ impl App {
 
 /// Help for a pad whose update failed, in the browser
 const RECOVERY_HELP_URL: &str = "https://github.com/OPad-dev/OPad/blob/main/docs/recovery.md";
+
+/// The sentence a pad action on Troubleshooting (board test, restart) shows
+/// when it did not get its answer. The daemon's own refusal is shown as it
+/// is; anything else goes to the log and shows as one plain sentence. The
+/// handshake lets only this app's own version of the daemon answer, so it is
+/// never "an older daemon".
+fn pad_action_failure(what: &str, result: Result<IpcResponse, String>) -> String {
+    match result {
+        Ok(IpcResponse::Error(e)) => e,
+        Err(e) => {
+            tracing::warn!("{what}: {e}");
+            "OPad's service did not answer. Try again in a moment.".to_string()
+        }
+        Ok(other) => {
+            tracing::warn!("{what}, unexpected answer: {other:?}");
+            "OPad's service gave an answer this app does not expect. Restart OPad and try again."
+                .to_string()
+        }
+    }
+}
 
 /// The sentence the failed firmware update dialog shows, and the raw answer
 /// for Logs. A refusal is the daemon's own sentence (a map is running, the
@@ -4801,6 +4693,25 @@ mod tests {
         assert_eq!(shown.channel, "beta");
     }
 
+    #[test]
+    fn a_pad_action_the_service_did_not_answer_says_so() {
+        // Not "update OPad": the handshake only lets this app's own version
+        // of the daemon answer, so it cannot be an older one
+        let silent = pad_action_failure("Board test", Err("daemon unreachable: refused".into()));
+        assert_eq!(
+            silent,
+            "OPad's service did not answer. Try again in a moment."
+        );
+        // The daemon's own refusal is its sentence, as it is
+        assert_eq!(
+            pad_action_failure("Board test", Ok(IpcResponse::Error("No pad".into()))),
+            "No pad"
+        );
+        // An answer that makes no sense here shows no debug output
+        let odd = pad_action_failure("Restart", Ok(IpcResponse::Subscribed));
+        assert!(!odd.contains("Subscribed"), "{odd}");
+    }
+
     #[tokio::test]
     async fn the_timers_ask_whenever_the_feed_is_not_live() {
         let (mut app, _) = App::new(true, None);
@@ -4823,13 +4734,6 @@ mod tests {
         let attempt = app.feed_attempt;
         let _ = app.update(Message::Status(Err("daemon unreachable".into())));
         assert_eq!((app.feed, app.feed_attempt), (FeedState::Lost, attempt));
-
-        // A daemon that predates Subscribe: asked on a timer for good, until
-        // it goes away and another one may have taken its place
-        let _ = app.update(Message::Feed(feed::Event::Unsupported));
-        assert_eq!(app.feed, FeedState::Unsupported);
-        let _ = app.update(Message::Status(Err("daemon unreachable".into())));
-        assert_eq!(app.feed, FeedState::Lost);
     }
 
     #[test]

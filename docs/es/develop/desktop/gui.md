@@ -43,14 +43,13 @@ La GUI mantiene abierta una conexión con el daemon y se suscribe a lo que muest
 
 «Traer ahora» (`App::poll`, tras una acción o al abrir una página) hace una suscripción nueva, por la que el daemon envía de nuevo todas las respuestas; una petición enviada al margen del flujo podría llegar después de una respuesta más reciente.
 
-Los temporizadores son el respaldo (`FeedState`): preguntan como dice la tabla siguiente hasta que la suscripción está activa, de nuevo cuando su conexión termina, y siempre con un daemon que no conoce `Subscribe`. Un flujo perdido se vuelve a intentar cuando el daemon responde a una petición. Cuando un flujo activo termina, el estado se pide en el acto, así que un daemon que ha desaparecido se muestra como desconectado; la app lo vuelve a arrancar solo en el siguiente estado del temporizador, unos 2 s después (`daemon_start_held`), porque un instalador o el desinstalador que ha parado el daemon para la app a continuación, y un daemon arrancado entre medias sobreviviría a ambos.
+Mientras la suscripción no está activa (`FeedState::Starting` o `Lost`), un temporizador pide solo el estado: su respuesta significa que el daemon ha vuelto, y entonces se reintenta el flujo perdido, que trae todo lo demás. El handshake solo deja responder a un daemon de la misma versión que la app ([IPC](../../reference/ipc.md#handshake)), así que todo daemon con el que habla la app acepta `Subscribe`. Cuando un flujo activo termina, el estado se pide en el acto, así que un daemon que ha desaparecido se muestra como desconectado; la app lo vuelve a arrancar solo en el siguiente estado del temporizador, unos 2 s después (`daemon_start_held`), porque un instalador o el desinstalador que ha parado el daemon para la app a continuación, y un daemon arrancado entre medias sobreviviría a ambos.
 
 | Temporizador | Intervalo |
 |---|---|
-| Estado (`Message::Poll`) | 2 s con el daemon desconectado, 1 s con la ventana abierta, 3 s oculta en la bandeja |
-| Muestras HE en vivo (página Keys) | 20 ms |
-| Estado de las actualizaciones | 60 s, 2 s mientras hay una actualización en curso |
+| Estado (`Message::Poll`), solo mientras el flujo no está activo | 2 s con el daemon desconectado, 1 s con la ventana abierta, 3 s oculta en la bandeja |
 | Progreso de la calibración (la calibración dentro de Keys) | 100 ms; este también funciona con el flujo |
+<!-- src: /desktop/gui/src/main.rs#poll, /desktop/gui/src/main.rs#subscription, /desktop/gui/src/feed.rs -->
 
 Si el daemon no está en marcha, la GUI lo arranca una vez. Si el daemon responde con otra versión (se actualizó uno de los dos), el más antiguo se reinicia como la versión nueva, una vez por ejecución.
 

@@ -5066,11 +5066,9 @@ async fn pushed(client: &mut tokio::io::DuplexStream) -> Option<IpcResponse> {
 #[tokio::test]
 async fn a_watch_sends_its_answer_once_and_again_when_it_changes() {
     let mut served = serve_handshaken().await;
-    assert!(
-        opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetStatus)])
-            .await
-            .unwrap()
-    );
+    opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetStatus)])
+        .await
+        .unwrap();
     let first = pushed(&mut served.client).await;
     assert!(
         matches!(
@@ -5121,9 +5119,9 @@ async fn a_watched_log_sends_every_entry_once() {
         level: None,
         source: None,
     };
-    assert!(opad_ipc::subscribe(&mut served.client, vec![watch(logs)])
+    opad_ipc::subscribe(&mut served.client, vec![watch(logs)])
         .await
-        .unwrap());
+        .unwrap();
     let messages = |resp: Option<IpcResponse>| match resp {
         Some(IpcResponse::LogEntries { entries, .. }) => {
             entries.into_iter().map(|e| e.message).collect::<Vec<_>>()
@@ -5155,9 +5153,9 @@ async fn a_watched_empty_log_answers_once() {
         level: None,
         source: None,
     };
-    assert!(opad_ipc::subscribe(&mut served.client, vec![watch(logs)])
+    opad_ipc::subscribe(&mut served.client, vec![watch(logs)])
         .await
-        .unwrap());
+        .unwrap();
     let first = pushed(&mut served.client).await;
     assert!(
         matches!(&first, Some(IpcResponse::LogEntries { entries, .. }) if entries.is_empty()),
@@ -5201,11 +5199,9 @@ async fn a_request_that_changes_something_cannot_be_watched() {
 #[tokio::test]
 async fn a_subscribed_connection_only_takes_another_subscribe() {
     let mut served = serve_handshaken().await;
-    assert!(
-        opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetStatus)])
-            .await
-            .unwrap()
-    );
+    opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetStatus)])
+        .await
+        .unwrap();
     assert!(matches!(
         pushed(&mut served.client).await,
         Some(IpcResponse::Status { .. })
@@ -5222,11 +5218,9 @@ async fn a_subscribed_connection_only_takes_another_subscribe() {
     assert!(served.state.lock().flash.is_none());
 
     // Other watches: their answers come, the old one's no longer do
-    assert!(
-        opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetLayouts)])
-            .await
-            .unwrap()
-    );
+    opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetLayouts)])
+        .await
+        .unwrap();
     assert!(matches!(
         pushed(&mut served.client).await,
         Some(IpcResponse::Layouts { .. })
@@ -5235,9 +5229,9 @@ async fn a_subscribed_connection_only_takes_another_subscribe() {
     assert!(pushed(&mut served.client).await.is_none());
 
     // None at all: the connection goes quiet
-    assert!(opad_ipc::subscribe(&mut served.client, vec![])
+    opad_ipc::subscribe(&mut served.client, vec![])
         .await
-        .unwrap());
+        .unwrap();
     served.state.lock().custom_layouts.insert(
         Screen::Idle,
         Layout {
@@ -5254,11 +5248,9 @@ async fn a_subscribed_connection_only_takes_another_subscribe() {
 async fn a_watch_coming_due_does_not_break_a_request_being_read() {
     use tokio::io::AsyncWriteExt;
     let mut served = serve_handshaken().await;
-    assert!(
-        opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetStatus)])
-            .await
-            .unwrap()
-    );
+    opad_ipc::subscribe(&mut served.client, vec![watch(IpcRequest::GetStatus)])
+        .await
+        .unwrap();
     assert!(matches!(
         pushed(&mut served.client).await,
         Some(IpcResponse::Status { .. })

@@ -24,7 +24,7 @@ flowchart TD
 ```
 
 1. **IPC client**: `opad_ipc::connect_and_handshake()`, typed `IpcRequest` frames, formatted `IpcResponse` output ([IPC Reference](../../reference/ipc.md)).
-2. **Direct hardware (`flash`, `recover`, `bootloader`)**: with the daemon running, `PrepareFlash` makes it release the serial port; then the `opad_device::flash` routines talk to the pad and its ROM bootloader (`303a:1001`) ([crates](crates.md#5-opad-device)). Afterwards `FinishFlash` resumes the daemon and verifies the new firmware, or `ResumeDevice` hands the port back without waiting for the app (after `bootloader`, or when the flash failed). An older daemon that does not know `ResumeDevice` gets `FinishFlash` instead. Without a daemon these commands work standalone.
+2. **Direct hardware (`flash`, `recover`, `bootloader`)**: with the daemon running, `PrepareFlash` makes it release the serial port; then the `opad_device::flash` routines talk to the pad and its ROM bootloader (`303a:1001`) ([crates](crates.md#5-opad-device)). Afterwards `FinishFlash` resumes the daemon and verifies the new firmware, or `ResumeDevice` hands the port back without waiting for the app (after `bootloader`, or when the flash failed). Without a daemon these commands work standalone.
 3. **Local setup (`setup`)**: checks the Linux udev rule (`/etc/udev/rules.d/70-opad.rules` or `/usr/lib/udev/rules.d/70-opad.rules`) and Yama `ptrace_scope` / `cap_sys_ptrace` with no daemon, or reports the inbox drivers on Windows.
 
 ## Subcommands

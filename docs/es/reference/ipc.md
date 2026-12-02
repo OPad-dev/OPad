@@ -53,7 +53,7 @@ Responde `HandshakeRejected { daemon_protocol, reason }` y cierra la conexión c
 - `client_version` difiere de la versión del daemon. La GUI, el daemon y la CLI se publican juntos, así que esto significa que la aplicación se actualizó en disco mientras el daemon antiguo sigue en marcha; el motivo indica al usuario que reinicie `opad-daemon`.
 <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 
-Las peticiones añadidas después de publicar IPC v1 (`ResumeDevice`, `FlashOverUsb`, `CheckForUpdates`, `SetUpdateChannel`, `GetTapStats`, `RunBoardTest`, `PlayAnimation`, `RestartPad`, `Subscribe`) llegaron sin subir la versión. Un daemon más antiguo no puede interpretarlas y cierra la conexión, lo que los clientes tratan como «no disponible».
+Toda petición salvo `Shutdown` llega tras un handshake correcto, así que un cliente solo habla con un daemon de su misma versión. Por eso las peticiones añadidas después de publicar IPC v1 llegaron sin subir la versión, y los clientes no tienen respaldo para un daemon que no conozca una: una conexión que se cierra en vez de responder es un error.
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest -->
 
 ## Peticiones
@@ -181,7 +181,7 @@ SIGTERM y SIGINT (y Ctrl+C o cerrar la consola en Windows) paran el daemon del m
 | `GetLogEntries` | Cada entrada se envía una vez: cada respuesta lleva las entradas posteriores a la última enviada (hasta `limit`), y una respuesta sin entradas solo se envía la primera vez. |
 | `GetHeLive` | Mantiene el teclado transmitiendo mientras se vigila. |
 | Otras peticiones | Una conexión suscrita solo acepta otro `Subscribe`, que sustituye las vigilancias (una lista vacía las detiene). Cualquier otra cosa se responde con `Error` y no se ejecuta; envíala por una conexión propia. |
-| Un daemon sin `Subscribe` | Cierra la conexión en vez de responder. `opad_ipc::subscribe` lo indica con `Ok(false)` y el cliente pregunta con un temporizador. |
+| Una conexión cerrada | `opad_ipc::subscribe` devuelve el error (`IpcError::Io`); el daemon es de la versión del cliente, así que es una conexión rota, no un daemon sin `Subscribe`. |
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Subscribe, /desktop/crates/opad-ipc/src/lib.rs#can_be_watched, /desktop/daemon/src/ipc_handlers.rs#serve_connection, /desktop/daemon/src/ipc_handlers.rs#ActiveWatch -->
 
 `opad-gui` se suscribe a lo que muestra su página abierta ([opad-gui](../develop/desktop/gui.md#bucle-de-actualización-y-el-flujo)); `opadctl` pregunta petición a petición.
