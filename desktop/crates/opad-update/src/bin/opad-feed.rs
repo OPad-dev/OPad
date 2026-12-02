@@ -28,7 +28,7 @@
 //!     the test key, with OPAD_TRUST_TEST_KEY=1), and the feed is current.
 //! ```
 
-use opad_update::firmware::{FIRMWARE_BOARD, FIRMWARE_TARGET};
+use opad_update::firmware::{FIRMWARE_BOARD, FIRMWARE_DEBUG_TARGET, FIRMWARE_TARGET};
 use opad_update::manifest::{
     check_feed, Artifact, ArtifactKind, Component, ReleaseManifest, Rollout, APP, BETA, FIRMWARE,
     PACMAN_TARGET, STABLE, SUPPORTED_SCHEMA, TOSU,
@@ -186,7 +186,15 @@ fn firmware_artifact(name: &str) -> Option<(String, ArtifactKind)> {
     // The app image only. bootloader.bin, partition-table.bin and
     // ota_data_initial.bin are recovery files a person writes by hand; the
     // updater never sends them to the pad (§7.4).
-    (name == "opad-firmware.bin").then(|| (FIRMWARE_TARGET.to_string(), ArtifactKind::Firmware))
+    match name {
+        "opad-firmware.bin" => Some((FIRMWARE_TARGET.to_string(), ArtifactKind::Firmware)),
+        // The debug build of the same version (firmware.rs), under a target
+        // older builds never look for
+        "opad-firmware-debug.bin" => {
+            Some((FIRMWARE_DEBUG_TARGET.to_string(), ArtifactKind::Firmware))
+        }
+        _ => None,
+    }
 }
 
 fn tosu_artifact(name: &str) -> Option<(String, ArtifactKind)> {
@@ -769,6 +777,10 @@ mod tests {
             classify(FIRMWARE, "opad-firmware.bin"),
             Some((FIRMWARE_TARGET.into(), ArtifactKind::Firmware))
         );
+        assert_eq!(
+            classify(FIRMWARE, "opad-firmware-debug.bin"),
+            Some((FIRMWARE_DEBUG_TARGET.into(), ArtifactKind::Firmware))
+        );
         for recovery in [
             "bootloader.bin",
             "partition-table.bin",
@@ -877,6 +889,38 @@ mod tests {
         let fw = &feed.component(FIRMWARE).unwrap().artifacts;
         assert_eq!(fw.len(), 1, "recovery files are not offered");
         assert_eq!(fw[0].board.as_deref(), Some(FIRMWARE_BOARD));
+    }
+
+    #[test]
+    fn a_firmware_release_with_a_debug_build_lists_it_under_its_own_target() {
+        let mut all = releases();
+        all.push(release(
+            "firmware-v1.1.0",
+            false,
+            &[
+                "opad-firmware-debug.bin",
+                "opad-firmware.bin",
+                "bootloader.bin",
+            ],
+        ));
+        let feed = build_github_feed(&all, None, &Policy::default(), STABLE, now(), 30).unwrap();
+        let fw = feed.component(FIRMWARE).unwrap();
+        assert_eq!(fw.version, "1.1.0");
+        let targets: Vec<_> = fw.artifacts.iter().map(|a| a.target.as_str()).collect();
+        assert!(
+            targets.contains(&FIRMWARE_TARGET) && targets.contains(&FIRMWARE_DEBUG_TARGET),
+            "{targets:?}"
+        );
+        assert_eq!(fw.artifacts.len(), 2);
+        for a in &fw.artifacts {
+            assert_eq!(a.kind, ArtifactKind::Firmware);
+            assert_eq!(a.board.as_deref(), Some(FIRMWARE_BOARD));
+        }
+        // What an update installs is the release build, wherever it is listed
+        let update = feed
+            .artifact_for(FIRMWARE, FIRMWARE_TARGET, Some(ArtifactKind::Firmware))
+            .unwrap();
+        assert!(update.url.ends_with("/opad-firmware.bin"), "{}", update.url);
     }
 
     #[test]

@@ -73,6 +73,8 @@ job_firmware-build() {
         python3 scripts/ci/check_idf_components.py --prune
         locked="$(sha256sum <firmware/dependencies.lock)"
         (cd firmware && idf.py set-target esp32s3 build)
+        # The debug firmware a release also publishes: it must keep building
+        scripts/build_debug_firmware.sh
         # Whatever the manager did: the image is built from the pinned
         # components, or this is not the firmware that was tested
         [ "$(sha256sum <firmware/dependencies.lock)" = "$locked" ] ||

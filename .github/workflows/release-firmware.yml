@@ -1,8 +1,9 @@
 name: Release firmware
 
 # Builds and publishes one firmware release (tag firmware-vX.Y.Z): the app
-# image the updater flashes, the recovery files, notices and the source of
-# everything compiled into the image. Never GitHub's "Latest": that is the
+# image the updater flashes, its debug build (the one the app installs for a
+# bug report), the recovery files, notices and the source of everything
+# compiled into the images. Never GitHub's "Latest": that is the
 # app (docs/specs/release-and-updates.md §4.1). Started by release-please.yml
 # when a firmware release PR is merged, or by hand with a tag.
 
@@ -83,9 +84,13 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
-      # The same build CI checks, which also proves the image is made of the
+      # The same build CI checks, which also proves the images are made of the
       # components firmware/dependencies.lock pins (the image's own component
-      # manager does not keep to it; see jobs.sh)
+      # manager does not keep to it; see jobs.sh). It builds the debug
+      # firmware too: the same source with CONFIG_OPAD_HE_DEBUG
+      # (firmware/sdkconfig.hedebug), in a build directory of its own. The app
+      # installs that one on request (Troubleshooting, Report); it is never
+      # offered as an update.
       - name: Build firmware
         shell: bash
         run: scripts/ci/jobs.sh firmware-build
@@ -97,6 +102,12 @@ jobs:
           reported="$(python3 -c "import json; print(json.load(open('firmware/build/project_description.json'))['project_version'])")"
           echo "image version: ${reported:-<none>}"
           [ "${reported}" = "${VERSION}" ] || { echo "ERROR: the image says ${reported:-nothing}, the tag ${VERSION}" >&2; exit 1; }
+
+      - name: The debug image reports the tagged version
+        shell: bash
+        run: |
+          reported="$(python3 -c "import json; print(json.load(open('firmware/build-debug/project_description.json'))['project_version'])")"
+          [ "${reported}" = "${VERSION}" ] || { echo "ERROR: the debug image says ${reported:-nothing}, the tag ${VERSION}" >&2; exit 1; }
 
       # GPL-3.0 corresponding source for the image: this repository's firmware
       # and protocol at the tag, plus the ESP-IDF components the component
@@ -116,6 +127,7 @@ jobs:
         run: |
           mkdir -p out
           cp firmware/build/opad-firmware.bin out/
+          cp firmware/build-debug/opad-firmware.bin out/opad-firmware-debug.bin
           cp firmware/build/bootloader/bootloader.bin out/
           cp firmware/build/partition_table/partition-table.bin out/
           cp firmware/build/ota_data_initial.bin out/

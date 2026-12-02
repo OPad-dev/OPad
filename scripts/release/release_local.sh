@@ -51,10 +51,12 @@ give_back() {
 if [ "${FIRMWARE}" = 1 ]; then
     echo "=== Firmware ${FW_VERSION} (espressif/idf:v5.5.2) ==="
     docker run --rm -v "${REPO_ROOT}:${REPO_ROOT}" -w "${REPO_ROOT}/firmware" espressif/idf:v5.5.2 \
-        bash -c '. /opt/esp/idf/export.sh >/dev/null && idf.py set-target esp32s3 build'
-    give_back "${REPO_ROOT}/firmware/build" "${REPO_ROOT}/firmware/managed_components" "${REPO_ROOT}/firmware/sdkconfig"
+        bash -c '. /opt/esp/idf/export.sh >/dev/null && idf.py set-target esp32s3 build && ../scripts/build_debug_firmware.sh'
+    give_back "${REPO_ROOT}/firmware/build" "${REPO_ROOT}/firmware/build-debug" \
+        "${REPO_ROOT}/firmware/managed_components" "${REPO_ROOT}/firmware/sdkconfig"
     cp firmware/build/opad-firmware.bin firmware/build/bootloader/bootloader.bin \
         firmware/build/partition_table/partition-table.bin firmware/build/ota_data_initial.bin "${OUT}/"
+    cp firmware/build-debug/opad-firmware.bin "${OUT}/opad-firmware-debug.bin"
     cp firmware/THIRD_PARTY_NOTICES.md "${OUT}/FIRMWARE_THIRD_PARTY_NOTICES.md"
 fi
 
