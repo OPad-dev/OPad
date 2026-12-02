@@ -8,6 +8,7 @@ use opad_model::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::time::Duration;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -34,7 +35,19 @@ pub enum IpcError {
     Protocol(String),
     #[error("opad-daemon is already running")]
     AlreadyRunning,
+    /// The daemon did not answer in time. Drop the connection: a late answer
+    /// would be read as the answer to the next request.
+    #[error("opad-daemon did not answer within {} s", .0.as_secs())]
+    TimedOut(Duration),
 }
+
+/// How long connecting and the handshake may take together
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a request that only reads may wait for its answer
+pub const READ_DEADLINE: Duration = Duration::from_secs(5);
+/// How long any other request may wait: the daemon waits up to 3 s for the
+/// pad to acknowledge a config, and a sync or a backup can add to that
+pub const WRITE_DEADLINE: Duration = Duration::from_secs(15);
 
 /// What the §W3-3 takeover prompt shows.
 ///
@@ -300,6 +313,31 @@ impl IpcRequest {
                 | IpcRequest::GetHeLive
                 | IpcRequest::GetTosuSource
         )
+    }
+
+    /// How long `send_request` waits for the answer to this request.
+    /// `None` for the ones that legitimately take minutes (flashing,
+    /// installing an update), which the daemon bounds itself.
+    pub fn deadline(&self) -> Option<Duration> {
+        match self {
+            IpcRequest::InstallFirmwareUpdate { .. }
+            | IpcRequest::InstallUpdate { .. }
+            | IpcRequest::FlashOverUsb { .. }
+            | IpcRequest::PrepareFlash
+            | IpcRequest::FinishFlash => None,
+            // The daemon waits for the pad for the detection's own timeout
+            // (10 s when 0) plus 2 s
+            IpcRequest::DetectPin { timeout_ms, .. } => {
+                let ms = if *timeout_ms == 0 {
+                    10_000
+                } else {
+                    *timeout_ms
+                };
+                Some(Duration::from_millis(u64::from(ms)) + WRITE_DEADLINE)
+            }
+            r if r.can_be_watched() => Some(READ_DEADLINE),
+            _ => Some(WRITE_DEADLINE),
+        }
     }
 }
 
@@ -603,10 +641,17 @@ pub async fn connect_and_handshake() -> Result<(IpcStream, IpcResponse), IpcErro
     connect_and_handshake_at(get_socket_path()).await
 }
 
-/// Connects to a specific socket path and performs the handshake
+/// Connects to a specific socket path and performs the handshake, giving up
+/// after `HANDSHAKE_TIMEOUT` (D6-13)
 pub async fn connect_and_handshake_at<P: AsRef<Path>>(
     path: P,
 ) -> Result<(IpcStream, IpcResponse), IpcError> {
+    tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake_at(path.as_ref()))
+        .await
+        .map_err(|_| IpcError::TimedOut(HANDSHAKE_TIMEOUT))?
+}
+
+async fn handshake_at(path: &Path) -> Result<(IpcStream, IpcResponse), IpcError> {
     let mut stream = connect(path).await?;
 
     let handshake = IpcRequest::Handshake {
@@ -630,13 +675,26 @@ pub async fn connect_and_handshake_at<P: AsRef<Path>>(
     }
 }
 
-/// Sends a request over an IPC connection and waits for the typed response
+/// Sends a request over an IPC connection and waits for the typed response,
+/// for at most `req.deadline()` (D6-13).
+///
+/// There is no request id: answers are matched to requests by order. After
+/// `IpcError::TimedOut` the connection must be dropped, not reused, or the
+/// late answer would be read as the answer to the next request.
 pub async fn send_request<S: IpcTransport + ?Sized>(
     stream: &mut S,
     req: &IpcRequest,
 ) -> Result<IpcResponse, IpcError> {
-    write_request(stream, req).await?;
-    read_response(stream).await
+    let exchange = async {
+        write_request(stream, req).await?;
+        read_response(stream).await
+    };
+    match req.deadline() {
+        Some(deadline) => tokio::time::timeout(deadline, exchange)
+            .await
+            .map_err(|_| IpcError::TimedOut(deadline))?,
+        None => exchange.await,
+    }
 }
 
 /// Asks the daemon to send the answers to `watches` as they change

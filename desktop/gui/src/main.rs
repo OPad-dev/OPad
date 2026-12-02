@@ -352,6 +352,10 @@ pub struct App {
     /// The GUI and the daemon were different versions after an update, and
     /// this run already restarted one of them to match
     version_fix_attempted: bool,
+    /// The poll's status request has not come back yet: the next poll waits
+    /// for it, so a daemon that stalls does not collect one request per tick
+    /// (D4-05). Every request ends, answered or timed out.
+    status_in_flight: bool,
     pub device_connected: bool,
     pub tosu_connected: bool,
     pub mode: RuntimeMode,
@@ -728,6 +732,7 @@ impl App {
             daemon_spawn_attempted: false,
             daemon_start_held: false,
             version_fix_attempted: false,
+            status_in_flight: false,
             device_connected: false,
             tosu_connected: false,
             mode: RuntimeMode::Idle,
@@ -975,6 +980,10 @@ impl App {
             self.feed_attempt = self.feed_attempt.wrapping_add(1);
             return Task::none();
         }
+        if self.status_in_flight {
+            return Task::none();
+        }
+        self.status_in_flight = true;
         let mut tasks = vec![Task::perform(
             ipc::request(IpcRequest::GetStatus),
             Message::Status,
@@ -1106,6 +1115,7 @@ impl App {
             }
             Message::Poll => return self.poll(),
             Message::Status(result) => {
+                self.status_in_flight = false;
                 match result {
                     Ok(IpcResponse::Status {
                         mode,
@@ -4776,6 +4786,19 @@ mod tests {
             .unwrap();
         assert!(!take_restart_marker_at(&path), "a restart that never came");
         assert!(!path.exists());
+    }
+
+    /// A daemon that accepts and then stalls must not collect one stuck
+    /// status request per poll tick (D4-05): the next round waits for the
+    /// last status to answer or time out
+    #[tokio::test]
+    async fn a_poll_waits_for_the_last_status_to_come_back() {
+        // Starting polls once already
+        let (mut app, _) = App::new(true, None);
+        assert_eq!(app.poll().units(), 0, "a status request is still out");
+        let _ = app.update(Message::Status(Err("timed out".into())));
+        assert!(app.poll().units() > 0);
+        assert_eq!(app.poll().units(), 0);
     }
 
     #[tokio::test]

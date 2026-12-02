@@ -642,3 +642,74 @@ fn the_listener_refuses_a_socket_directory_that_is_a_symlink_or_a_file() {
     std::fs::write(&file, b"").unwrap();
     assert!(opad_ipc::create_listener(file.join("daemon.sock")).is_err());
 }
+
+/// A daemon that accepts the connection and never answers does not hold
+/// the client forever (D6-13): the handshake gives up after its deadline
+#[tokio::test(start_paused = true)]
+async fn a_silent_daemon_fails_the_handshake_in_time() {
+    let socket_path = test_addr("silent-handshake");
+    let listener = create_listener(&socket_path).expect("create_listener");
+    let silent = tokio::spawn(async move {
+        let _stream = listener.accept().await.unwrap();
+        std::future::pending::<()>().await;
+    });
+
+    let started = tokio::time::Instant::now();
+    let Err(err) = opad_ipc::connect_and_handshake_at(&socket_path).await else {
+        panic!("a silent daemon must not complete the handshake");
+    };
+    assert!(matches!(err, opad_ipc::IpcError::TimedOut(_)), "{err:?}");
+    assert!(started.elapsed() <= opad_ipc::HANDSHAKE_TIMEOUT + std::time::Duration::from_secs(1));
+
+    silent.abort();
+    cleanup_addr(&socket_path);
+}
+
+/// A request the daemon never answers ends with `TimedOut` after that
+/// request's deadline, short for one that only reads (D6-13, D4-05)
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_request_times_out_after_its_deadline() {
+    let (mut client, _server) = tokio::io::duplex(4096);
+    let started = tokio::time::Instant::now();
+    let err = send_request(&mut client, &IpcRequest::GetStatus)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, opad_ipc::IpcError::TimedOut(_)), "{err:?}");
+    let deadline = IpcRequest::GetStatus.deadline().unwrap();
+    assert!(started.elapsed() >= deadline);
+    assert!(started.elapsed() < deadline + std::time::Duration::from_secs(1));
+}
+
+/// Deadlines per request: reads are short, pin detection outlasts its own
+/// timeout, and flashing or installing has none
+#[test]
+fn requests_that_take_long_get_longer_deadlines() {
+    use std::time::Duration;
+    let read = IpcRequest::GetStatus.deadline().unwrap();
+    assert!(read <= Duration::from_secs(5));
+    let detect = IpcRequest::DetectPin {
+        key_id: 1,
+        timeout_ms: 10_000,
+        exclude_gpio: 0,
+    }
+    .deadline()
+    .unwrap();
+    assert!(detect > Duration::from_secs(12), "{detect:?}");
+    // timeout_ms 0 means the daemon's default of 10 s
+    let detect_default = IpcRequest::DetectPin {
+        key_id: 1,
+        timeout_ms: 0,
+        exclude_gpio: 0,
+    }
+    .deadline()
+    .unwrap();
+    assert!(detect_default > Duration::from_secs(12));
+    assert!(IpcRequest::InstallFirmwareUpdate { confirm: true }
+        .deadline()
+        .is_none());
+    assert!(IpcRequest::FlashOverUsb {
+        image: String::new(),
+    }
+    .deadline()
+    .is_none());
+}
