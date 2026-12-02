@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0-rc.10](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.9...v1.0.0-rc.10) (2026-12-02)
+
+
+### Features
+
+* **cli:** opadctl --version prints the version ([e6e2fc5](https://github.com/OPad-dev/OPad/commit/e6e2fc5c360996913143dd1f3bf6ae7bd0c60178))
+* **desktop:** HE reading health in opadctl status and Troubleshooting, and key 3 in the HE tools ([cd26070](https://github.com/OPad-dev/OPad/commit/cd260706633e34eac3cfb31a98f605c0cba7b529))
+* **gui:** the "update installed" banner has a Restart OPad button ([aaabc1a](https://github.com/OPad-dev/OPad/commit/aaabc1a9fdbb098098333b755b92a8f464402a31))
+* **he:** a key presses where its slider says, and the slider turns yellow when the release distance had to shrink ([83c9bb0](https://github.com/OPad-dev/OPad/commit/83c9bb0f4a36b9bb46264fc0fb8ec0357c1878f1))
+* **he:** reversed magnets work, HE health reaches the host, and the prototype modules are gone ([f0b4486](https://github.com/OPad-dev/OPad/commit/f0b448612fd172493d7eb12a85d160ad078d457e))
+* **he:** the factory defaults are the middle of each slider ([503170d](https://github.com/OPad-dev/OPad/commit/503170d2bde7f192f582a53938f1397bcd16a1cd))
+* **input:** the prototype MX module is no longer read ([f9bb74a](https://github.com/OPad-dev/OPad/commit/f9bb74af6dcdee04a5f02001c9d69b2d93a57933))
+
+
+### Bug Fixes
+
+* **he:** a flash write no longer makes the pad let go of its keys ([5a3fe41](https://github.com/OPad-dev/OPad/commit/5a3fe41fffa5da2ce210bef3b3a6ef5160900d1e))
+* **ui:** the easter egg no longer restarts the pad ([60055a0](https://github.com/OPad-dev/OPad/commit/60055a0131ed979a6d9a5c55b66aecc89be24b65))
+
 ## [1.0.0-rc.9](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.8...v1.0.0-rc.9) (2026-11-29)
 
 
