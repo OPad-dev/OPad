@@ -70,6 +70,10 @@ fn host_payload_name(field: u32) -> &'static str {
         19 => "start_he_calibration",
         20 => "cancel_he_calibration",
         21 => "he_live_view",
+        22 => "OtaBegin",
+        23 => "OtaChunk",
+        24 => "OtaEnd",
+        25 => "ota_abort",
         _ => "unknown payload",
     }
 }
@@ -206,6 +210,25 @@ pub fn format_diag_event(event_id: u32, arg0: u32, arg1: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D7-06: every HostToDevice payload in the proto has a name here
+    #[test]
+    fn every_host_payload_in_the_proto_is_named() {
+        const PROTO: &str = include_str!("../../../../protocol/opad.proto");
+        let start = PROTO.find("message HostToDevice").unwrap();
+        let body = &PROTO[start..];
+        let body = &body[..body.find("\n}").unwrap()];
+        let oneof = &body[body.find("oneof payload").unwrap()..];
+        for line in oneof.lines() {
+            let Some((_, num)) = line.split_once('=') else {
+                continue;
+            };
+            let Some(num) = num.split(';').next().and_then(|n| n.trim().parse().ok()) else {
+                continue;
+            };
+            assert_ne!(host_payload_name(num), "unknown payload", "{line}");
+        }
+    }
 
     #[test]
     fn decode_failure_names_reason_payload_and_bytes() {

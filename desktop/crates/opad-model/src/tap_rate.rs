@@ -304,10 +304,24 @@ impl ChannelTracker {
             self.last_press_ms = Some(at_ms);
             return;
         };
-        let interval = (at_ms - prev).max(0.0);
+        // A press timed before the previous one (batch jitter) keeps the
+        // later time as the reference, so no time is counted twice (D7-08)
+        let at_ms = at_ms.max(prev);
+        let interval = at_ms - prev;
         self.last_press_ms = Some(at_ms);
         if interval > SEQUENCE_BREAK_MS {
             self.end_sequence();
+            self.recent.push_back(at_ms);
+            return;
+        }
+        // Coarse timing: presses bunched at a sequence's start, after a stall,
+        // have no measured time yet. They count as presses, not as 0 ms
+        // intervals that would raise the average (D7-03).
+        if self.min_peak_span_ms > 0.0 && interval == 0.0 && self.window.iter().sum::<f64>() == 0.0
+        {
+            if self.recent.is_empty() {
+                self.recent.push_back(prev);
+            }
             self.recent.push_back(at_ms);
             return;
         }
@@ -372,8 +386,17 @@ impl ChannelTracker {
     /// The live rate: the window's rate, or the gap once the player has
     /// clearly stopped, and 0 outside a sequence
     pub fn current_ppm(&self) -> f64 {
-        let (Some(last), Some(interval)) = (self.last_press_ms, window_interval_ms(&self.window))
-        else {
+        // Coarse timing: over at least the peak's minimum span, as the peak
+        // is, so a bunch of tosu timestamps neither spikes it nor zeroes it
+        // (D7-04)
+        let spanned = (self.min_peak_span_ms > 0.0)
+            .then(|| self.spanned_ppm())
+            .flatten()
+            .map(|ppm| 60_000.0 / ppm);
+        let (Some(last), Some(interval)) = (
+            self.last_press_ms,
+            spanned.or_else(|| window_interval_ms(&self.window)),
+        ) else {
             return 0.0;
         };
         let gap = self.now_ms - last;
@@ -517,7 +540,7 @@ impl AttemptTracker {
     pub fn presses(&mut self, k1: u32, k2: u32, at: Instant) {
         let t = self.ms(at);
         if self.in_song {
-            for _ in 0..(k1 + k2).min(128) {
+            for _ in 0..k1.saturating_add(k2).min(128) {
                 self.song_press(at);
             }
         }
@@ -947,6 +970,67 @@ mod tests {
         // The song average and the best 10 s barely notice it
         assert!(s.song.ppm().unwrap() < 330.0);
         assert!(s.song.peak_ppm.unwrap() < 340.0);
+    }
+
+    /// D7-03: presses tosu delivers in one frame after a stall longer than the
+    /// sequence break count, but add no time to the average
+    #[test]
+    fn a_stall_longer_than_the_break_does_not_raise_the_average() {
+        let mut t = ChannelTracker::default();
+        t.coarse_timing();
+        for i in 0..10 {
+            t.press(f64::from(i) * 150.0);
+        }
+        let backlog = 9.0 * 150.0 + 1200.0;
+        for _ in 0..8 {
+            t.press(backlog);
+        }
+        let avg = t.stats().average_ppm.unwrap();
+        assert!((avg - 400.0).abs() < 1.0, "average {avg}");
+    }
+
+    /// D7-04: a bunch of coarse timestamps does not spike the live rate, and
+    /// a window full of them does not read 0 while the player taps
+    #[test]
+    fn coarse_bunches_do_not_spike_the_live_rate() {
+        let mut t = ChannelTracker::default();
+        t.coarse_timing();
+        let mut at = 0.0;
+        for _ in 0..20 {
+            t.press(at);
+            at += 150.0;
+        }
+        // tosu stalls 900 ms and delivers 6 presses at once
+        at += 750.0;
+        for _ in 0..6 {
+            t.press(at);
+        }
+        at += 150.0;
+        t.press(at);
+        let now = t.current_ppm();
+        assert!(now > 200.0 && now < 800.0, "live {now}");
+    }
+
+    /// D7-08: a press timed before the previous one (batch jitter) does not
+    /// move the reference back and count the same time twice
+    #[test]
+    fn an_out_of_order_press_does_not_count_time_twice() {
+        let mut times: Vec<f64> = (0..21).map(|i| f64::from(i) * 300.0).collect();
+        times.swap(10, 11);
+        let mut t = ChannelTracker::default();
+        for at in times {
+            t.press(at);
+        }
+        let sum = t.stats().interval_ms_sum;
+        assert!(sum <= 6000.0, "sum {sum}");
+    }
+
+    /// D7-07: garbage counts from a malformed tosu frame cannot overflow
+    #[test]
+    fn huge_key_counts_do_not_overflow() {
+        let origin = Instant::now();
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        a.presses(u32::MAX, u32::MAX, origin);
     }
 
     #[test]

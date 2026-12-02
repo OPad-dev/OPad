@@ -16,7 +16,7 @@ pub const CARRIER_KEY2_GPIO: u32 = 7;
 pub const CARRIER_KEY3_GPIO: u32 = 6;
 
 /// What the firmware calls "something is on ID" (board_module_from_id)
-const ID_PRESENT_MIN_MV: u32 = 120;
+const ID_PRESENT_MIN_MV: u32 = 60;
 /// Above the highest module class (MX V3, 2.24 V): ID is shorted to 3V3
 const ID_TOO_HIGH_MV: u32 = 2600;
 /// HE V3 divider: 3.3 V × 100k / 200k = 1.65 V
@@ -1079,6 +1079,25 @@ fn capitalise(s: &str) -> String {
 mod tests {
     use super::*;
 
+    /// D7-05: the model's module bands sit inside the firmware's classes
+    /// (module_id.h), and "ID present" is the firmware's own threshold
+    #[test]
+    fn module_id_bands_match_the_firmware() {
+        const SRC: &str = include_str!("../../../../firmware/main/input/module_id.h");
+        let mv = |name: &str| -> u32 {
+            let line = SRC
+                .lines()
+                .find(|l| l.starts_with(&format!("#define {name} ")))
+                .unwrap_or_else(|| panic!("module_id.h defines {name}"));
+            line.split_whitespace().nth(2).unwrap().parse().unwrap()
+        };
+        assert_eq!(ID_PRESENT_MIN_MV, mv("MODULE_ID_PRESENT_MIN_MV"));
+        assert!(HE_V3_ID_RANGE_MV.0 >= mv("MODULE_ID_PROTOTYPE_MAX_MV"));
+        assert!(HE_V3_ID_RANGE_MV.1 <= mv("MODULE_ID_HE_V3_MAX_MV"));
+        assert!(MX_V3_ID_RANGE_MV.0 >= mv("MODULE_ID_HE_V3_MAX_MV"));
+        assert!(MX_V3_ID_RANGE_MV.1 <= mv("MODULE_ID_MX_V3_MAX_MV"));
+        assert_eq!(ID_TOO_HIGH_MV, mv("MODULE_ID_MX_V3_MAX_MV"));
+    }
     const KEYS: u64 = (1 << 10) | (1 << 7);
 
     /// The HE V3 module as measured on the bench (2026-11-20), healthy
