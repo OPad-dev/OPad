@@ -226,13 +226,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # The versions the lab installs too (scripts/ci/versions.env)
+      - name: Read the CI tool versions
+        run: cat scripts/ci/versions.env | grep -v '^#' >> "$GITHUB_ENV"
+
       - name: Install reuse
-        run: pipx install reuse
+        run: pipx install "reuse==$REUSE_VERSION"
 
       - name: Install cargo-deny and cargo-about
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-deny,cargo-about
+          tool: cargo-deny@${{ env.CARGO_DENY_VERSION }},cargo-about@${{ env.CARGO_ABOUT_VERSION }}
 
       # REUSE, cargo-deny (advisories, licences, bans, sources), and the
       # third-party notices generate

@@ -8,7 +8,12 @@
 # reaches the VM by itself.
 set -euo pipefail
 
-stamp="$HOME/.ci-provisioned-$(sha256sum "$0" | cut -c1-16)"
+# A new tool or Rust version is a new stamp, so the VM picks it up (X1-04)
+here="$(cd "$(dirname "$0")" && pwd)"
+stamp="$HOME/.ci-provisioned-$(cat "$0" "$here/versions.env" "$here/../../rust-toolchain.toml" |
+    sha256sum | cut -c1-16)"
+# shellcheck source=versions.env
+. "$here/versions.env"
 [ -f "$stamp" ] && exit 0
 
 export DEBIAN_FRONTEND=noninteractive
@@ -32,17 +37,17 @@ if ! command -v rustup >/dev/null && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
 fi
 # shellcheck disable=SC1091
 . "$HOME/.cargo/env"
-rustup toolchain install stable --profile minimal -c rustfmt,clippy
-rustup default stable
-cargo install --locked cargo-deny
+# The Rust in /rust-toolchain.toml; rustup reads it in the checkout
+(cd "$here/../.." && rustup toolchain install)
+cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
 # Its binary is behind a feature
-cargo install --locked cargo-about --features cli
+cargo install --locked cargo-about --features cli --version "$CARGO_ABOUT_VERSION"
 
 # nanopb pinned: the committed opad.pb.[ch] name the generator version
 python3 -m venv "$HOME/ci-venv"
 "$HOME/ci-venv/bin/pip" install --upgrade pip
 "$HOME/ci-venv/bin/pip" install protobuf grpcio-tools nanopb==0.4.9.1
-pipx install reuse
+pipx install --force "reuse==$REUSE_VERSION"
 
 sudo docker pull espressif/idf:v5.5.2
 

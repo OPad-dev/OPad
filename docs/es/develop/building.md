@@ -11,7 +11,7 @@ Son dos compilaciones independientes: el workspace de Rust en [`desktop/`](https
 
 ### Requisitos previos
 
-- **Rust**: la toolchain estable de [rustup](https://rustup.rs) (el workspace usa la edición 2021). CI instala también `rustfmt` y `clippy`.
+- **Rust**: la versión fijada en [rust-toolchain.toml](https://github.com/OPad-dev/OPad/blob/main/rust-toolchain.toml), que [rustup](https://rustup.rs) instala solo en la copia del repositorio, con `rustfmt` y `clippy` (el workspace usa la edición 2021). <!-- src: /rust-toolchain.toml -->
 - **Linux (Debian/Ubuntu)**: los paquetes que instala CI ([ci.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/ci.yml)):
   ```bash
   sudo apt install -y build-essential pkg-config libasound2-dev libudev-dev \

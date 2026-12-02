@@ -1,0 +1,7 @@
+# The Rust every build uses: rustup, the lab's VMs and GitHub's
+# dtolnay/rust-toolchain all read this file, so a new Rust (and its new
+# clippy lints under -D warnings) reaches them together, as a commit (X1-04).
+[toolchain]
+channel = "1.97.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

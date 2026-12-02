@@ -11,7 +11,7 @@ Two independent builds: the Rust workspace in [`desktop/`](https://github.com/OP
 
 ### Prerequisites
 
-- **Rust**: the stable toolchain from [rustup](https://rustup.rs) (the workspace uses edition 2021). CI installs `rustfmt` and `clippy` too.
+- **Rust**: the version pinned in [rust-toolchain.toml](https://github.com/OPad-dev/OPad/blob/main/rust-toolchain.toml), which [rustup](https://rustup.rs) installs by itself in the checkout, with `rustfmt` and `clippy` (the workspace uses edition 2021). <!-- src: /rust-toolchain.toml -->
 - **Linux (Debian/Ubuntu)**: the packages CI installs ([ci.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/ci.yml)):
   ```bash
   sudo apt install -y build-essential pkg-config libasound2-dev libudev-dev \
