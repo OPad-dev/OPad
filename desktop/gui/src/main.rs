@@ -2999,22 +2999,15 @@ impl App {
                         .size(13)
                         .color(theme::MUTED),
                     Space::new().height(6),
-                    text(format!(
-                        "Key 1 (K1): {} presses",
-                        self.counters.lifetime_key1
-                    ))
-                    .size(14),
-                    text(format!(
-                        "Key 2 (K2): {} presses",
-                        self.counters.lifetime_key2
-                    ))
-                    .size(14),
-                    text(format!(
-                        "Total: {} presses",
-                        self.counters.total_lifetime_presses()
-                    ))
-                    .size(14)
-                    .font(theme::FONT_BOLD),
+                    column(
+                        pages::pad_rows(self)
+                            .into_iter()
+                            .map(|(key, n)| text(format!("{key}: {n} presses")).size(14).into())
+                    )
+                    .spacing(8),
+                    text(format!("Total: {} presses", pages::total_presses(self)))
+                        .size(14)
+                        .font(theme::FONT_BOLD),
                     Space::new().height(10),
                     text("Type RESET below to confirm:")
                         .size(13)
@@ -3323,26 +3316,59 @@ impl App {
                 ),
             };
 
-            let pc_k1 = self
-                .pc_counters
-                .as_ref()
-                .map(|c| c.lifetime_key1)
-                .unwrap_or(0);
-            let pc_k2 = self
-                .pc_counters
-                .as_ref()
-                .map(|c| c.lifetime_key2)
-                .unwrap_or(0);
-            let esp_k1 = self
-                .esp_counters
-                .as_ref()
-                .map(|c| c.lifetime_key1)
-                .unwrap_or(self.counters.lifetime_key1);
-            let esp_k2 = self
-                .esp_counters
-                .as_ref()
-                .map(|c| c.lifetime_key2)
-                .unwrap_or(self.counters.lifetime_key2);
+            let pc = self.pc_counters.as_ref();
+            let pad = self.esp_counters.as_ref().unwrap_or(&self.counters);
+            // Key 3's count on this PC is not in the status: the pad's only
+            let pc_keys = [
+                Some(pc.map_or(0, |c| c.lifetime_key1)),
+                Some(pc.map_or(0, |c| c.lifetime_key2)),
+                None,
+            ];
+            let pad_keys = [
+                Some(pad.lifetime_key1),
+                Some(pad.lifetime_key2),
+                self.key3.map(|k| k.lifetime),
+            ];
+            let presses = |n: Option<u64>| n.map_or("—".to_string(), |n| format!("{n} presses"));
+            let count_row = |label: &str, pc: String, pad: String, bold: bool| {
+                let font = if bold { theme::FONT_BOLD } else { theme::FONT };
+                row![
+                    text(label.to_string())
+                        .size(13)
+                        .width(Length::FillPortion(2)),
+                    text(pc).size(13).font(font).width(Length::FillPortion(3)),
+                    text(pad).size(13).font(font).width(Length::FillPortion(3)),
+                ]
+            };
+            let mut counts = column![row![
+                text("").width(Length::FillPortion(2)),
+                text("On this PC")
+                    .size(12)
+                    .color(theme::MUTED)
+                    .width(Length::FillPortion(3)),
+                text("On the pad")
+                    .size(12)
+                    .color(theme::MUTED)
+                    .width(Length::FillPortion(3)),
+            ]]
+            .spacing(6);
+            for (k, label) in ["Key 1", "Key 2", "Key 3"].into_iter().enumerate() {
+                if k == 2 && self.key3.is_none() {
+                    continue;
+                }
+                counts = counts.push(count_row(
+                    label,
+                    presses(pc_keys[k]),
+                    presses(pad_keys[k]),
+                    false,
+                ));
+            }
+            counts = counts.push(count_row(
+                "Total",
+                presses(Some(pages::game_total(&self.config, pc_keys))),
+                presses(Some(pages::game_total(&self.config, pad_keys))),
+                true,
+            ));
 
             let modal_box = container(
                 column![
@@ -3352,53 +3378,7 @@ impl App {
                         .color(theme::WHITE),
                     text(desc).size(13).color(theme::MUTED),
                     Space::new().height(8),
-                    container(
-                        column![
-                            row![
-                                text("").width(Length::FillPortion(2)),
-                                text("On this PC")
-                                    .size(12)
-                                    .color(theme::MUTED)
-                                    .width(Length::FillPortion(3)),
-                                text("On the pad")
-                                    .size(12)
-                                    .color(theme::MUTED)
-                                    .width(Length::FillPortion(3)),
-                            ],
-                            row![
-                                text("Key 1").size(13).width(Length::FillPortion(2)),
-                                text(format!("{} presses", pc_k1))
-                                    .size(13)
-                                    .width(Length::FillPortion(3)),
-                                text(format!("{} presses", esp_k1))
-                                    .size(13)
-                                    .width(Length::FillPortion(3)),
-                            ],
-                            row![
-                                text("Key 2").size(13).width(Length::FillPortion(2)),
-                                text(format!("{} presses", pc_k2))
-                                    .size(13)
-                                    .width(Length::FillPortion(3)),
-                                text(format!("{} presses", esp_k2))
-                                    .size(13)
-                                    .width(Length::FillPortion(3)),
-                            ],
-                            row![
-                                text("Total").size(13).width(Length::FillPortion(2)),
-                                text(format!("{} presses", pc_k1 + pc_k2))
-                                    .size(13)
-                                    .font(theme::FONT_BOLD)
-                                    .width(Length::FillPortion(3)),
-                                text(format!("{} presses", esp_k1 + esp_k2))
-                                    .size(13)
-                                    .font(theme::FONT_BOLD)
-                                    .width(Length::FillPortion(3)),
-                            ],
-                        ]
-                        .spacing(6)
-                    )
-                    .padding(12)
-                    .style(theme::card),
+                    container(counts).padding(12).style(theme::card),
                     Space::new().height(12),
                     row![
                         button(text("Cancel").size(14))
@@ -4786,6 +4766,35 @@ mod tests {
             .unwrap();
         assert!(!take_restart_marker_at(&path), "a restart that never came");
         assert!(!path.exists());
+    }
+
+    /// The reset and recovery dialogs list Key 3 on a three-key pad, and
+    /// their total is the Dashboard's (D4-09)
+    #[tokio::test]
+    async fn the_counter_dialogs_show_every_key_and_the_dashboard_total() {
+        let (mut app, _) = App::new(true, None);
+        app.counters.lifetime_key1 = 10;
+        app.counters.lifetime_key2 = 20;
+        assert_eq!(
+            pages::pad_rows(&app),
+            vec![("Key 1", 10), ("Key 2", 20)],
+            "a two-key pad"
+        );
+        app.key3 = Some(opad_model::Key3Counters {
+            lifetime: 5,
+            map: 0,
+        });
+        assert_eq!(
+            pages::pad_rows(&app),
+            vec![("Key 1", 10), ("Key 2", 20), ("Key 3", 5)]
+        );
+        // Game keys 1 and 3: key 2 is listed but not in the total
+        app.config.game_keys = 0b101;
+        assert_eq!(pages::total_presses(&app), 15);
+        assert_eq!(
+            pages::game_total(&app.config, [Some(10), Some(20), None]),
+            10
+        );
     }
 
     /// A daemon that accepts and then stalls must not collect one stuck

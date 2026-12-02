@@ -46,19 +46,39 @@ pub fn mode_words(mode: RuntimeMode) -> &'static str {
 }
 
 /// Presses on the keys the player plays with: what "total" means everywhere
-/// it is shown (the Dashboard, the tray)
+/// it is shown (the Dashboard, the tray, the reset and recovery dialogs)
 pub fn total_presses(app: &App) -> u64 {
     let c = &app.counters;
-    [
-        c.lifetime_key1,
-        c.lifetime_key2,
-        app.key3.map_or(0, |k| k.lifetime),
-    ]
-    .iter()
-    .enumerate()
-    .filter(|(k, _)| app.config.is_game_key(*k as u8 + 1))
-    .map(|(_, v)| v)
-    .sum()
+    game_total(
+        &app.config,
+        [
+            Some(c.lifetime_key1),
+            Some(c.lifetime_key2),
+            app.key3.map(|k| k.lifetime),
+        ],
+    )
+}
+
+/// The sum over the game keys of keys 1-3's counts (`None`: not known)
+pub fn game_total(config: &opad_model::DeviceConfig, keys: [Option<u64>; 3]) -> u64 {
+    keys.iter()
+        .enumerate()
+        .filter(|(k, _)| config.is_game_key(*k as u8 + 1))
+        .filter_map(|(_, v)| *v)
+        .sum()
+}
+
+/// Each key's lifetime presses, Key 3 only on a pad that has one: the rows
+/// of the dialogs that change the counters (D4-09)
+pub fn pad_rows(app: &App) -> Vec<(&'static str, u64)> {
+    let mut rows = vec![
+        ("Key 1", app.counters.lifetime_key1),
+        ("Key 2", app.counters.lifetime_key2),
+    ];
+    if let Some(k3) = app.key3 {
+        rows.push(("Key 3", k3.lifetime));
+    }
+    rows
 }
 
 /// The typical key speed in the unit a player reads: "0.03 ms"
