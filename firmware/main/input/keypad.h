@@ -79,9 +79,16 @@ void keypad_set_input_enabled(bool enabled);
 
 /**
  * @brief Read key 3 from a switch on `gpio` (MX V3 module). Call once, before
- * keypad_init. Key 3's HID usage and game-key role come from usb_hid_set_key3.
+ * keypad_init. Key 3's HID usage and game-key role come from keypad_set_key3_usage.
  */
 esp_err_t keypad_set_key3_gpio(int gpio);
+
+/**
+ * @brief Key 3's HID usage and the game keys (which choose its report), from
+ * the device config. Once the keypad task runs, applied by it while key 3 is
+ * up (MX or Hall Effect), like keypad_set_config for keys 1 and 2.
+ */
+void keypad_set_key3_usage(uint8_t usage, uint8_t game_keys);
 
 /** @brief 3 once keypad_set_key3_gpio gave key 3 a pin, else 2. */
 uint8_t keypad_key_count(void);

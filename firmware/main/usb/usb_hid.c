@@ -13,13 +13,12 @@ static const char *TAG = "usb_hid";
 
 static uint8_t s_key1_code = 0x1D; // 'z'
 static uint8_t s_key2_code = 0x1B; // 'x'
-static uint8_t s_key3_code = 0x06; // 'c' (Hall Effect V3's third key)
 static uint8_t s_retry_code = 0x35; // '`' / '~' (osu! Quick Retry, the touchscreen)
 
 /*
  * Two keyboard reports, each on its own endpoint: key 1 and the touchscreen
  * key on the keyboard interface, key 2 on the media interface. Key 3 (HE V3)
- * rides on the endpoint the other game key does not use (usb_hid_set_key3_link):
+ * rides on the endpoint the other game key does not use (usb_hid_set_key3):
  * playing Z/C it goes with key 2, X/C with key 1, so two game keys never share
  * an endpoint. A report can
  * only be submitted once the host has collected the one before it on the same
@@ -28,9 +27,11 @@ static uint8_t s_retry_code = 0x35; // '`' / '~' (osu! Quick Retry, the touchscr
  * (at least one debounce lockout old) or, for key 2, a swipe's media report.
  *
  * Who touches what:
- * - s_key1/2_pressed: written by the keypad task (core 0), s_touch_code and
- *   s_touch_mods by the touch task (core 1). Each has that one writer; every
- *   submitter reads them all. During a map the touch slot only ever holds
+ * - s_key1/2/3_pressed: written by the key backend's task (core 0),
+ *   s_touch_code and s_touch_mods by the touch task (core 1). Each has that
+ *   one writer; every submitter reads them all.
+ * - s_key3_route (key 3's usage and link): written by the keypad task (core
+ *   0) only while key 3 is up, so it never changes under a held key 3. During a map the touch slot only ever holds
  *   Quick Retry; Alt and swipe keys are sent outside gameplay only.
  * Per report (hid_link_t):
  * - change_seq: bumped by its writers after they change a key, so a submit
@@ -63,8 +64,10 @@ static hid_link_t s_links[LINK_COUNT] = {
     [LINK_KEY1_TOUCH] = {.instance = HID_INSTANCE_KEYBOARD, .report_id = 0},
     [LINK_KEY2] = {.instance = HID_INSTANCE_MEDIA, .report_id = MEDIA_REPORT_ID_KEYBOARD},
 };
-// Which report carries key 3 (written by the protocol task, read by submitters)
-static volatile uint8_t s_key3_link = LINK_KEY2;
+// Key 3's usage (low byte) and the link it rides on (high byte), in one word
+// so a submitter on either core reads a matching pair
+#define KEY3_ROUTE(code, link) ((unsigned)(code) | ((unsigned)(link) << 8))
+static atomic_uint s_key3_route = KEY3_ROUTE(0x06, LINK_KEY2); // 'c', with key 2
 
 // a is at or past b, with wrap-around
 static inline bool seq_reached(unsigned a, unsigned b)
@@ -88,7 +91,7 @@ esp_err_t usb_hid_init(void)
     s_key2_code = cfg.keycode2;
 
     ESP_LOGI(TAG, "USB HID keyboard initialized (Key1: 0x%02X, Key2: 0x%02X, Key3: 0x%02X, TouchRetry: 0x%02X)",
-             s_key1_code, s_key2_code, s_key3_code, s_retry_code);
+             s_key1_code, s_key2_code, (uint8_t)atomic_load(&s_key3_route), s_retry_code);
     return ESP_OK;
 }
 
@@ -105,25 +108,20 @@ void usb_hid_set_keycodes(uint8_t key1_code, uint8_t key2_code)
     s_key2_code = key2_code;
 }
 
-void usb_hid_set_key3(uint8_t key3_code, uint8_t game_keys)
+bool usb_hid_set_key3(uint8_t key3_code, uint8_t game_keys)
 {
     // Key 3 rides with key 2 unless key 2 is a game key and key 1 is not
     uint8_t link = (game_keys & 0x2) && !(game_keys & 0x1) ? LINK_KEY1_TOUCH : LINK_KEY2;
-    if (key3_code == s_key3_code && link == s_key3_link) {
-        return;
+    unsigned route = KEY3_ROUTE(key3_code, link);
+    if (route == atomic_load(&s_key3_route)) {
+        return true;
     }
-    uint8_t old = s_key3_link;
-    s_key3_code = key3_code;
-    s_key3_link = link;
     if (s_key3_pressed) {
-        // Held across the change: both reports get resent with it moved
-        for (uint8_t i = 0; i < LINK_COUNT; i++) {
-            if (i == old || i == link) {
-                atomic_fetch_add(&s_links[i].change_seq, 1);
-                try_submit(&s_links[i]);
-            }
-        }
+        // Held: the caller keeps it staged until key 3 is up
+        return false;
     }
+    atomic_store(&s_key3_route, route);
+    return true;
 }
 
 void usb_hid_set_touch_retry_code(uint8_t code)
@@ -137,20 +135,22 @@ static bool submit_current_state(hid_link_t *link)
     uint8_t mods = 0;
 
     uint8_t count = 0;
-    bool key3_here = s_key3_pressed && s_key3_code && link == &s_links[s_key3_link];
+    unsigned key3_route = atomic_load(&s_key3_route);
+    uint8_t key3_code = (uint8_t)key3_route;
+    bool key3_here = s_key3_pressed && key3_code && link == &s_links[key3_route >> 8];
     if (link == &s_links[LINK_KEY2]) {
         if (s_key2_pressed) {
             keycodes[count++] = s_key2_code;
         }
         if (key3_here) {
-            keycodes[count++] = s_key3_code;
+            keycodes[count++] = key3_code;
         }
     } else {
         if (s_key1_pressed) {
             keycodes[count++] = s_key1_code;
         }
         if (key3_here) {
-            keycodes[count++] = s_key3_code;
+            keycodes[count++] = key3_code;
         }
         uint8_t touch_code = s_touch_code;
         if (touch_code) {
@@ -211,7 +211,7 @@ bool IRAM_ATTR usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t
     hid_link_t *link;
     if (key_index == 2) {
         s_key3_pressed = pressed;
-        link = &s_links[s_key3_link];
+        link = &s_links[atomic_load(&s_key3_route) >> 8];
     } else if (key_index == 1) {
         s_key2_pressed = pressed;
         link = &s_links[LINK_KEY2];

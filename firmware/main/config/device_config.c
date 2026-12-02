@@ -6,7 +6,6 @@
 #include "input/debounce.h"
 #include "input/touch_retry.h"
 #include "input/he_backend.h"
-#include "usb/usb_hid.h"
 #include "ui/ui.h"
 #include "runtime/runtime.h"
 #include "counters/counters.h"
@@ -192,7 +191,8 @@ void device_config_apply(const device_config_data_t *cfg)
 
 static void apply_ext(const device_config_ext_t *ext)
 {
-    usb_hid_set_key3(ext->key3_usage, ext->game_keys);
+    // Like keys 1 and 2: reaches usb_hid through the keypad, never while key 3 is held
+    keypad_set_key3_usage(ext->key3_usage, ext->game_keys);
     key_event_set_game_keys(ext->game_keys);
 }
 

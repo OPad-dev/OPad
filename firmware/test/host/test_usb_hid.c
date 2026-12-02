@@ -101,6 +101,32 @@ int main(void)
     host_polls(1);
     assert(last_keys[1][0] == 0x1b);
     assert(samples == 1 && last_sample == 800);
+    host_polls(1);
+    assert(usb_hid_handle_key_event(1, false, now_us));
+    host_polls(1);
+
+    // 4. Key 3's usage and report change only while it is up: a held key 3
+    // never turns into another key, or a release and press, with no finger
+    reset(true);
+    assert(usb_hid_set_key3(0x06, 0x3)); // c, with key 2 (the default)
+    assert(usb_hid_handle_key_event(2, true, now_us));
+    assert(last_keys[1][0] == 0x06);
+    host_polls(1);
+    before = reports;
+    assert(!usb_hid_set_key3(0x19, 0x3)); // v: refused while held
+    assert(!usb_hid_set_key3(0x06, 0x2)); // onto key 1's report: refused
+    assert(reports == before);
+    assert(usb_hid_handle_key_event(2, false, now_us));
+    assert(last_keys[1][0] == 0);
+    host_polls(1);
+    before = reports;
+    assert(usb_hid_set_key3(0x19, 0x2)); // up: applied, and nothing is sent
+    assert(reports == before);
+    assert(usb_hid_handle_key_event(2, true, now_us));
+    assert(last_keys[0][0] == 0x19);
+    host_polls(0);
+    assert(usb_hid_handle_key_event(2, false, now_us));
+    host_polls(0);
 
     printf("✓ usb_hid resync and latency tests passed\n");
     return 0;

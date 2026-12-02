@@ -31,6 +31,11 @@ static keypad_config_t s_config = {
 
 static keypad_config_t s_staged_config;
 static volatile bool s_config_staged = false;
+// Key 3's usage and game keys (keypad_set_key3_usage), staged on their own:
+// applied once key 3 alone is up. Guarded by s_keypad_spinlock.
+static uint8_t s_staged_key3_usage;
+static uint8_t s_staged_game_keys;
+static volatile bool s_key3_staged = false;
 
 // Pin detection requests, served by the keypad task (the one task that may
 // touch key GPIOs). Guarded by s_keypad_spinlock.
@@ -394,7 +399,8 @@ static void keypad_task(void *pvParameters)
 
         // If a config change is staged waiting for keys to release (MX or HE),
         // poll until both keys are released
-        if (s_config_staged && (wait_ticks == portMAX_DELAY || wait_ticks > pdMS_TO_TICKS(10))) {
+        if ((s_config_staged || s_key3_staged) &&
+            (wait_ticks == portMAX_DELAY || wait_ticks > pdMS_TO_TICKS(10))) {
             wait_ticks = pdMS_TO_TICKS(10);
         }
 
@@ -484,6 +490,14 @@ static void keypad_task(void *pvParameters)
                 usb_hid_set_keycodes(applied.keycode1, applied.keycode2);
             }
             s_config_staged = false;
+        }
+        // Key 3 (MX V3 or HE V3) the same way, so its usage or report never
+        // changes under a held key. Inside the spinlock nothing else on this
+        // core (he_task, the V3 sampler) can report key 3 in between.
+        if (s_key3_staged && !s_key_state[KEY_ID_3] && !reported_state[KEY_ID_3] &&
+            !key_event_is_down(KEY_ID_3) &&
+            usb_hid_set_key3(s_staged_key3_usage, s_staged_game_keys)) {
+            s_key3_staged = false;
         }
         portEXIT_CRITICAL(&s_keypad_spinlock);
 
@@ -656,6 +670,21 @@ bool keypad_detect_pin_result(uint32_t id, int *out_pin)
         *out_pin = pin;
     }
     return done;
+}
+
+void keypad_set_key3_usage(uint8_t usage, uint8_t game_keys)
+{
+    if (s_input_task_handle == NULL) {
+        // Before keypad_init: no key has been reported yet
+        usb_hid_set_key3(usage, game_keys);
+        return;
+    }
+    portENTER_CRITICAL(&s_keypad_spinlock);
+    s_staged_key3_usage = usage;
+    s_staged_game_keys = game_keys;
+    s_key3_staged = true;
+    portEXIT_CRITICAL(&s_keypad_spinlock);
+    xTaskNotifyGive(s_input_task_handle);
 }
 
 esp_err_t keypad_set_key3_gpio(int gpio)
