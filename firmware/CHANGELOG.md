@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.0.0-rc.4](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.3...firmware-v1.0.0-rc.4) (2026-12-02)
+
+
+### Features
+
+* **he:** a key presses where its slider says, and the slider turns yellow when the release distance had to shrink ([83c9bb0](https://github.com/OPad-dev/OPad/commit/83c9bb0f4a36b9bb46264fc0fb8ec0357c1878f1))
+* **he:** reversed magnets work, HE health reaches the host, and the prototype modules are gone ([f0b4486](https://github.com/OPad-dev/OPad/commit/f0b448612fd172493d7eb12a85d160ad078d457e))
+* **he:** the factory defaults are the middle of each slider ([503170d](https://github.com/OPad-dev/OPad/commit/503170d2bde7f192f582a53938f1397bcd16a1cd))
+* **input:** the prototype MX module is no longer read ([f9bb74a](https://github.com/OPad-dev/OPad/commit/f9bb74af6dcdee04a5f02001c9d69b2d93a57933))
+
+
+### Bug Fixes
+
+* **counters:** only the game keys are counted, and any key puts off the flash write ([c8c94c1](https://github.com/OPad-dev/OPad/commit/c8c94c126c38b7ad8646d6d89c2dbee3c7f6d52c))
+* **he:** a flash write no longer makes the pad let go of its keys ([5a3fe41](https://github.com/OPad-dev/OPad/commit/5a3fe41fffa5da2ce210bef3b3a6ef5160900d1e))
+* **ui:** the easter egg no longer restarts the pad ([60055a0](https://github.com/OPad-dev/OPad/commit/60055a0131ed979a6d9a5c55b66aecc89be24b65))
+
 ## [1.0.0-rc.3](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.2...firmware-v1.0.0-rc.3) (2026-11-28)
 
 
