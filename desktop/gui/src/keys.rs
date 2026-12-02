@@ -86,7 +86,7 @@ pub struct KeysState {
 const KEYS: usize = 3;
 
 /// Keys the connected pad reads: 2, or 3 with a Hall Effect V3 module
-fn key_count(app: &App) -> usize {
+pub fn key_count(app: &App) -> usize {
     app.device_info
         .as_ref()
         .map_or(2, |i| i.key_count as usize)

@@ -2516,7 +2516,10 @@ impl App {
             #[cfg(any(windows, target_os = "linux"))]
             subscriptions.push(
                 Subscription::run_with(
-                    (self.k1_input.clone(), self.k2_input.clone()),
+                    diagnostics::watched_keys(
+                        [&self.k1_input, &self.k2_input, &self.k3_input],
+                        keys::key_count(self),
+                    ),
                     diagnostics::switch_input_stream,
                 )
                 .map(Message::Diagnostics),

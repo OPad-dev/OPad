@@ -195,11 +195,33 @@ pub fn char_to_evdev_key(s: &str) -> Option<evdev::KeyCode> {
     }
 }
 
+/// The keys the key test watches: key 3 only on a pad that has it
+pub fn watched_keys(keys: [&str; 3], key_count: usize) -> [String; 3] {
+    let [k1, k2, k3] = keys;
+    let k3 = if key_count >= 3 { k3 } else { "" };
+    [k1.to_string(), k2.to_string(), k3.to_string()]
+}
+
+/// Every input device of the pad that reports one of the bound keys. Linux
+/// makes one per HID interface, and the pad sends key 1 on its keyboard
+/// interface and key 2 on the second one, so reading only one misses a key.
 #[cfg(target_os = "linux")]
-fn open_opad_evdev() -> Option<evdev::Device> {
+fn open_opad_evdevs(codes: &[Option<evdev::KeyCode>]) -> Vec<evdev::Device> {
     static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let found = find_opad_evdev();
-    if found.is_none() && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+    let found: Vec<evdev::Device> = evdev::enumerate()
+        .map(|(_, dev)| dev)
+        .filter(|dev| {
+            let id = dev.input_id();
+            let keys = dev.supported_keys();
+            reads_pad_keys(
+                id.vendor(),
+                id.product(),
+                |code| keys.is_some_and(|k| k.contains(code)),
+                codes,
+            )
+        })
+        .collect();
+    if found.is_empty() && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         tracing::warn!(
             "Cannot open the OPad's input device, so switch diagnostics see no presses. \
              Is the pad plugged in and 70-opad.rules installed (it grants access to it)?"
@@ -208,56 +230,36 @@ fn open_opad_evdev() -> Option<evdev::Device> {
     found
 }
 
+/// Whether an input device is one of the pad's (its USB IDs; 0x4001 is
+/// release-candidate firmware before it had OPad's own PID) and reports one
+/// of the bound keys: its mouse and media collections do not
 #[cfg(target_os = "linux")]
-fn find_opad_evdev() -> Option<evdev::Device> {
-    if let Ok(entries) = std::fs::read_dir("/dev/input/by-id") {
-        let mut candidates = Vec::new();
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let lower = name.to_lowercase();
-            if lower.contains("opad") {
-                if lower.contains("event-kbd") {
-                    if let Ok(dev) = evdev::Device::open(entry.path()) {
-                        return Some(dev);
-                    }
-                }
-                candidates.push(entry.path());
-            }
-        }
-        for path in candidates {
-            if let Ok(dev) = evdev::Device::open(path) {
-                return Some(dev);
-            }
-        }
-    }
-
-    for (_path, dev) in evdev::enumerate() {
-        let id = dev.input_id();
-        // 0x4001: release-candidate firmware before it had OPad's own PID
-        if id.vendor() == 0x303a && matches!(id.product(), 0x8415 | 0x4001) {
-            return Some(dev);
-        }
-    }
-
-    None
+fn reads_pad_keys(
+    vendor: u16,
+    product: u16,
+    reports: impl Fn(evdev::KeyCode) -> bool,
+    codes: &[Option<evdev::KeyCode>],
+) -> bool {
+    vendor == 0x303a
+        && matches!(product, 0x8415 | 0x4001)
+        && codes.iter().flatten().any(|c| reports(*c))
 }
 
-/// Every press and release of the two keys on the pad's input device, in
+/// Every press and release of the keys on the pad's input devices, in
 /// order and stamped with the kernel's own event time. Reading the key state
 /// every few ms instead lost a 5 ms ghost tap and its 5 ms gap between two
 /// reads, so the chatter check never saw it.
 #[cfg(target_os = "linux")]
 fn linux_key_events(
-    k1_str: &str,
-    k2_str: &str,
+    keys: &[String; 3],
     tx: &tokio::sync::mpsc::UnboundedSender<DiagnosticsMessage>,
 ) {
     use std::time::SystemTime;
-    let codes = [char_to_evdev_key(k1_str), char_to_evdev_key(k2_str)];
-    let mut dev: Option<evdev::Device> = None;
+    let codes = keys.each_ref().map(|k| char_to_evdev_key(k));
+    let mut devs: Vec<evdev::Device> = Vec::new();
     let mut last_scan: Option<Instant> = None;
-    let mut last: [Option<bool>; 2] = [None, None];
-    let send = |i: usize, is_down: bool, at: Instant, last: &mut [Option<bool>; 2]| {
+    let mut last: [Option<bool>; 3] = [None; 3];
+    let send = |i: usize, is_down: bool, at: Instant, last: &mut [Option<bool>; 3]| {
         if last[i] != Some(is_down) {
             last[i] = Some(is_down);
             let _ = tx.send(DiagnosticsMessage::KeyEvent {
@@ -268,42 +270,53 @@ fn linux_key_events(
         }
     };
     while !tx.is_closed() {
-        if dev.is_none() && !last_scan.is_some_and(|t| t.elapsed() < EVDEV_RESCAN_INTERVAL) {
+        if devs.is_empty() && !last_scan.is_some_and(|t| t.elapsed() < EVDEV_RESCAN_INTERVAL) {
             last_scan = Some(Instant::now());
-            dev = open_opad_evdev().filter(|d| d.set_nonblocking(true).is_ok());
-            // The first reading of each key is always sent
-            if let Some(keys) = dev.as_ref().and_then(|d| d.get_key_state().ok()) {
+            devs = open_opad_evdevs(&codes);
+            devs.retain(|d| d.set_nonblocking(true).is_ok());
+            // The first reading of each key is always sent: down on any device
+            if !devs.is_empty() {
+                let states: Vec<_> = devs.iter().filter_map(|d| d.get_key_state().ok()).collect();
                 for (i, code) in codes.iter().enumerate() {
                     if let Some(code) = code {
-                        send(i, keys.contains(*code), Instant::now(), &mut last);
+                        let down = states.iter().any(|k| k.contains(*code));
+                        send(i, down, Instant::now(), &mut last);
                     }
                 }
             }
         }
-        let lost = dev.as_mut().is_some_and(|d| match d.fetch_events() {
-            Ok(events) => {
-                let (now, wall) = (Instant::now(), SystemTime::now());
-                for ev in events {
-                    let evdev::EventSummary::Key(_, code, value) = ev.destructure() else {
-                        continue;
-                    };
-                    if value == 2 {
-                        continue; // autorepeat
-                    }
-                    let age = wall.duration_since(ev.timestamp()).unwrap_or_default();
-                    let at = now.checked_sub(age).unwrap_or(now);
-                    for (i, c) in codes.iter().enumerate() {
-                        if *c == Some(code) {
-                            send(i, value == 1, at, &mut last);
+        // Each device's events since the last look, merged in kernel time
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        let mut changes: Vec<(Instant, usize, bool)> = Vec::new();
+        let mut lost = false;
+        for dev in &mut devs {
+            match dev.fetch_events() {
+                Ok(events) => {
+                    for ev in events {
+                        let evdev::EventSummary::Key(_, code, value) = ev.destructure() else {
+                            continue;
+                        };
+                        if value == 2 {
+                            continue; // autorepeat
+                        }
+                        let age = wall.duration_since(ev.timestamp()).unwrap_or_default();
+                        let at = now.checked_sub(age).unwrap_or(now);
+                        for (i, c) in codes.iter().enumerate() {
+                            if *c == Some(code) {
+                                changes.push((at, i, value == 1));
+                            }
                         }
                     }
                 }
-                false
+                Err(e) => lost |= e.kind() != std::io::ErrorKind::WouldBlock,
             }
-            Err(e) => e.kind() != std::io::ErrorKind::WouldBlock,
-        });
+        }
+        changes.sort_by_key(|(at, ..)| *at);
+        for (at, i, is_down) in changes {
+            send(i, is_down, at, &mut last);
+        }
         if lost {
-            dev = None; // unplugged: look for it again
+            devs.clear(); // unplugged: look for it again
         }
         std::thread::sleep(SWITCH_POLL_INTERVAL);
     }
@@ -311,11 +324,8 @@ fn linux_key_events(
 
 /// Whether each key is down, from the global async key state
 #[cfg(windows)]
-fn switch_states(k1_str: &str, k2_str: &str) -> [Option<bool>; 2] {
-    [
-        char_to_vk(k1_str).map(is_key_down),
-        char_to_vk(k2_str).map(is_key_down),
-    ]
+fn switch_states(keys: &[String; 3]) -> [Option<bool>; 3] {
+    keys.each_ref().map(|k| char_to_vk(k).map(is_key_down))
 }
 
 /// How often the switch tester samples the keys (Windows), or collects the
@@ -332,21 +342,21 @@ const SWITCH_POLL_INTERVAL: Duration = Duration::from_millis(4);
 /// is dropped.
 #[cfg(any(windows, target_os = "linux"))]
 pub fn switch_input_stream(
-    keys: &(String, String),
+    keys: &[String; 3],
 ) -> impl futures_util::Stream<Item = DiagnosticsMessage> {
-    let (k1, k2) = keys.clone();
+    let keys = keys.clone();
     iced::stream::channel(
         64,
         move |mut output: iced::futures::channel::mpsc::Sender<DiagnosticsMessage>| async move {
             use iced::futures::SinkExt;
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             #[cfg(target_os = "linux")]
-            std::thread::spawn(move || linux_key_events(&k1, &k2, &tx));
+            std::thread::spawn(move || linux_key_events(&keys, &tx));
             #[cfg(windows)]
             std::thread::spawn(move || {
-                let mut last: [Option<bool>; 2] = [None, None];
+                let mut last: [Option<bool>; 3] = [None; 3];
                 while !tx.is_closed() {
-                    let now = switch_states(&k1, &k2);
+                    let now = switch_states(&keys);
                     for (i, state) in now.into_iter().enumerate() {
                         if let Some(is_down) = state {
                             if last[i] != Some(is_down) {
@@ -1934,5 +1944,47 @@ mod beep_tests {
         // 40 ms of 16-bit mono at 44.1 kHz
         assert_eq!(u32_at(40), 1764 * 2);
         assert_eq!(wav.len(), 44 + 1764 * 2);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use evdev::KeyCode;
+
+    #[test]
+    fn every_pad_interface_with_a_bound_key_is_read() {
+        let codes = [Some(KeyCode::KEY_Z), Some(KeyCode::KEY_X), None];
+        // Interface 0's keyboard (key 1) and interface 3's (key 2): both
+        let kbd = |c: KeyCode| (KeyCode::KEY_A.code()..=KeyCode::KEY_Z.code()).contains(&c.code());
+        assert!(reads_pad_keys(0x303a, 0x8415, kbd, &codes));
+        // The release-candidate PID too
+        assert!(reads_pad_keys(0x303a, 0x4001, kbd, &codes));
+        // The same interface's mouse or consumer collection reports no letter
+        assert!(!reads_pad_keys(0x303a, 0x8415, |_| false, &codes));
+        // Another device, even with the same keys
+        assert!(!reads_pad_keys(0x303a, 0x1001, kbd, &codes));
+        assert!(!reads_pad_keys(0x046d, 0x8415, kbd, &codes));
+        // Key 3 alone is enough
+        let only_c = |c: KeyCode| c == KeyCode::KEY_C;
+        assert!(!reads_pad_keys(0x303a, 0x8415, only_c, &codes));
+        let with_k3 = [
+            Some(KeyCode::KEY_Z),
+            Some(KeyCode::KEY_X),
+            Some(KeyCode::KEY_C),
+        ];
+        assert!(reads_pad_keys(0x303a, 0x8415, only_c, &with_k3));
+    }
+
+    #[test]
+    fn key_three_is_watched_only_on_a_three_key_pad() {
+        assert_eq!(
+            watched_keys(["Z", "X", "C"], 2),
+            ["Z".to_string(), "X".to_string(), String::new()]
+        );
+        assert_eq!(
+            watched_keys(["Z", "X", "C"], 3),
+            ["Z".to_string(), "X".to_string(), "C".to_string()]
+        );
     }
 }
