@@ -16,7 +16,16 @@ esp_err_t nvs_storage_init(void)
 #endif
 
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    if (err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        // Written by a firmware built with a newer ESP-IDF NVS format: this is
+        // an older image (an update that rolled back, or a downgrade). Erasing
+        // would lose the counters, owner and calibration the newer one keeps
+        // using, so run from RAM and leave NVS as it is (review F7-10).
+        ESP_LOGE(TAG, "NVS was written by a newer firmware: not touching it (RAM-only this boot)");
+        diag_record(DIAG_EVENT_NVS_INIT_FAILED, 3 /* ERROR */, (uint32_t)err, 0);
+        return err;
+    }
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES) {
         ESP_LOGW(TAG, "Erasing corrupted/outdated NVS flash...");
         diag_record(DIAG_EVENT_NVS_ERASED, 2 /* WARN */, 0, 0);
         err = nvs_flash_erase();

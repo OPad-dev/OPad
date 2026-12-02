@@ -46,6 +46,8 @@ Until the repository variable `SIGNING_ENABLED` is `true`, nothing is signed and
 | Firmware `firmware-vX.Y.Z` | `opad-firmware.bin` (the OTA image), `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin` and `opad-assets.bin` (for a full recovery flash) | [release-firmware.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/release-firmware.yml) in `espressif/idf:v5.5.2` |
 | tosu `tosu-v<version>-r<n>` | tosu for Linux and Windows | [release-tosu.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/release-tosu.yml) |
 
+A firmware built with a newer ESP-IDF can write NVS in a newer page format. An older image (a trial boot that rolled back, a downgrade) then finds `ESP_ERR_NVS_NEW_VERSION_FOUND` and runs from RAM without erasing ([nvs_storage.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/config/nvs_storage.c)): its counters, owner and calibration are not there until the newer firmware is back. Before moving the firmware to a new ESP-IDF major or minor version, check its NVS format notes, and say in the release notes when a downgrade would lose access to them.
+
 `opad-setup.exe` is only the installer's name inside the build; the release asset is renamed. App release notes start with which file to download ([release_notes.sh](https://github.com/OPad-dev/OPad/blob/main/scripts/release/release_notes.sh)). There is no `SHA256SUMS` file, because GitHub shows each asset's SHA-256. What only the lab and the AUR need (`FILES.sha256`, the `opad-bin` PKGBUILD and `.SRCINFO`) is the run's `release-extras-<tag>` workflow artifact, not a release asset.
 
 With `SIGNING_ENABLED`:
