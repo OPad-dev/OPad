@@ -30,15 +30,56 @@ fn socket_path_from(xdg_runtime_dir: Option<String>) -> PathBuf {
     }
 }
 
-/// Opens a client connection to the daemon, without handshaking
+/// Opens a client connection to the daemon, without handshaking. The other
+/// end must run as this user: another user's process holding the socket
+/// path is not this user's daemon (D6-03).
 pub async fn connect<P: AsRef<Path>>(path: P) -> Result<IpcStream, IpcError> {
-    IpcStream::connect(path.as_ref()).await.map_err(|e| {
+    let stream = IpcStream::connect(path.as_ref()).await.map_err(|e| {
         IpcError::NotConnected(format!(
             "Failed to connect to {}: {}",
             path.as_ref().display(),
             e
         ))
-    })
+    })?;
+    let ours = rustix::process::getuid().as_raw();
+    match stream.peer_cred() {
+        Ok(cred) if cred.uid() == ours => Ok(stream),
+        Ok(cred) => Err(IpcError::NotConnected(format!(
+            "{} is served by another user (uid {}), not this user's OPad",
+            path.as_ref().display(),
+            cred.uid()
+        ))),
+        Err(e) => Err(IpcError::NotConnected(format!(
+            "Cannot tell who serves {}: {e}",
+            path.as_ref().display()
+        ))),
+    }
+}
+
+/// The socket's directory is a real directory of this user's, not a symlink
+/// and not someone else's
+fn check_private_dir(dir: &Path) -> Result<(), IpcError> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.is_dir() {
+        return Err(IpcError::Io(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("Path {} exists and is not a directory", dir.display()),
+        )));
+    }
+    let current_uid = rustix::process::getuid().as_raw();
+    if meta.uid() != current_uid {
+        return Err(IpcError::Io(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "Directory {} is owned by UID {}, expected UID {}",
+                dir.display(),
+                meta.uid(),
+                current_uid
+            ),
+        )));
+    }
+    Ok(())
 }
 
 /// Accepts client connections for the daemon
@@ -62,32 +103,27 @@ pub fn create_listener<P: AsRef<Path>>(path: P) -> Result<IpcListener, IpcError>
     let p = path.as_ref();
     if let Some(parent) = p.parent() {
         let is_system_tmp_or_root = parent == Path::new("/tmp") || parent == Path::new("/");
-        let current_uid = rustix::process::getuid().as_raw();
-        if parent.exists() {
-            if !is_system_tmp_or_root {
-                let meta = std::fs::symlink_metadata(parent)?;
-                if !meta.is_dir() {
-                    return Err(IpcError::Io(std::io::Error::new(
-                        std::io::ErrorKind::AlreadyExists,
-                        format!("Path {} exists and is not a directory", parent.display()),
-                    )));
+        if !is_system_tmp_or_root {
+            // create_dir, not create_dir_all: a directory someone else made
+            // between a check and the create is not taken for ours. Existing
+            // or new, it is checked the same way, and a failed chmod fails
+            // the start rather than leaving it open to others (D6-03).
+            match std::fs::create_dir(parent) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    std::fs::create_dir_all(parent)?
                 }
-                if meta.uid() != current_uid {
-                    return Err(IpcError::Io(std::io::Error::new(
-                        std::io::ErrorKind::PermissionDenied,
-                        format!(
-                            "Directory {} is owned by UID {}, expected UID {}",
-                            parent.display(),
-                            meta.uid(),
-                            current_uid
-                        ),
-                    )));
-                }
-                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+                Err(e) => return Err(e.into()),
             }
-        } else {
-            std::fs::create_dir_all(parent)?;
-            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            check_private_dir(parent)?;
+            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+            if std::fs::symlink_metadata(parent)?.mode() & 0o077 != 0 {
+                return Err(IpcError::Io(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("{} is open to other users", parent.display()),
+                )));
+            }
         }
     }
 
@@ -110,6 +146,30 @@ pub fn create_listener<P: AsRef<Path>>(path: P) -> Result<IpcListener, IpcError>
 mod tests {
     use super::socket_path_from;
     use std::path::PathBuf;
+
+    /// D6-03: a socket directory left open to others is closed, a symlinked
+    /// one is refused, and a client talks to a daemon of its own user
+    #[tokio::test]
+    async fn the_socket_directory_is_private_and_the_daemon_ours() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let open = root.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let sock = open.join("daemon.sock");
+        let listener = super::create_listener(&sock).unwrap();
+        let mode = std::fs::metadata(&open).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let accept = tokio::spawn(async move { listener.accept().await });
+        super::connect(&sock).await.unwrap();
+        accept.await.unwrap().unwrap();
+
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+        assert!(super::create_listener(link.join("daemon.sock")).is_err());
+    }
 
     #[test]
     fn an_empty_xdg_runtime_dir_is_treated_as_unset() {

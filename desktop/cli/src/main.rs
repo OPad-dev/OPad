@@ -1283,6 +1283,12 @@ async fn run(action: Action) -> Result<()> {
             // An app update goes beside the running image, which stays
             // there to fall back to (see flash::plan_app_update)
             let mut target_slot = None;
+            // A directory of this run's own for the generated otadata, not a
+            // fixed name in the shared /tmp (D1-14); kept until the flash ends
+            let scratch = tempfile::Builder::new()
+                .prefix("opadctl-flash-")
+                .tempdir()
+                .context("Cannot create a temporary directory for the flash")?;
             if !full {
                 let mut running = running_slot(stream.as_mut()).await;
                 if running.is_none() && stream.is_none() {
@@ -1298,8 +1304,7 @@ async fn run(action: Action) -> Result<()> {
                         .flatten();
                     }
                 }
-                let plan =
-                    flash::plan_app_update(&app_image, running.as_deref(), &std::env::temp_dir())?;
+                let plan = flash::plan_app_update(&app_image, running.as_deref(), scratch.path())?;
                 images = plan.images;
                 target_slot = plan.target_slot;
                 match target_slot {

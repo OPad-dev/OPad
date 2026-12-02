@@ -11,6 +11,7 @@ name = "opadctl"
 path = "src/main.rs"
 
 [dependencies]
+tempfile = "3"
 tokio.workspace = true
 clap.workspace = true
 anyhow.workspace = true
