@@ -35,6 +35,9 @@ PNPM ?= pnpm
 # tosu source build configuration (B-4)
 TOSU_REPO ?= https://github.com/KotRikD/tosu.git
 TOSU_VERSION ?= v4.26.2
+# The commit TOSU_VERSION names upstream, checked after every clone: a tag
+# can be moved, a commit cannot (D3-14). Change both together.
+TOSU_COMMIT ?= b21b4526d8db9ce124f5a8bf475ef5421837f5b7
 TOSU_SRC_DIR ?= build/tosu-src
 TOSU_BUILD_DIR ?= build/tosu
 # 1: standalone tosu binary via @yao-pkg/pkg (downloads a Node 24 base binary
@@ -113,6 +116,8 @@ tosu:
 		echo "Cloning tosu source ($(TOSU_VERSION)) from $(TOSU_REPO)..."; \
 		git clone --depth 1 --branch $(TOSU_VERSION) $(TOSU_REPO) $(TOSU_SRC_DIR); \
 	fi
+	@test "$$(git -C $(TOSU_SRC_DIR) rev-parse HEAD)" = "$(TOSU_COMMIT)" || \
+		{ echo "$(TOSU_SRC_DIR) is not at $(TOSU_VERSION) ($(TOSU_COMMIT)); remove it to clone again" >&2; exit 1; }
 	@echo "Building tosu from source..."
 ifeq ($(TOSU_STANDALONE)$(TOSU_PORTABLE),11)
 	@mkdir -p build/zigcc
@@ -165,6 +170,8 @@ tosu-source:
 	fi
 	@test "$$(git -C $(TOSU_SRC_DIR) describe --tags --exact-match)" = "$(TOSU_VERSION)" || \
 		{ echo "$(TOSU_SRC_DIR) is not at $(TOSU_VERSION)" >&2; exit 1; }
+	@test "$$(git -C $(TOSU_SRC_DIR) rev-parse HEAD)" = "$(TOSU_COMMIT)" || \
+		{ echo "$(TOSU_SRC_DIR) is not at $(TOSU_VERSION) ($(TOSU_COMMIT))" >&2; exit 1; }
 	@mkdir -p "$(dir $(TOSU_SOURCE_TARBALL))"
 	git -C $(TOSU_SRC_DIR) archive --format=tar.gz --prefix=tosu-$(TOSU_VERSION:v%=%)/ \
 		-o "$(abspath $(TOSU_SOURCE_TARBALL))" $(TOSU_VERSION)
@@ -303,6 +310,9 @@ feed-local:
 # checksummed: opadctl and the updater drive it, and a different version once
 # silently stopped resetting the S3 out of download mode.
 ESPFLASH_VERSION ?= 4.6.0
+# The commit v$(ESPFLASH_VERSION) names upstream: the releases build espflash
+# from source and check it after cloning (X1-30). Change both together.
+ESPFLASH_COMMIT ?= c1fb39939c1b5880b2aec7f43063f19689d5b00a
 ESPFLASH_SHA256 ?= c4fcfa32ddc3155608f003a230e6f3c184eff9641ec9cfa8eb54f1b515d403e7
 ESPFLASH_DIR ?= build/espflash
 espflash:

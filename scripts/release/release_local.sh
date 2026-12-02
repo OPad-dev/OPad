@@ -90,8 +90,11 @@ if [ "${WINDOWS}" = 1 ]; then
     # espflash: the pinned version, built with the static C runtime as in CI
     # (upstream's .exe needs vcruntime140.dll, which a clean Windows lacks)
     ESPFLASH_VERSION="$(sed -n 's/^ESPFLASH_VERSION ?= //p' Makefile)"
+    ESPFLASH_COMMIT="$(sed -n 's/^ESPFLASH_COMMIT ?= //p' Makefile)"
     [ -d build/espflash-src-win ] || git clone --depth 1 --branch "v${ESPFLASH_VERSION}" \
         https://github.com/esp-rs/espflash.git build/espflash-src-win
+    [ "$(git -C build/espflash-src-win rev-parse HEAD)" = "${ESPFLASH_COMMIT}" ] || \
+        { echo "build/espflash-src-win is not at espflash v${ESPFLASH_VERSION} (${ESPFLASH_COMMIT})" >&2; exit 1; }
     docker run --rm -v "${REPO_ROOT}:${REPO_ROOT}" -w "${REPO_ROOT}/build/espflash-src-win" \
         -e XWIN_ACCEPT_LICENSE=1 opad-build-windows \
         cargo xwin build --release --locked -p espflash --target x86_64-pc-windows-msvc

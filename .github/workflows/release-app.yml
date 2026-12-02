@@ -39,6 +39,9 @@ concurrency:
 
 env:
   ESPFLASH_VERSION: "4.6.0"
+  # The commit v4.6.0 names upstream, checked after cloning (X1-30); the
+  # same as ESPFLASH_COMMIT in the Makefile
+  ESPFLASH_COMMIT: "c1fb39939c1b5880b2aec7f43063f19689d5b00a"
   APPIMAGETOOL_VERSION: "1.9.1"
   APPIMAGETOOL_SHA256: "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
   # The Designer must draw with the firmware's real LVGL, never the stub
@@ -55,25 +58,33 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+    # The tag reaches the shell through the environment, never pasted into
+    # the script, and only once it is a v<SemVer> tag (X1-10)
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Tag is v<SemVer>
+        run: |
+          semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
+          [[ "$TAG" =~ ^v${semver}$ ]] || { echo "tag must be v<SemVer>" >&2; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - name: Check versions
         run: |
-          out="$(python3 scripts/release/check_versions.py --tag "${{ inputs.tag }}")"
+          out="$(python3 scripts/release/check_versions.py --tag "$TAG")"
           echo "$out"
-          grep -qx 'component=app' <<<"$out" || { echo "${{ inputs.tag }} is not an app tag" >&2; exit 1; }
+          grep -qx 'component=app' <<<"$out" || { echo "$TAG is not an app tag" >&2; exit 1; }
 
       - name: Version and channel
         id: v
         env:
           SIGNING_ENABLED: ${{ vars.SIGNING_ENABLED }}
         run: |
-          version="${{ inputs.tag }}"
-          version="${version#v}"
+          version="${TAG#v}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           # A SemVer pre-release is a pre-release; so is everything until
           # releases are signed (§5.4)
@@ -90,7 +101,7 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -103,23 +114,23 @@ jobs:
             libxkbcommon-dev libwayland-dev libfontconfig1-dev libdbus-1-dev \
             binutils rpm cpio file unzip
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Install cargo tools
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-deb,cargo-generate-rpm,cargo-zigbuild,cargo-about
 
       - name: Setup Zig
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.13.0
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 9
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -154,6 +165,7 @@ jobs:
       - name: Build espflash against glibc 2.31
         run: |
           git clone --depth 1 --branch "v${ESPFLASH_VERSION}" https://github.com/esp-rs/espflash.git build/espflash-src
+          test "$(git -C build/espflash-src rev-parse HEAD)" = "$ESPFLASH_COMMIT" || { echo "espflash v${ESPFLASH_VERSION} is not at $ESPFLASH_COMMIT" >&2; exit 1; }
           (cd build/espflash-src && cargo zigbuild --release --locked -p espflash \
             --target x86_64-unknown-linux-gnu.2.31)
           mkdir -p build/espflash
@@ -241,7 +253,7 @@ jobs:
           mv dist/Source-*.tar.gz out/
           ls -l out
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: out/*
@@ -255,7 +267,7 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -263,15 +275,15 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 9
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -279,7 +291,9 @@ jobs:
         shell: bash
         run: |
           tosu_version="$(sed -n 's/^TOSU_VERSION ?= //p' Makefile)"
+          tosu_commit="$(sed -n 's/^TOSU_COMMIT ?= //p' Makefile)"
           git clone --depth 1 --branch "${tosu_version}" https://github.com/KotRikD/tosu.git build/tosu-src
+          test "$(git -C build/tosu-src rev-parse HEAD)" = "${tosu_commit}" || { echo "tosu ${tosu_version} is not at ${tosu_commit}" >&2; exit 1; }
           (cd build/tosu-src && pnpm install --frozen-lockfile && pnpm --filter tosu run compile:win)
           mkdir -p build/tosu
           cp build/tosu-src/packages/tosu/dist/tosu.exe build/tosu/
@@ -295,7 +309,7 @@ jobs:
         run: cargo build --release --locked --bins --manifest-path desktop/Cargo.toml
 
       - name: Install cargo-about
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-about
 
@@ -316,6 +330,7 @@ jobs:
         shell: bash
         run: |
           git clone --depth 1 --branch "v${ESPFLASH_VERSION}" https://github.com/esp-rs/espflash.git build/espflash-src
+          test "$(git -C build/espflash-src rev-parse HEAD)" = "$ESPFLASH_COMMIT" || { echo "espflash v${ESPFLASH_VERSION} is not at $ESPFLASH_COMMIT" >&2; exit 1; }
           (cd build/espflash-src && cargo build --release --locked -p espflash)
           cp build/espflash-src/target/release/espflash.exe desktop/target/release/
 
@@ -336,7 +351,7 @@ jobs:
       # programs are signed in a job of their own first, so this job, which
       # ran every third-party build script, never holds the SignPath token
       - name: Upload the programs for the installer
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-build
           path: |
@@ -357,7 +372,7 @@ jobs:
       - name: Upload the programs for signing
         id: unsigned-bins
         if: vars.SIGNING_ENABLED == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-programs
           path: to-sign/*.exe
@@ -377,7 +392,7 @@ jobs:
       actions: read
     steps:
       - name: Sign the programs (SignPath)
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -388,7 +403,7 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: signed-programs
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-programs
           path: signed-programs/*.exe
@@ -406,7 +421,7 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -414,12 +429,12 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-build
           path: .
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: vars.SIGNING_ENABLED == 'true'
         with:
           name: signed-programs
@@ -456,12 +471,12 @@ jobs:
       - name: Upload the installer for signing
         id: unsigned-installer
         if: vars.SIGNING_ENABLED == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-installer
           path: out/OPad-Windows-Setup-*.exe
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: |
@@ -477,13 +492,13 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows
           path: out
 
       - name: Sign the installer (SignPath)
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -494,7 +509,7 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: out
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: |
@@ -511,7 +526,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux
           path: out
@@ -538,7 +553,7 @@ jobs:
             --addsign out/*.rpm
           rpm -qpi out/*.rpm | grep -i '^Signature'
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: out/*
@@ -564,12 +579,12 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       PRERELEASE: ${{ needs.check.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "{linux,windows}"
           path: staging
@@ -620,7 +635,7 @@ jobs:
       # What only the lab (scripts/lab/lab-install.ps1 finds it by name) and
       # the AUR push need, kept off the release. GitHub shows every asset's
       # SHA-256 itself, so there is no SHA256SUMS either.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-extras-${{ inputs.tag }}
           path: extras/
@@ -634,7 +649,7 @@ jobs:
       # commit (gh attestation verify). Needs a public repository.
       - name: Build provenance
         if: vars.SIGNING_ENABLED == 'true'
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: staging/*
 
@@ -693,4 +708,4 @@ jobs:
     steps:
       - name: Deploy the feed the lab tested
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -8,6 +8,7 @@ set -euo pipefail
 
 : "${OUT:?}" "${VERSION:?}"
 ESPFLASH_VERSION="${ESPFLASH_VERSION:-4.6.0}"
+ESPFLASH_COMMIT="${ESPFLASH_COMMIT:-$(sed -n 's/^ESPFLASH_COMMIT ?= //p' Makefile)}"
 export OPAD_REQUIRE_UI_PREVIEW=1
 
 make tosu
@@ -24,6 +25,8 @@ cp desktop/target/x86_64-unknown-linux-gnu/release/{opad-daemon,opad-gui,opadctl
 if [ ! -x build/espflash/espflash ]; then
     rm -rf build/espflash-src
     git clone --depth 1 --branch "v${ESPFLASH_VERSION}" https://github.com/esp-rs/espflash.git build/espflash-src
+    [ "$(git -C build/espflash-src rev-parse HEAD)" = "${ESPFLASH_COMMIT}" ] || \
+        { echo "espflash v${ESPFLASH_VERSION} is not at ${ESPFLASH_COMMIT}" >&2; exit 1; }
     (cd build/espflash-src && cargo zigbuild --release --locked -p espflash --target x86_64-unknown-linux-gnu.2.31)
     mkdir -p build/espflash
     install -m 755 build/espflash-src/target/x86_64-unknown-linux-gnu/release/espflash build/espflash/espflash
