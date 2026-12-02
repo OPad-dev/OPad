@@ -1111,7 +1111,7 @@ static void on_frame_received(const uint8_t *payload, size_t payload_len, void *
     }
 }
 
-// A partial frame the host stopped sending half a second ago will never complete
+// Which framings a frame may arrive in: any until the host's is known
 static frame_accept_t current_accept(void)
 {
     if (!s_host_framing_known) {
@@ -1120,8 +1120,7 @@ static frame_accept_t current_accept(void)
     return s_host_framing == FRAME_FORMAT_LEGACY ? FRAME_ACCEPT_LEGACY : FRAME_ACCEPT_MARKED;
 }
 
-static void on_frame_received(const uint8_t *payload, size_t payload_len, void *user_data);
-
+// A partial frame the host stopped sending half a second ago will never complete
 static void expire_stale_partial(int64_t now)
 {
     if (frame_parser_stale(&s_parser, now, RX_STALE_US)) {

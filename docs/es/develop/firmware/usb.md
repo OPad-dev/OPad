@@ -27,6 +27,9 @@ Declarados en [/firmware/main/usb/usb_descriptors.c](https://github.com/OPad-dev
 - **BOS + MS OS 2.0** (`opad_usb_bos_desc`, `opad_usb_ms_os_20_desc`, servidos desde `tud_vendor_control_xfer_cb`): `FriendlyName = "OPad"` en la interfaz 1, para que Windows muestre `OPad (COMx)` sin INF.
 - **Protecciones de compilación**: `_Static_assert(CFG_TUD_HID >= HID_INSTANCE_MEDIA + 1)` y `_Static_assert(CFG_TUD_CDC >= 1)`. Un `firmware/sdkconfig` obsoleto con una interfaz HID de menos generó una vez un pad que el host rechazaba (`can't set config #1, error -32`).
 - `bcdDevice` se incrementa cuando cambian las interfaces para que Windows vuelva a leer los descriptores que tiene en caché (1.0.1 añadió la interfaz multimedia, 1.0.2 puso en ella la Key 2).
+- **Protocolo de arranque**: solo la interfaz 0 es un teclado de arranque. Un anfitrión que lee los teclados en protocolo de arranque (la configuración de una BIOS o UEFI, algunos KVM) ve la Key 1 y la tecla de la pantalla táctil, no la Key 2 ni una Key 3 enviada por la interfaz 3. No es un caso de osu!.
+- **Sin despertar remoto**: los atributos de la configuración son 0, así que una tecla nunca despierta un PC dormido (una pulsación accidental en la mesa no debería).
+- **8000 Hz no es un ajuste del firmware**: el USB OTG del S3 es solo full speed, cuyos endpoints de interrupción se sondean como mucho una vez por trama de 1 ms. Un chip high speed también obligaría a revisar estas suposiciones de 1 ms: el umbral de 1000 µs de `latency_stats.c`, la espera de "hasta 1 ms" por endpoint de `usb_hid.c` y el razonamiento de los endpoints separados de arriba (el mínimo de 500 µs del antirrebote serían cuatro sondeos). <!-- src: /firmware/main/usb/usb_descriptors.c#opad_usb_config_desc, /firmware/main/input/latency_stats.c -->
 
 ## Envío HID con endpoints separados (`usb_hid.c`)
 

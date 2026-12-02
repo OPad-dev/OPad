@@ -85,7 +85,7 @@ cd desktop && cargo check
 
 ### 5. A new host-to-pad message
 
-The firmware decides which framing an old or new host speaks from the first frame that decodes to a message it knows, and only `HostToDevice` payloads from `hello` (tag 2) to `cancel_he_calibration` (tag 20) count (the `msg.which_payload` range check in `on_frame_received` in [protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)). A new message outside that range is handled normally but is not evidence of the host's framing; `he_live_view` (tag 21) is already outside it, which is harmless because OPad hosts send `Hello` first. If a new message could be the first a host sends, widen the check.
+The firmware decides which framing an old or new host speaks from the first frame that decodes to a message it knows, and only `HostToDevice` payloads from `hello` (tag 2) to `ota_abort` (tag 25) count (the `msg.which_payload` range check in `on_frame_received` in [protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)); tag 5 is reserved, so a frame carrying it decodes with no payload and counts for nothing. A new message outside that range is handled normally but is not evidence of the host's framing, which is harmless because OPad hosts send `Hello` first. When you add a message, move the upper end of the check to it.
 
 ## Checking it
 

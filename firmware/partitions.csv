@@ -1,22 +1,18 @@
 # OPad partition table (§U-3a).
 #
-# Two OTA slots so the layout is in place before the OTA code lands (§U-3c).
-# Rewriting the table at 0x8000 needs a full serial reflash of every pad in the
-# field, which an OTA update cannot do, so it has to happen while the field is
-# still approximately empty.
+# The table is frozen: rewriting it at 0x8000 needs a full serial reflash
+# (opadctl flash --full) of every pad in the field, which an update cannot do.
 #
 # nvs stays at 0x9000 at its original 0x6000 size: the lifetime counters and the
 # owner_id blob (§W3-2) live there, and moving or resizing it would lose them.
-#
-# v1.0 ships flashed into ota_0 by espflash exactly as before; only the app's
-# offset moves, from 0x10000 to 0x20000.
 #
 # ota_0 and ota_1 keep their offsets and sizes: an app that writes the other
 # slot at a fixed 0x220000 (opad-device/src/flash.rs) must stay right for any
 # firmware. Everything added since goes after them, to the end of the 16 MB:
 #   coredump  the last crash, written by the panic handler
 #   assets    OPad's own screens and animations, replaced with the firmware
-#   user      the owner's animations; no firmware update writes it
+#   user      the owner's animations; no firmware update writes it, and no
+#             firmware reads it yet (reserved)
 # Both asset partitions hold an asset pack (main/assets/asset_pack.h). Their
 # type 0x40 is OPad's own: ESP-IDF leaves types 0x40-0xFE to the application,
 # and the subtype (0 OPad's, 1 the owner's) is ours to choose under it.

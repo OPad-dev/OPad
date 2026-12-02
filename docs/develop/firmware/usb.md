@@ -27,6 +27,9 @@ Declared in [/firmware/main/usb/usb_descriptors.c](https://github.com/OPad-dev/O
 - **BOS + MS OS 2.0** (`opad_usb_bos_desc`, `opad_usb_ms_os_20_desc`, served from `tud_vendor_control_xfer_cb`): `FriendlyName = "OPad"` on interface 1, so Windows shows `OPad (COMx)` with no INF.
 - **Build guards**: `_Static_assert(CFG_TUD_HID >= HID_INSTANCE_MEDIA + 1)` and `_Static_assert(CFG_TUD_CDC >= 1)`. A stale `firmware/sdkconfig` with one HID interface too few once built a pad the host refused (`can't set config #1, error -32`).
 - `bcdDevice` is bumped when the interfaces change so Windows re-reads its cached descriptors (1.0.1 added the media interface, 1.0.2 put Key 2 on it).
+- **Boot protocol**: only interface 0 is a boot keyboard. A host that reads keyboards in boot protocol (a BIOS or UEFI setup screen, some KVMs) sees Key 1 and the touchscreen key, not Key 2 or a Key 3 routed to interface 3. Not an osu! case.
+- **No remote wakeup**: the configuration's attributes are 0, so a key never wakes a sleeping PC (a stray press on the desk should not).
+- **8000 Hz is not a firmware setting**: the S3's USB OTG is full speed only, whose interrupt endpoints are polled at most once per 1 ms frame. A high-speed chip would also need these 1 ms assumptions revisited: the 1000 µs outlier line in `latency_stats.c`, the "up to 1 ms" endpoint wait in `usb_hid.c`, and the split-endpoint reasoning above (debounce's 500 µs minimum would be four polls). <!-- src: /firmware/main/usb/usb_descriptors.c#opad_usb_config_desc, /firmware/main/input/latency_stats.c -->
 
 ## Split-Endpoint HID Submission (`usb_hid.c`)
 

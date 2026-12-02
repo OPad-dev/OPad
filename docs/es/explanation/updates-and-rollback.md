@@ -53,13 +53,14 @@ flowchart TD
     M -- sí --> V["esp_ota_mark_app_valid_cancel_rollback()<br/>imagen conservada"]
     M -- "ningún anfitrión en el bus<br/>(un cargador)" --> W["sigue pendiente, sigue esperando"]
     W --> M
-    M -- "un anfitrión reinició el bus pero no<br/>lo configuró en 20 s" --> R["esp_restart()"]
+    W -- "desconectado o reiniciado" --> O
+    M -- "un anfitrión empezó a hablarle pero no<br/>lo configuró en 20 s" --> R["esp_restart()"]
     I -- "fallo antes de eso" --> R
     R --> O["Bootloader: sigue pendiente, marcar abortada,<br/>arrancar la ranura anterior"]
 ```
 
-- La ventana de 20 s (`IMAGE_CONFIRM_TIMEOUT_US`) empieza cuando se conecta un anfitrión (`tud_connected()`), no en el arranque.
-- En un cargador o una batería externa nunca se conecta un anfitrión, así que la imagen ni se confirma ni se revierte: sigue pendiente hasta la próxima vez que se conecte a un ordenador. Un teclado usado lejos de un PC nunca se revierte por falta de uno.
+- La ventana de 20 s (`IMAGE_CONFIRM_TIMEOUT_US`) empieza con la primera petición USB del anfitrión (`tud_connected()` pasa a verdadero con el primer paquete SETUP), no en el arranque ni al conectar.
+- En un cargador o una batería externa ningún anfitrión le habla, así que nada confirma la imagen mientras funciona ahí. El siguiente reinicio de cualquier tipo la revierte, y desconectar un teclado alimentado por el bus es uno: el bootloader marca como abortada una imagen que sigue a prueba al arrancar y arranca la ranura anterior. Por eso una actualización tiene que funcionar primero en un PC que la configure. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
 - Un bucle de fallos se revierte del mismo modo, porque cada fallo es un reinicio de una imagen sin confirmar.
 - Un reinicio pedido por el anfitrión espera a que la imagen esté confirmada (`image_confirmed()` en [runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)); si no, el propio reinicio la revertiría.
 

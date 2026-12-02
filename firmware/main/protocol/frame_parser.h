@@ -4,9 +4,8 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#ifndef PROTOCOL_MAX_FRAME_SIZE
+// The largest frame either side sends, header and CRC included
 #define PROTOCOL_MAX_FRAME_SIZE 8192
-#endif
 
 /*
  * Three framings, all with a 4-byte header:

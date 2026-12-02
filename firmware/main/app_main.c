@@ -34,18 +34,21 @@
 
 static const char *TAG = "app_main";
 
-// A new image has this long, once a host has reset the bus, to be configured
+// A new image has this long, from the host's first USB request, to be configured
 #define IMAGE_CONFIRM_TIMEOUT_US (20 * 1000 * 1000)
 
 /*
  * A freshly flashed image boots once as PENDING_VERIFY (opadctl writes it to
  * the other slot, see desktop/crates/opad-device/src/flash.rs). It is only
  * confirmed once the host has configured USB, so an image that boots but never
- * becomes a keyboard is rolled back: if a host resets the bus and does not
- * configure it within IMAGE_CONFIRM_TIMEOUT_US, restart, and the bootloader
- * boots the previous image. No host (a charger) leaves it pending; it is
- * confirmed when a host does configure it. A crash loop rolls back the same
- * way. Runs at the end of app_main, so everything has had its chance to start.
+ * becomes a keyboard is rolled back: if a host starts talking to it (its first
+ * SETUP packet: tud_connected) and does not configure it within
+ * IMAGE_CONFIRM_TIMEOUT_US, restart, and the bootloader boots the previous
+ * image. With no host (a charger) nothing confirms it, and the next reset of
+ * any kind (unplugging a bus-powered pad is one) rolls it back too: the
+ * bootloader marks an image still PENDING_VERIFY at boot as aborted. A crash
+ * loop rolls back the same way. Runs at the end of app_main, so everything
+ * has had its chance to start.
  */
 static void confirm_image_once_usb_works(void)
 {

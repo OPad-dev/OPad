@@ -1,5 +1,5 @@
 # UI performance test (main/diag/ui_perf_test.c), not a product build.
-# Combine with sdkconfig.uitest-psram and/or sdkconfig.uitest-fast.
+# Combine with sdkconfig.uitest-bigpool and/or sdkconfig.uitest-fast.
 CONFIG_OPAD_UI_PERF_TEST=y
 CONFIG_LV_USE_SYSMON=y
 CONFIG_LV_USE_PERF_MONITOR=y

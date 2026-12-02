@@ -49,7 +49,7 @@ menu "OPad Testing and Benchmark"
             result animation. LVGL's FPS/CPU and memory monitors stay on top.
             Host status from the daemon is ignored so it cannot end the fake
             map; do not run osu!/tosu meanwhile. Keys and touch keep working.
-            Combine with OPAD_LVGL_PSRAM to compare.
+            Turn OPAD_LVGL_PSRAM off to compare a pool in internal RAM.
 
     config OPAD_LVGL_PSRAM
         bool "LVGL memory pool in PSRAM"

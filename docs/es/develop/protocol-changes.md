@@ -85,7 +85,7 @@ cd desktop && cargo check
 
 ### 5. Un mensaje nuevo del anfitrión al teclado
 
-El firmware decide qué entramado habla un anfitrión antiguo o nuevo a partir de la primera trama que se decodifica como un mensaje que conoce, y solo cuentan las cargas `HostToDevice` desde `hello` (etiqueta 2) hasta `cancel_he_calibration` (etiqueta 20) (la comprobación de rango de `msg.which_payload` en `on_frame_received` en [protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)). Un mensaje nuevo fuera de ese rango se procesa con normalidad, pero no sirve como prueba del entramado del anfitrión; `he_live_view` (etiqueta 21) ya está fuera, lo que no hace daño porque los anfitriones de OPad envían `Hello` primero. Si un mensaje nuevo pudiera ser el primero que envía un anfitrión, amplía la comprobación.
+El firmware decide qué entramado habla un anfitrión antiguo o nuevo a partir de la primera trama que se decodifica como un mensaje que conoce, y solo cuentan las cargas `HostToDevice` desde `hello` (etiqueta 2) hasta `ota_abort` (etiqueta 25) (la comprobación de rango de `msg.which_payload` en `on_frame_received` en [protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)); la etiqueta 5 está reservada, así que una trama que la lleve se decodifica sin carga y no cuenta. Un mensaje nuevo fuera de ese rango se procesa con normalidad, pero no sirve como prueba del entramado del anfitrión, lo que no hace daño porque los anfitriones de OPad envían `Hello` primero. Cuando añadas un mensaje, mueve el extremo superior de la comprobación hasta él.
 
 ## Comprobarlo
 
