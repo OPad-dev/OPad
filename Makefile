@@ -351,6 +351,7 @@ check:
 	$(CARGO) clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
 	$(CARGO) test --manifest-path desktop/Cargo.toml
 	./firmware/test/host/run_tests.sh
+	sh packaging/linux/test/test_uninstall_cleanup.sh
 	python3 scripts/release/check_versions.py
 	@echo "✓ All checks passed!"
 

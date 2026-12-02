@@ -5,7 +5,7 @@ case "$1" in
     remove|purge)
         if command -v udevadm >/dev/null 2>&1; then
             udevadm control --reload-rules || true
-            udevadm trigger --subsystem-match=tty --subsystem-match=usb || true
+            udevadm trigger --subsystem-match=tty --subsystem-match=usb --subsystem-match=input || true
         fi
         rm -rf /usr/lib/opad /etc/opad
         # A conffile, which apt remove would otherwise keep until a purge

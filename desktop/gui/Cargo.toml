@@ -112,15 +112,13 @@ assets = [
     { source = "../../build/tosu/THIRD_PARTY_NOTICES.txt", dest = "/usr/lib/opad/tosu/THIRD_PARTY_NOTICES.txt", mode = "644" },
 ]
 post_install_script = """
-if [ $1 -ge 1 ]; then
-    if command -v udevadm >/dev/null 2>&1; then
-        udevadm control --reload-rules || true
-        udevadm trigger --subsystem-match=tty --subsystem-match=usb --subsystem-match=input || true
-    fi
-    # tosu reads osu!'s memory; under Yama ptrace_scope 1-2 that needs this
-    if [ -f /usr/lib/opad/tosu/tosu ] && command -v setcap >/dev/null 2>&1; then
-        setcap cap_sys_ptrace=eip /usr/lib/opad/tosu/tosu || true
-    fi
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules || true
+    udevadm trigger --subsystem-match=tty --subsystem-match=usb --subsystem-match=input || true
+fi
+# tosu reads osu!'s memory; under Yama ptrace_scope 1-2 that needs this
+if [ -f /usr/lib/opad/tosu/tosu ] && command -v setcap >/dev/null 2>&1; then
+    setcap cap_sys_ptrace=eip /usr/lib/opad/tosu/tosu || true
 fi
 """
 # $1 is 0 on an uninstall, 1 on an upgrade: only an uninstall cleans up
@@ -133,6 +131,8 @@ post_uninstall_script = """
 if [ $1 -eq 0 ]; then
     if command -v udevadm >/dev/null 2>&1; then
         udevadm control --reload-rules || true
+        # The pad's nodes lose the access the rule gave them, as on Debian
+        udevadm trigger --subsystem-match=tty --subsystem-match=usb --subsystem-match=input || true
     fi
     rm -rf /usr/lib/opad /etc/opad
 fi

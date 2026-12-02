@@ -35,6 +35,9 @@ job_rust() {
 
 job_firmware-host-tests() {
     ./firmware/test/host/run_tests.sh
+    # The packaging's shell scripts have host tests of their own (no job of
+    # their own: a fake home and passwd file, any user)
+    sh packaging/linux/test/test_uninstall_cleanup.sh
 }
 
 job_proto-check() {
