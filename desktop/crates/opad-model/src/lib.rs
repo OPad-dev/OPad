@@ -22,7 +22,6 @@ pub struct LatencyStats {
     pub p999_us: u32,
     pub max_us: u32,
     /// Key changes that waited for the next USB poll (endpoint busy) and were resent
-    #[serde(alias = "dropped_reports")]
     pub deferred_reports: u32,
 }
 

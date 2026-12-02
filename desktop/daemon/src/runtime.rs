@@ -187,8 +187,7 @@ impl DaemonState {
     }
 }
 
-/// DIAG_EVENT_NVS_ERASED in firmware/main/diag/diag.h
-const DIAG_EVENT_NVS_ERASED: u32 = 8;
+use opad_model::diag::DIAG_EVENT_NVS_ERASED;
 
 /// The four cases in the §W3-3 table
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

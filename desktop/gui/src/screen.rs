@@ -17,7 +17,7 @@ pub struct AnimChoice(pub u32);
 
 impl std::fmt::Display for AnimChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(result_anim::name(self.0))
+        f.write_str(&result_anim::name(self.0))
     }
 }
 

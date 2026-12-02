@@ -18,15 +18,18 @@ pub const CUSTOM_BASE: u32 = 128;
 /// The built-ins as the app lists them, in id order
 pub const BUILTINS: &[(u32, &str)] = &[(POP, "Pop"), (DROP, "Drop"), (BURST, "Burst")];
 
-/// Name of an animation id for the app ("None", "Pop", ...)
-pub fn name(id: u32) -> &'static str {
+/// Name of an animation id for the app ("None", "Pop", ...). An id below
+/// CUSTOM_BASE that this app does not know is a built-in of newer firmware,
+/// not a custom one (D7-I7).
+pub fn name(id: u32) -> std::borrow::Cow<'static, str> {
     if id == NONE {
-        return "None";
+        return "None".into();
     }
-    BUILTINS
-        .iter()
-        .find(|(b, _)| *b == id)
-        .map_or("Custom", |(_, n)| n)
+    match BUILTINS.iter().find(|(b, _)| *b == id) {
+        Some((_, n)) => (*n).into(),
+        None if id < CUSTOM_BASE => format!("Built-in #{id}").into(),
+        None => "Custom".into(),
+    }
 }
 
 /// What starts an animation. Grades only for now; full combo, PBs and PP
@@ -156,5 +159,6 @@ mod tests {
         assert_eq!(name(NONE), "None");
         assert_eq!(name(BURST), "Burst");
         assert_eq!(name(CUSTOM_BASE), "Custom");
+        assert_eq!(name(7), "Built-in #7");
     }
 }

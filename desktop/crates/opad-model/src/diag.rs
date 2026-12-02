@@ -1,6 +1,5 @@
 //! Diagnostic event IDs and human-readable event mapping (§24.2, P2-1)
 
-pub const DIAG_EVENT_NONE: u32 = 0;
 pub const DIAG_EVENT_BOOT: u32 = 1;
 pub const DIAG_EVENT_HID_MOUNTED: u32 = 2;
 pub const DIAG_EVENT_HID_UNMOUNTED: u32 = 3;
