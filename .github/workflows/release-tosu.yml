@@ -15,8 +15,10 @@ on:
         default: "1"
         type: string
 
+# Read-only by default: build jobs run third-party code, so only publish
+# gets a write token (X1-01)
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-tosu
@@ -32,6 +34,8 @@ jobs:
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Version and tag
         id: v
@@ -62,6 +66,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install system dependencies
         run: |
@@ -123,6 +129,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         with:
@@ -163,6 +171,8 @@ jobs:
       TARGET: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:

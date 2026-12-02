@@ -11,9 +11,9 @@ on:
   push:
     branches: [main]
 
+# Each job asks for what it needs (X1-01)
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: release-please
@@ -23,6 +23,9 @@ jobs:
   release-please:
     name: Release PRs
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       app_created: ${{ steps.release.outputs.release_created }}
       app_tag: ${{ steps.release.outputs.tag_name }}
@@ -44,6 +47,9 @@ jobs:
     name: Cargo.lock on the app release PR
     needs: release-please
     runs-on: ubuntu-latest
+    # Pushes the Cargo.lock commit, so its checkout keeps the token
+    permissions:
+      contents: write
     env:
       BRANCH: release-please--branches--main--components--app
     steps:

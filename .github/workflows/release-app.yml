@@ -28,8 +28,10 @@ on:
         required: true
         type: string
 
+# Read-only by default: build jobs run third-party code (npm scripts, build.rs,
+# cloned espflash/tosu/LVGL), so only publish gets a write token (X1-01)
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ inputs.tag }}
@@ -57,6 +59,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
 
       - name: Check versions
         run: |
@@ -90,6 +93,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
 
       - name: Install system dependencies
         run: |
@@ -243,15 +247,18 @@ jobs:
           path: out/*
 
   build-windows:
-    name: Windows installer
+    name: Windows programs
     needs: check
     runs-on: windows-latest
+    outputs:
+      unsigned-programs-id: ${{ steps.unsigned-bins.outputs.artifact-id }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
@@ -325,8 +332,21 @@ jobs:
             echo "ok: $exe"
           done
 
-      # §19.4. SignPath signs the programs before they go into the installer,
-      # then the installer itself (below). Skipped until signing is enabled.
+      # The installer job (below) packs these. When signing is enabled the
+      # programs are signed in a job of their own first, so this job, which
+      # ran every third-party build script, never holds the SignPath token
+      - name: Upload the programs for the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-build
+          path: |
+            desktop/target/release/opad-daemon.exe
+            desktop/target/release/opad-gui.exe
+            desktop/target/release/opadctl.exe
+            desktop/target/release/espflash.exe
+            build/tosu/tosu.exe
+            dist/THIRD_PARTY_NOTICES.html
+
       - name: Collect the programs to sign
         if: vars.SIGNING_ENABLED == 'true'
         shell: bash
@@ -342,8 +362,21 @@ jobs:
           name: unsigned-programs
           path: to-sign/*.exe
 
+  # §19.4. SignPath signs the programs before they go into the installer,
+  # then the installer itself (sign-installer). Each submit is a job that
+  # only hands SignPath an artifact: no checkout, no build code, so the
+  # SignPath token is never in a job that ran third-party code (X1-01).
+  # Skipped until signing is enabled.
+  sign-programs:
+    name: Sign the programs (SignPath)
+    needs: build-windows
+    if: vars.SIGNING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
       - name: Sign the programs (SignPath)
-        if: vars.SIGNING_ENABLED == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -351,9 +384,46 @@ jobs:
           project-slug: opad
           signing-policy-slug: release-signing
           artifact-configuration-slug: programs
-          github-artifact-id: ${{ steps.unsigned-bins.outputs.artifact-id }}
+          github-artifact-id: ${{ needs.build-windows.outputs.unsigned-programs-id }}
           wait-for-completion: true
           output-artifact-directory: signed-programs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-programs
+          path: signed-programs/*.exe
+
+  windows-installer:
+    name: Windows installer (Inno Setup)
+    needs: [check, build-windows, sign-programs]
+    # sign-programs is skipped until signing is enabled
+    if: >-
+      !cancelled() && needs.build-windows.result == 'success'
+      && (needs.sign-programs.result == 'success' || needs.sign-programs.result == 'skipped')
+    runs-on: windows-latest
+    outputs:
+      unsigned-installer-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-build
+          path: .
+
+      - uses: actions/download-artifact@v8
+        if: vars.SIGNING_ENABLED == 'true'
+        with:
+          name: signed-programs
+          path: signed-programs
 
       - name: Use the signed programs
         if: vars.SIGNING_ENABLED == 'true'
@@ -391,8 +461,28 @@ jobs:
           name: unsigned-installer
           path: out/OPad-Windows-Setup-*.exe
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            out/OPad-Windows-Setup-*.exe
+            out/windows-files.sha256
+
+  sign-installer:
+    name: Sign the installer (SignPath)
+    needs: windows-installer
+    if: ${{ !cancelled() && vars.SIGNING_ENABLED == 'true' && needs.windows-installer.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: out
+
       - name: Sign the installer (SignPath)
-        if: vars.SIGNING_ENABLED == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -400,7 +490,7 @@ jobs:
           project-slug: opad
           signing-policy-slug: release-signing
           artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          github-artifact-id: ${{ needs.windows-installer.outputs.unsigned-installer-id }}
           wait-for-completion: true
           output-artifact-directory: out
 
@@ -410,6 +500,7 @@ jobs:
           path: |
             out/OPad-Windows-Setup-*.exe
             out/windows-files.sha256
+          overwrite: true
 
   # §19.3: dnf's gpgcheck=1 needs the package itself signed, so this happens
   # before the checksums are taken. Skipped until signing is enabled.
@@ -455,10 +546,11 @@ jobs:
 
   publish:
     name: Publish ${{ inputs.tag }}
-    needs: [check, build-linux, build-windows, sign-rpm]
-    # sign-rpm is skipped until signing is enabled
+    needs: [check, build-linux, windows-installer, sign-installer, sign-rpm]
+    # sign-installer and sign-rpm are skipped until signing is enabled
     if: >-
-      !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      !cancelled() && needs.build-linux.result == 'success' && needs.windows-installer.result == 'success'
+      && (needs.sign-installer.result == 'success' || needs.sign-installer.result == 'skipped')
       && (needs.sign-rpm.result == 'success' || needs.sign-rpm.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
@@ -475,6 +567,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
 
       - uses: actions/download-artifact@v8
         with:
