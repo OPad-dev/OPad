@@ -36,7 +36,7 @@ A pad that does not come back is recovered with `opadctl recover` and a replug
 | Linux re-run (U-3a) | 2026-09-17 | Linux x86_64, kernel 7.2 | 1.0.0 on the two-slot table | Partial — §9 |
 | Windows (§W4-2) | 2026-09-18 | Windows 11 x86_64 (bare metal) | v1.0.0 (`OSUPAD-3CDC75701678`) | Complete — 100% PASS (§12) |
 | Linux, V3 modules | 2026-11-20 | Linux x86_64, kernel 7.3 | 1.0.0-rc, branch `feat/v3-modules`, on the V3 carrier with the HE V3 and MX V3 modules | Partial — HW-06 to HW-15, BAK-01 |
-| Linux, HE V3 hardening | 2026-11-30 | Linux x86_64, kernel 7.3 | 1.0.0-rc.3 and its `+hedebug` build, branch `feat/he-v3-hardening`, HE V3 pad | Partial — HW-16, HE-CAL-14 to HE-CAL-17 |
+| Linux, HE V3 hardening | 2026-11-30 to 2026-12-02 | Linux x86_64, kernel 7.3 | 1.0.0-rc.3 and its `+hedebug` build, branch `feat/he-v3-hardening`, HE V3 pad | Accepted for release by the owner, 2026-12-02 — HW-14, HW-16, HE-CAL-14 to HE-CAL-17 run, some in part; what was not run is listed in §8 |
 
 > [!WARNING]
 > **The 2026-09-13 Linux column is stale for the counter rows.** It predates
@@ -599,3 +599,14 @@ run on a pad: the pages were only looked at against a stand-in daemon.
   - Section 5: WIN-01, WIN-02, WIN-03, WIN-04, WIN-05, WIN-06, and WIN-08 **PASS** (zero driver hunt, autostart, and hands-free bare-metal firmware flashing verified).
   - Section 6: PKG-01 through PKG-06 **PASS** end-to-end (clean install, uninstall, bundled tosu, running process termination).
 - **V1.0 Sign-Off Status:** **100% COMPLETE — ALL TESTS PASSING, READY FOR TAGGING v1.0.0.**
+- **Linux, HE V3 hardening, 2026-12-02:** the owner accepted this work for
+  the next app and firmware release candidates with what was run on his pad:
+  HE-CAL-14, HE-CAL-15 (after its fix, pad idle), HE-CAL-16 and HE-CAL-17
+  pass; HW-14 on the branch (the MX V3 module types) and HW-16 (one press of
+  a key that is not a game key) in part. Not run, and released as such:
+  - HE-CAL-13, the reversed magnet (no such switch at hand): host tests only;
+  - HE-CAL-15 with a key held on the fixed firmware;
+  - HW-16's fifty taps and swapped game keys;
+  - HE-CAL-17's alerts on the Advanced sliders, and the new app against
+    firmware 1.0.0-rc.3 itself;
+  - a hand-wired pad, and every row on Windows with a pad.

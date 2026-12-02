@@ -36,7 +36,7 @@ Un pad que no vuelve se recupera con `opadctl recover` y volviéndolo a enchufar
 | Repetición en Linux (U-3a) | 2026-09-17 | Linux x86_64, kernel 7.2 | 1.0.0 con la tabla de dos ranuras | Parcial — §9 |
 | Windows (§W4-2) | 2026-09-18 | Windows 11 x86_64 (hardware real) | v1.0.0 (`OSUPAD-3CDC75701678`) | Completa — 100% PASS (§12) |
 | Linux, módulos V3 | 2026-11-20 | Linux x86_64, kernel 7.3 | 1.0.0-rc, rama `feat/v3-modules`, en la placa portadora V3 con los módulos HE V3 y MX V3 | Parcial — HW-06 a HW-15, BAK-01 |
-| Linux, refuerzo de HE V3 | 2026-11-30 | Linux x86_64, kernel 7.3 | 1.0.0-rc.3 y su compilación `+hedebug`, rama `feat/he-v3-hardening`, pad HE V3 | Parcial — HW-16, HE-CAL-14 a HE-CAL-17 |
+| Linux, refuerzo de HE V3 | 2026-11-30 a 2026-12-02 | Linux x86_64, kernel 7.3 | 1.0.0-rc.3 y su compilación `+hedebug`, rama `feat/he-v3-hardening`, pad HE V3 | Aceptado para publicar por el propietario, 2026-12-02 — HW-14, HW-16 y HE-CAL-14 a HE-CAL-17 ejecutadas, algunas en parte; lo que no se ejecutó está en §8 |
 
 > [!WARNING]
 > **La columna de Linux del 2026-09-13 está obsoleta para las filas de contadores.**
@@ -604,3 +604,16 @@ ejecutado en un pad: las páginas solo se han visto contra un daemon de pruebas.
   - Sección 5: WIN-01, WIN-02, WIN-03, WIN-04, WIN-05, WIN-06 y WIN-08 **PASS** (sin buscar drivers, arranque automático y flasheo de firmware sin botones sobre hardware real verificados).
   - Sección 6: PKG-01 a PKG-06 **PASS** de principio a fin (instalación y desinstalación limpias, tosu incluido, terminación de procesos en ejecución).
 - **Estado de aprobación de la V1.0:** **100 % COMPLETADO: TODAS LAS PRUEBAS SUPERADAS, LISTO PARA ETIQUETAR v1.0.0.**
+- **Linux, refuerzo de HE V3, 2026-12-02:** el propietario aceptó este
+  trabajo para las siguientes versiones candidatas de la app y del firmware
+  con lo que se ejecutó en su pad: HE-CAL-14, HE-CAL-15 (tras su arreglo, pad
+  en reposo), HE-CAL-16 y HE-CAL-17 pasan; HW-14 en la rama (el módulo MX V3
+  escribe) y HW-16 (una pulsación de una tecla que no es de juego) en parte.
+  Sin ejecutar, y publicado así:
+  - HE-CAL-13, el imán al revés (no hay un interruptor así a mano): solo
+    tests de host;
+  - HE-CAL-15 con una tecla mantenida en el firmware arreglado;
+  - las cincuenta pulsaciones y las teclas de juego cambiadas de HW-16;
+  - las alertas de HE-CAL-17 en los sliders de Advanced, y la app nueva
+    frente al firmware 1.0.0-rc.3 en sí;
+  - un pad cableado a mano, y todas las filas en Windows con un pad.
