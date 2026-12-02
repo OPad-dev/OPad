@@ -5259,3 +5259,74 @@ async fn a_watch_coming_due_does_not_break_a_request_being_read() {
         Some(IpcResponse::Layouts { .. })
     ));
 }
+
+// D2-03: with several known pads, the replacement prompt names the pad whose
+// counters it compared (the latest one), not whichever the set yields first.
+#[tokio::test]
+async fn the_replacement_prompt_names_the_pad_it_compared() {
+    let now = Instant::now();
+    let known: Vec<String> = ["OPAD-A", "OPAD-C", "OPAD-D", "OPAD-E", "OPAD-LATEST"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mut controller = RuntimeController::new(
+        DeviceConfig::default(),
+        Some(pad_info("OPAD-LATEST")),
+        counters("OPAD-LATEST", 3, 50_000, 40_000),
+        HashMap::new(),
+        None,
+        known,
+        now,
+    );
+    controller.on_event(
+        RuntimeEvent::DeviceCounters(counters("OPAD-NEW", 1, 3, 4)),
+        now,
+    );
+    controller.on_event(
+        RuntimeEvent::DeviceConnected(pad_info("OPAD-NEW"), None),
+        now,
+    );
+    assert_eq!(
+        controller.state.pending_replacement.as_deref(),
+        Some("OPAD-LATEST")
+    );
+}
+
+// D2-10: a takeover deferred because a map was on is tried again once the
+// pad is back in Idle, instead of leaving a prompt the design resolves silently.
+#[tokio::test]
+async fn a_takeover_deferred_by_a_map_runs_when_the_map_ends() {
+    let id = uuid::Uuid::new_v4().to_string();
+    let other = uuid::Uuid::new_v4().to_string();
+    let info = pad("OPAD-SHARED");
+    let mut controller = ownership_controller(Some(&id), vec![info.device_id.clone()]);
+    let now = Instant::now();
+    let telemetry = |is_playing: bool| RuntimeEvent::TosuTelemetry {
+        beatmap: Default::default(),
+        failed: false,
+        clock: None,
+        other_player: false,
+        results_grade: None,
+        is_playing,
+        live_time_ms: 1000.0,
+        title: "Map".to_string(),
+        values: Vec::new(),
+    };
+    controller.on_event(telemetry(true), now);
+    controller.on_event(
+        RuntimeEvent::DeviceCounters(counters(&info.device_id, 2, 10, 10)),
+        now,
+    );
+    controller.on_event(RuntimeEvent::DeviceOwnership(owner_bytes(&other)), now);
+    controller.on_event(RuntimeEvent::DeviceConnected(info, None), now);
+    assert!(controller.state.pending_takeover.is_some());
+
+    controller.on_event(telemetry(false), now);
+    let later = now + Duration::from_secs(120);
+    let actions = controller.on_event(RuntimeEvent::Tick(later), later);
+    assert_eq!(controller.state.mode, RuntimeMode::Idle);
+    assert!(actions.contains(&RuntimeAction::TakeOverIfPadIsAhead));
+    // Once, not on every tick
+    let actions = controller.on_event(RuntimeEvent::Tick(later), later);
+    assert!(!actions.contains(&RuntimeAction::TakeOverIfPadIsAhead));
+}

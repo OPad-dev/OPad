@@ -893,11 +893,14 @@ impl RuntimeController {
                         // Restoring only makes sense if it gives back presses
                         && self.pc_is_ahead_of_pad()
                     {
+                        // The pad whose counters were just compared: the
+                        // latest one this PC saw, not any known pad (D2-03)
                         let prev_id = self
-                            .known_devices
-                            .iter()
-                            .next()
-                            .cloned()
+                            .state
+                            .pc_counters
+                            .as_ref()
+                            .map(|c| c.device_id.clone())
+                            .filter(|id| !id.is_empty())
                             .unwrap_or_else(|| "previous".to_string());
                         self.state.pending_replacement = Some(prev_id);
                     } else {
@@ -1307,6 +1310,11 @@ impl RuntimeController {
                             self.state.mode = RuntimeMode::Idle;
                             self.cooldown_deadline = None;
                             actions.push(RuntimeAction::SetStorageWritesAllowed(true));
+                            // A takeover deferred because the map was on
+                            // is tried again now (D2-10)
+                            if self.state.pending_takeover.is_some() {
+                                actions.push(RuntimeAction::TakeOverIfPadIsAhead);
+                            }
                         } else if now >= deadline {
                             self.state.mode = RuntimeMode::Sync;
                             self.cooldown_deadline = None;
