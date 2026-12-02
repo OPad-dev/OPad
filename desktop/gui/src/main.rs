@@ -1058,6 +1058,17 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// The letters keys 1-3 send as saved on the pad ("" for no Key 3)
+    pub fn saved_key_letters(&self) -> [String; 3] {
+        let c = &self.config;
+        let k3 = if c.key3_hid_usage == 0 {
+            String::new()
+        } else {
+            c.key3_char()
+        };
+        [c.key1_char(), c.key2_char(), k3]
+    }
+
     /// Whether a dialog is up. They share the screen, and `view` shows only
     /// the first one set, so a new one opens only when none is (D4-10).
     fn dialog_open(&self) -> bool {
@@ -2018,11 +2029,11 @@ impl App {
                     }
                 },
                 diagnostics::DiagnosticsMessage::UseCarrierKeyPins => {
-                    self.k1_gpio = opad_model::board_test::CARRIER_KEY1_GPIO;
-                    self.k2_gpio = opad_model::board_test::CARRIER_KEY2_GPIO;
+                    // Sent as it is, leaving the Keys draft alone: the next
+                    // status brings the pad's new pins into the form (D4-12)
                     let config = DeviceConfig {
-                        key1_gpio: self.k1_gpio,
-                        key2_gpio: self.k2_gpio,
+                        key1_gpio: opad_model::board_test::CARRIER_KEY1_GPIO,
+                        key2_gpio: opad_model::board_test::CARRIER_KEY2_GPIO,
                         ..self.config.clone()
                     };
                     self.diagnostics.board_test_running = true;
@@ -2071,18 +2082,16 @@ impl App {
                     iced::keyboard::Key::Named(n) => format!("{:?}", n).to_uppercase(),
                     _ => String::new(),
                 };
-                let k1 = self.k1_input.trim().to_uppercase();
-                let k2 = self.k2_input.trim().to_uppercase();
-                if !k1.is_empty() && (key_str == k1 || (k1 == "SPACE" && key_str == "SPACE")) {
-                    self.diagnostics.handle_key_event(1, is_down);
-                }
-                if !k2.is_empty() && (key_str == k2 || (k2 == "SPACE" && key_str == "SPACE")) {
-                    self.diagnostics.handle_key_event(2, is_down);
-                }
-                let k3 = self.k3_input.trim().to_uppercase();
-                let three = self.device_info.as_ref().is_some_and(|i| i.key_count >= 3);
-                if three && !k3.is_empty() && key_str == k3 {
-                    self.diagnostics.handle_key_event(3, is_down);
+                // What the pad sends, not the Keys page's unsaved letters
+                // (D4-12); keys::key_count leaves out Key 3 on a two-key pad
+                let bound = diagnostics::watched_keys(
+                    self.saved_key_letters().each_ref().map(String::as_str),
+                    keys::key_count(self),
+                );
+                for (k, letter) in (1u8..).zip(bound) {
+                    if !letter.is_empty() && key_str == letter {
+                        self.diagnostics.handle_key_event(k, is_down);
+                    }
                 }
             }
             Message::CopyDiagnosticBundle => {
@@ -2588,7 +2597,7 @@ impl App {
             subscriptions.push(
                 Subscription::run_with(
                     diagnostics::watched_keys(
-                        [&self.k1_input, &self.k2_input, &self.k3_input],
+                        self.saved_key_letters().each_ref().map(String::as_str),
                         keys::key_count(self),
                     ),
                     diagnostics::switch_input_stream,
@@ -4799,6 +4808,30 @@ mod tests {
             .unwrap();
         assert!(!take_restart_marker_at(&path), "a restart that never came");
         assert!(!path.exists());
+    }
+
+    /// The key test listens for what the pad sends (the saved bindings), not
+    /// for letters typed on Keys and not saved yet; and the carrier pin fix
+    /// leaves the Keys draft alone (D4-12)
+    #[tokio::test]
+    async fn the_key_test_follows_the_saved_bindings() {
+        let (mut app, _) = App::new(true, None);
+        app.config.key1_hid_usage = char_to_hid_usage("Z").unwrap();
+        app.k1_input = "Q".into();
+        let press = |c: &str| Message::DiagnosticsKeyEvent {
+            key: iced::keyboard::Key::Character(c.into()),
+            is_down: true,
+        };
+        let _ = app.update(press("q"));
+        assert!(!app.diagnostics.k1.is_down, "Q is only a draft");
+        let _ = app.update(press("z"));
+        assert!(app.diagnostics.k1.is_down);
+
+        let (k1, k2) = (app.k1_gpio, app.k2_gpio);
+        let _ = app.update(Message::Diagnostics(
+            diagnostics::DiagnosticsMessage::UseCarrierKeyPins,
+        ));
+        assert_eq!((app.k1_gpio, app.k2_gpio), (k1, k2));
     }
 
     /// The 2 s fallback opens the window but leaves the tray probing: closing

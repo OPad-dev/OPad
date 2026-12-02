@@ -761,19 +761,11 @@ impl DiagnosticsState {
     }
 
     fn view_input_tester<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
-        let k1_label = if app.k1_input.is_empty() {
-            "Z"
-        } else {
-            &app.k1_input
-        };
-        let k2_label = if app.k2_input.is_empty() {
-            "X"
-        } else {
-            &app.k2_input
-        };
+        // What the pad sends and where, as saved: the test listens for these
+        let [k1_label, k2_label, k3_label] = app.saved_key_letters();
 
         let key_card =
-            |label: &'a str, k: &'a KeyTrackerState, pin: u32, key: u8| -> Element<'a, Message> {
+            |label: String, k: &'a KeyTrackerState, pin: u32, key: u8| -> Element<'a, Message> {
                 let fill = if k.is_down { theme::PINK } else { theme::CARD };
                 let border_color = if k.is_down {
                     theme::WHITE
@@ -876,15 +868,15 @@ impl DiagnosticsState {
                 .into()
             };
 
-        let card_k1 = key_card(k1_label, &self.k1, app.k1_gpio, 1);
-        let card_k2 = key_card(k2_label, &self.k2, app.k2_gpio, 2);
+        let card_k1 = key_card(k1_label, &self.k1, app.config.key1_gpio, 1);
+        let card_k2 = key_card(k2_label, &self.k2, app.config.key2_gpio, 2);
         let three = app.device_info.as_ref().is_some_and(|i| i.key_count >= 3);
         let mut cards = row![card_k1, card_k2].spacing(14);
         if three {
-            let k3_label = if app.k3_input.is_empty() {
-                "—"
+            let k3_label = if k3_label.is_empty() {
+                "—".to_string()
             } else {
-                &app.k3_input
+                k3_label
             };
             // Key 3 is on the module's ADC, not a GPIO of the pad's: no pin shown
             cards = cards.push(key_card(k3_label, &self.k3, 0, 3));
