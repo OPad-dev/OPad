@@ -670,21 +670,23 @@ pub fn he_min_actuation(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -
 }
 
 impl HeKeyConfig {
-    /// 0 is allowed: on the wire it means "keep current", and a pad whose
-    /// stored settings predate a field reports 0 for it, which must save back
+    /// On the wire 0 means "keep current" for every setting except the
+    /// bottom dead zone, so a 0 would silently not apply: those must be
+    /// 1..=HE_PCT_FULL (D7-02)
     pub fn validate(&self, name: &str) -> Result<(), String> {
-        let all = [
+        let kept = [
             self.actuation,
             self.release_hyst,
             self.top_reset,
             self.rt_press,
             self.rt_release,
-            self.bottom_dead_zone,
         ];
-        if all.iter().any(|&v| v > HE_PCT_FULL) {
+        if kept.iter().any(|v| !(1..=HE_PCT_FULL).contains(v))
+            || self.bottom_dead_zone > HE_PCT_FULL
+        {
             return Err(format!(
-                "HE settings for {} must be 0..{HE_PCT_FULL} (0.1% steps)",
-                name
+                "HE settings for {name} must be 1..{HE_PCT_FULL} (0.1% steps; the bottom dead \
+                 zone may be 0)"
             ));
         }
         Ok(())
@@ -1527,6 +1529,29 @@ mod tests {
         assert_eq!(back.config.key1_he, Some(he));
         assert_eq!(back.config.key3_he, None);
         assert!(!json.contains("key3_he"));
+    }
+
+    /// D7-02: on the wire 0 means "keep current", so a setting of 0 would
+    /// silently not apply. Only the bottom dead zone can be 0.
+    #[test]
+    fn he_settings_reject_zero_where_the_pad_reads_keep_current() {
+        let ok = HeKeyConfig::default();
+        assert!(ok.validate("Key 1").is_ok());
+        let zeroed: [fn(&mut HeKeyConfig); 5] = [
+            |k| k.actuation = 0,
+            |k| k.release_hyst = 0,
+            |k| k.top_reset = 0,
+            |k| k.rt_press = 0,
+            |k| k.rt_release = 0,
+        ];
+        for zero in zeroed {
+            let mut k = ok;
+            zero(&mut k);
+            assert!(k.validate("Key 1").is_err(), "{k:?}");
+        }
+        let mut over = ok;
+        over.bottom_dead_zone = HE_PCT_FULL + 1;
+        assert!(over.validate("Key 1").is_err());
     }
 
     // Same settings and calibration as firmware/test/host/test_he_rt.c
