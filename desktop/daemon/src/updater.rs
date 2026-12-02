@@ -189,9 +189,16 @@ pub struct UpdateService {
     status: SharedUpdateStatus,
     manifest: SharedManifest,
     commands: tokio::sync::mpsc::UnboundedSender<UpdateCommand>,
+    /// The tosu the daemon runs: the one the updater stops for an update,
+    /// and the one `SetTosuPath` picks
+    tosu: TosuSupervisor,
 }
 
 impl UpdateService {
+    pub fn tosu(&self) -> &TosuSupervisor {
+        &self.tosu
+    }
+
     pub fn status(&self) -> UpdateStatus {
         self.status.lock().clone()
     }
@@ -364,6 +371,7 @@ pub fn spawn_update_worker(
         status: status.clone(),
         manifest: shared_manifest.clone(),
         commands,
+        tosu: tosu_supervisor.clone(),
     };
 
     recover_interrupted(&storage, &status);

@@ -62,7 +62,7 @@ The desktop workspace ([/desktop/Cargo.toml](https://github.com/OPad-dev/OPad/bl
 [/desktop/crates/opad-tosu/src/lib.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-tosu/src/lib.rs). `tosu` integration (pinned **v4.26.2**):
 
 - `TosuManager`: WebSocket client for the v2 and precise sockets (`parse_tosu_v2_json`, `parse_precise_keys`), publishing telemetry, key counts and a connected flag.
-- `spawn_tosu_supervisor` / `TosuSupervisor`: runs `tosu` as a child process, found by `find_tosu_binary()` (`$OPAD_TOSU_PATH`, `~/.local/opt/tosu/tosu`, `tosu` on `$PATH`, then the bundled copy last, so a user-installed tosu always wins), with forced `tosu.env` settings.
+- `spawn_tosu_supervisor` / `TosuSupervisor`: runs `tosu` as a child process, found by `find_tosu()` (the tosu picked in Settings, which the daemon keeps in `<data dir>/tosu_path` and hands over with `set_custom`; `$OPAD_TOSU_PATH`, `~/.local/opt/tosu/tosu`, `tosu` on `$PATH`, then the bundled copy last, so a user-installed tosu always wins), with forced `tosu.env` settings.
 - `ptrace_access()` / `yama_ptrace_scope()`: explains on Linux when Yama blocks `tosu` from reading osu!'s memory.
 
 ## 9. `opad-update`

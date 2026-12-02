@@ -3890,7 +3890,6 @@ name = "opad-gui"
 version = "1.0.0-rc.10"
 dependencies = [
  "chrono",
- "dirs 5.0.1",
  "evdev",
  "futures-util",
  "iced",

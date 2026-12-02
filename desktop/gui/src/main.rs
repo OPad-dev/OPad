@@ -458,7 +458,9 @@ pub struct App {
     hovered_notice: Option<u64>,
     /// No tray host was found: closing the window quits the app
     pub no_tray: bool,
-    pub tosu_override_path: Option<std::path::PathBuf>,
+    /// Which tosu the daemon runs, as it says (Settings, osu! connection);
+    /// `None` until it answers or while it is not running
+    pub tosu_source: Option<opad_model::tosu_source::TosuSource>,
     pub designer: designer::Designer,
     pub diagnostics: diagnostics::DiagnosticsState,
     pub settings_tab: settings::Tab,
@@ -497,6 +499,9 @@ const WATCH_STATUS_HIDDEN_MS: u32 = 1000;
 /// frame
 const WATCH_UI_VALUES_MS: u32 = 250;
 const WATCH_UPDATES_MS: u32 = 500;
+/// Which tosu the daemon runs changes when one is picked (answered at once)
+/// or installed; the daemon looks for it on disk each time
+const WATCH_TOSU_SOURCE_MS: u32 = 2000;
 const WATCH_FIRMWARE_MS: u32 = 1000;
 const WATCH_STATS_MS: u32 = 500;
 const WATCH_LOGS_MS: u32 = 250;
@@ -686,6 +691,10 @@ pub enum Message {
     PickTosuPath,
     TosuPathPicked(Option<std::path::PathBuf>),
     ResetTosuPath,
+    /// The daemon's answer to GetTosuSource
+    TosuSource(Result<IpcResponse, String>),
+    /// The daemon's answer to SetTosuPath
+    TosuPathSet(Result<IpcResponse, String>),
     Designer(designer::Message),
     // Window & tray
     WindowOpened(window::Id),
@@ -705,22 +714,6 @@ pub enum Message {
 impl App {
     fn new(start_hidden: bool, initial: Option<Target>) -> (Self, Task<Message>) {
         let (designer, designer_task) = designer::Designer::new();
-        let tosu_override_path = opad_model::paths::data_dir()
-            .ok()
-            .and_then(|d| std::fs::read_to_string(d.join("tosu_path")).ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("OPAD_TOSU_PATH")
-                    .or_else(|| std::env::var_os("OPAD_TOSU_PATH"))
-                    .map(std::path::PathBuf::from)
-            });
-
-        if let Some(ref p) = tosu_override_path {
-            std::env::set_var("OPAD_TOSU_PATH", p);
-        }
-
         let mut app = App {
             page: Page::Dashboard,
             window: None,
@@ -806,7 +799,7 @@ impl App {
             next_notice: 0,
             hovered_notice: None,
             no_tray: false,
-            tosu_override_path,
+            tosu_source: None,
             designer,
             diagnostics: diagnostics::DiagnosticsState::default(),
             settings_tab: settings::Tab::default(),
@@ -930,7 +923,17 @@ impl App {
         if self.live_view_shown() {
             watches.push(watch(IpcRequest::GetHeLive, WATCH_HE_LIVE_MS));
         }
+        if self.shows_tosu_source() {
+            watches.push(watch(IpcRequest::GetTosuSource, WATCH_TOSU_SOURCE_MS));
+        }
         watches
+    }
+
+    /// Settings, osu! connection: which tosu the daemon runs
+    fn shows_tosu_source(&self) -> bool {
+        self.window.is_some()
+            && self.page == Page::Settings
+            && self.settings_tab == settings::Tab::Osu
     }
 
     /// The Keys page's live switch view is on screen
@@ -957,6 +960,7 @@ impl App {
             IpcResponse::HeLive { .. } => {
                 Message::Keys(keys::KeysMessage::Live(Box::new(Ok(answer))))
             }
+            IpcResponse::TosuSource(_) => Message::TosuSource(Ok(answer)),
             // The answer to Subscribe itself, or a watch this daemon cannot
             // serve (`Error`): nothing to show
             _ => return None,
@@ -976,6 +980,12 @@ impl App {
             Message::Status,
         )];
         let page = self.window.is_some().then_some(self.page);
+        if self.shows_tosu_source() {
+            tasks.push(Task::perform(
+                ipc::request(IpcRequest::GetTosuSource),
+                Message::TosuSource,
+            ));
+        }
         // Live tosu values: the Dashboard's profile and now-playing cards
         if matches!(page, Some(Page::Dashboard | Page::Designer)) {
             tasks.push(Task::perform(
@@ -1183,6 +1193,7 @@ impl App {
                         self.forget_log_cursor();
                         self.daemon_online = false;
                         self.forget_pad_status();
+                        self.tosu_source = None;
                         let held = std::mem::take(&mut self.daemon_start_held);
                         if !held && !self.daemon_spawn_attempted {
                             self.daemon_spawn_attempted = true;
@@ -1620,10 +1631,8 @@ impl App {
                     "gui",
                     "Launching tosu process",
                 );
-                return Task::perform(
-                    start_tosu_process(self.tosu_override_path.clone()),
-                    Message::TosuStarted,
-                );
+                let custom = self.tosu_source.as_ref().and_then(|s| s.custom.clone());
+                return Task::perform(start_tosu_process(custom), Message::TosuStarted);
             }
             Message::TosuStarted(res) => match res {
                 Ok(()) => {
@@ -2241,26 +2250,53 @@ impl App {
                     Message::TosuPathPicked,
                 );
             }
+            // The daemon runs tosu: it keeps the choice and restarts tosu
             Message::TosuPathPicked(path) => {
                 if let Some(p) = path {
-                    if let Ok(d) = opad_model::paths::data_dir() {
-                        let _ = std::fs::create_dir_all(&d);
-                        let _ = std::fs::write(d.join("tosu_path"), p.to_string_lossy().as_bytes());
-                    }
-                    std::env::set_var("OPAD_TOSU_PATH", &p);
-                    self.notify(Tone::Good, format!("Using your tosu: {}", p.display()));
-                    self.tosu_override_path = Some(p);
+                    return Task::perform(
+                        ipc::request(IpcRequest::SetTosuPath(Some(p))),
+                        Message::TosuPathSet,
+                    );
                 }
             }
             Message::ResetTosuPath => {
-                if let Ok(d) = opad_model::paths::data_dir() {
-                    let _ = std::fs::remove_file(d.join("tosu_path"));
-                }
-                std::env::remove_var("OPAD_TOSU_PATH");
-                std::env::remove_var("OPAD_TOSU_PATH");
-                self.tosu_override_path = None;
-                self.notify(Tone::Good, "Using the tosu that comes with OPad.");
+                return Task::perform(
+                    ipc::request(IpcRequest::SetTosuPath(None)),
+                    Message::TosuPathSet,
+                );
             }
+            Message::TosuSource(result) => {
+                if let Ok(IpcResponse::TosuSource(source)) = result {
+                    self.tosu_source = Some(source);
+                }
+            }
+            Message::TosuPathSet(result) => match result {
+                Ok(IpcResponse::TosuSource(source)) => {
+                    let custom = source.custom.is_some();
+                    self.tosu_source = Some(source);
+                    self.notify(
+                        Tone::Good,
+                        if custom {
+                            "OPad now runs the tosu you picked."
+                        } else {
+                            "OPad now runs the tosu it finds by itself."
+                        },
+                    );
+                }
+                Ok(IpcResponse::OperationRejected { reason }) => {
+                    self.notify(Tone::Bad, reason);
+                }
+                Ok(IpcResponse::Error(e)) => {
+                    self.fail("OPad could not switch tosu. Try again.", e);
+                }
+                Ok(other) => {
+                    self.fail(
+                        "OPad could not switch tosu. Try again.",
+                        format!("{other:?}"),
+                    );
+                }
+                Err(e) => self.fail("OPad's service did not answer. Try again in a moment.", e),
+            },
             Message::ActionDone(action, result) => {
                 let quit = action == Action::SavePad
                     && std::mem::take(&mut self.quit_after_save)
@@ -4069,42 +4105,37 @@ async fn start_tosu_process(override_path: Option<std::path::PathBuf>) -> Result
         .map_err(|e| format!("Failed to run tosu spawn task: {}", e))?
 }
 
-pub fn tosu_source_status(override_path: Option<&std::path::Path>) -> String {
-    if let Some(p) = override_path {
-        return format!("Custom ({})", p.display());
-    }
-    if let Some(p) =
-        std::env::var_os("OPAD_TOSU_PATH").or_else(|| std::env::var_os("OPAD_TOSU_PATH"))
-    {
-        return format!("Custom ({})", std::path::Path::new(&p).display());
-    }
-    let home_install = dirs::home_dir().map(|h| {
-        h.join(".local/opt/tosu")
-            .join(opad_model::paths::TOSU_BINARY)
-    });
-    if let Some(p) = home_install.filter(|p| p.is_file()) {
-        return format!("Installed at {}", p.display());
-    }
-    let on_path = std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .map(|dir| dir.join(opad_model::paths::TOSU_BINARY))
-            .find(|p| p.is_file())
-    });
-    if let Some(p) = on_path {
-        return format!("Installed at PATH ({})", p.display());
-    }
-    if let Ok(bundled_dir) = opad_model::paths::bundled_tosu_dir() {
-        if let Ok(v) = std::fs::read_to_string(bundled_dir.join("VERSION")) {
-            let v = v.trim();
-            if !v.is_empty() {
-                return format!("Bundled (v{})", v);
+/// Settings' "In use" line: the tosu the daemon runs, as it said
+/// (`source`), with the bundled copy's version where it is known
+pub fn tosu_in_use(
+    source: Option<&opad_model::tosu_source::TosuSource>,
+    bundled_version: Option<&str>,
+) -> String {
+    use opad_model::tosu_source::TosuOrigin;
+    let Some(source) = source else {
+        return "Not known while OPad's service is not running.".to_string();
+    };
+    let running = match &source.binary {
+        None => return "None found. Reinstall OPad, or choose a tosu below.".to_string(),
+        Some((path, origin)) => match origin {
+            TosuOrigin::Custom => format!("Yours ({})", path.display()),
+            TosuOrigin::Environment => format!("From $OPAD_TOSU_PATH ({})", path.display()),
+            TosuOrigin::HomeInstall | TosuOrigin::OnPath => {
+                format!("Installed on this PC ({})", path.display())
             }
-        }
-        if bundled_dir.join(opad_model::paths::TOSU_BINARY).is_file() {
-            return "Bundled".to_string();
-        }
+            TosuOrigin::Bundled => match bundled_version {
+                Some(v) => format!("The one that comes with OPad (v{v})"),
+                None => "The one that comes with OPad".to_string(),
+            },
+        },
+    };
+    match &source.custom {
+        Some(custom) if !matches!(source.binary, Some((_, TosuOrigin::Custom))) => format!(
+            "Yours was not found at {}. Running instead: {running}",
+            custom.display()
+        ),
+        _ => running,
     }
-    "Bundled (default)".to_string()
 }
 
 /// One step of the PCB tab's magnet test: a board test, a short pause so the
@@ -4991,6 +5022,69 @@ mod tests {
         // Calibrating shows no live stems
         app.calibrating = true;
         assert!(!app.wants_frames());
+    }
+
+    #[tokio::test]
+    async fn the_osu_tab_shows_the_tosu_the_daemon_runs() {
+        use opad_model::tosu_source::{TosuOrigin, TosuSource};
+        let (mut app, _) = App::new(true, None);
+        app.window = Some(window::Id::unique());
+        let _ = app.update(Message::Open(Page::Settings.at()));
+        assert!(!watched_names(&app).contains(&"GetTosuSource".to_string()));
+        let _ = app.update(Message::SelectSettingsTab(settings::Tab::Osu));
+        assert!(watched_names(&app).contains(&"GetTosuSource".to_string()));
+
+        let mine = std::path::PathBuf::from("/opt/my-tosu/tosu");
+        let source = TosuSource {
+            custom: Some(mine.clone()),
+            binary: Some((mine.clone(), TosuOrigin::Custom)),
+        };
+        let _ = app.update(Message::Feed(feed::Event::Answer(Box::new(
+            IpcResponse::TosuSource(source.clone()),
+        ))));
+        assert_eq!(app.tosu_source, Some(source));
+
+        // The daemon is gone: what it ran is not known any more
+        app.daemon_spawn_attempted = true;
+        let _ = app.update(Message::Status(Err("daemon unreachable".into())));
+        assert_eq!(app.tosu_source, None);
+    }
+
+    #[test]
+    fn the_tosu_in_use_is_named_from_the_daemons_answer() {
+        use opad_model::tosu_source::{TosuOrigin, TosuSource};
+        let mine = std::path::PathBuf::from("/opt/my-tosu/tosu");
+        let bundled = std::path::PathBuf::from("/usr/lib/opad/tosu/tosu");
+        let label = |s: TosuSource| tosu_in_use(Some(&s), Some("4.26.2"));
+        assert_eq!(
+            label(TosuSource {
+                custom: Some(mine.clone()),
+                binary: Some((mine.clone(), TosuOrigin::Custom)),
+            }),
+            "Yours (/opt/my-tosu/tosu)"
+        );
+        assert_eq!(
+            label(TosuSource {
+                custom: None,
+                binary: Some((bundled.clone(), TosuOrigin::Bundled)),
+            }),
+            "The one that comes with OPad (v4.26.2)"
+        );
+        // Picked, then moved: says so, and what runs instead
+        let moved = label(TosuSource {
+            custom: Some(mine.clone()),
+            binary: Some((bundled, TosuOrigin::Bundled)),
+        });
+        assert!(moved.contains("not found"), "{moved}");
+        assert!(moved.contains("comes with OPad"), "{moved}");
+        assert_eq!(
+            label(TosuSource::default()),
+            "None found. Reinstall OPad, or choose a tosu below."
+        );
+        assert_eq!(
+            tosu_in_use(None, None),
+            "Not known while OPad's service is not running."
+        );
     }
 
     /// The daemon's status with `pad` connected (or none) holding `config`

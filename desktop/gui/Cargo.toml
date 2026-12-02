@@ -28,7 +28,6 @@ opad-protocol = { path = "../crates/opad-protocol" }
 opad-tosu = { path = "../crates/opad-tosu" }
 # Version ordering only; no network (default features off)
 opad-update = { path = "../crates/opad-update", default-features = false }
-dirs.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

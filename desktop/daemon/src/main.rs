@@ -29,6 +29,7 @@ pub mod runtime;
 pub mod sync;
 pub mod tap_stats;
 pub mod telemetry;
+pub mod tosu_choice;
 pub mod updater;
 
 use device_actor::DeviceCommand;
@@ -227,6 +228,7 @@ async fn main() -> Result<()> {
         initial_config.tosu_endpoint.clone(),
         tosu_log_path,
         Some(tosu_cb),
+        tosu_choice::load(),
     );
     let (tosu_manager, mut tosu_rx) = TosuManager::new(initial_config.tosu_endpoint.clone());
     let mut tosu_connected_rx = tosu_manager.subscribe_connected();

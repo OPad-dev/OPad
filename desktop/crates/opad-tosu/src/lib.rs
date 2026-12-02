@@ -1,6 +1,7 @@
 use futures_util::StreamExt;
 use opad_model::paths;
 use opad_model::tap_rate::{BeatmapRef, SongClock};
+pub use opad_model::tosu_source::{TosuOrigin, TosuSource};
 use opad_model::ui_source::{self as src, SourceValue};
 use opad_model::{GameplayTelemetry, KeyCounts};
 use std::path::{Path, PathBuf};
@@ -432,20 +433,26 @@ fn friendly_state(name: &str) -> String {
 // tosu process supervisor
 // -----------------------------------------------------------------------------
 
-/// Resolve the tosu binary: `$OPAD_TOSU_PATH`,
-/// `~/.local/opt/tosu/tosu`, `tosu` on `$PATH`, then the bundled copy (§T-2).
+/// Resolve the tosu binary: the one picked in the app's Settings (`custom`),
+/// `$OPAD_TOSU_PATH`, `~/.local/opt/tosu/tosu`, `tosu` on `$PATH`, then the
+/// bundled copy (§T-2).
 ///
 /// The bundled copy is deliberately last: a tosu the user installed themselves
 /// always wins, and §T-2 forbids us from updating or overwriting one we did
 /// not install.
-pub fn find_tosu_binary() -> Option<PathBuf> {
+pub fn find_tosu(custom: Option<&Path>) -> Option<(PathBuf, TosuOrigin)> {
+    if let Some(p) =
+        custom.and_then(|p| usable_override(p.to_path_buf(), "The tosu picked in Settings"))
+    {
+        return Some((p, TosuOrigin::Custom));
+    }
     let overridden = std::env::var_os("OPAD_TOSU_PATH");
-    if let Some(p) = overridden.and_then(|p| usable_override(PathBuf::from(p))) {
-        return Some(p);
+    if let Some(p) = overridden.and_then(|p| usable_override(PathBuf::from(p), "$OPAD_TOSU_PATH")) {
+        return Some((p, TosuOrigin::Environment));
     }
     let home_install = dirs::home_dir().map(|h| h.join(".local/opt/tosu").join(paths::TOSU_BINARY));
     if let Some(p) = home_install.filter(|p| p.is_file()) {
-        return Some(p);
+        return Some((p, TosuOrigin::HomeInstall));
     }
     let on_path = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
@@ -453,23 +460,71 @@ pub fn find_tosu_binary() -> Option<PathBuf> {
             .find(|p| p.is_file())
     });
     if let Some(p) = on_path {
-        return Some(p);
+        return Some((p, TosuOrigin::OnPath));
     }
-    paths::bundled_tosu_binary().ok().filter(|p| p.is_file())
+    paths::bundled_tosu_binary()
+        .ok()
+        .filter(|p| p.is_file())
+        .map(|p| (p, TosuOrigin::Bundled))
 }
 
-/// The `$OPAD_TOSU_PATH` target if it is a file. A stale override (tosu moved
-/// or uninstalled) is named in a warning and then ignored, so it neither hides
-/// the other candidates nor fails as if it were not set at all.
-fn usable_override(p: PathBuf) -> Option<PathBuf> {
+/// [`find_tosu`] with nothing picked in Settings
+pub fn find_tosu_binary() -> Option<PathBuf> {
+    find_tosu(None).map(|(p, _)| p)
+}
+
+/// Which tosu the daemon starts with `custom` picked, as the app shows it
+pub fn tosu_source(custom: Option<&Path>) -> TosuSource {
+    TosuSource {
+        custom: custom.map(Path::to_path_buf),
+        binary: find_tosu(custom),
+    }
+}
+
+/// An override if it is a file. A stale one (tosu moved or uninstalled) is
+/// named in a warning and then ignored, so it neither hides the other
+/// candidates nor fails as if it were not set at all.
+fn usable_override(p: PathBuf, what: &str) -> Option<PathBuf> {
     if p.is_file() {
         return Some(p);
     }
     warn!(
-        "$OPAD_TOSU_PATH points at {}, which is not a file; looking for tosu elsewhere",
+        "{what} is {}, which is not a file; looking for tosu elsewhere",
         p.display()
     );
     None
+}
+
+/// The tosu picked in the app's Settings, as `file` (`<data dir>/tosu_path`)
+/// keeps it. The daemon owns the file; earlier apps wrote it themselves, and
+/// their choice carries over.
+pub fn load_custom_tosu_path(file: &Path) -> Option<PathBuf> {
+    std::fs::read_to_string(file)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Remembers the tosu picked in Settings, or forgets it with `None`
+pub fn save_custom_tosu_path(file: &Path, custom: Option<&Path>) -> std::io::Result<()> {
+    match custom {
+        Some(p) => {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(file, p.to_string_lossy().as_bytes())
+        }
+        None => match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Where [`load_custom_tosu_path`] keeps the choice
+pub fn custom_tosu_path_file() -> Option<PathBuf> {
+    paths::data_dir().ok().map(|d| d.join("tosu_path"))
 }
 
 /// Starts tosu for the GUI's "Start tosu" button, detached: it keeps running
@@ -618,6 +673,8 @@ pub struct TosuSupervisor {
     /// True while the supervisor has no tosu child: not yet launched, exited,
     /// or killed and reaped. `pause()` waits on it.
     stopped: Arc<watch::Sender<bool>>,
+    /// The tosu picked in the app's Settings. A change restarts tosu with it.
+    custom: Arc<watch::Sender<Option<PathBuf>>>,
 }
 
 impl Default for TosuSupervisor {
@@ -625,6 +682,7 @@ impl Default for TosuSupervisor {
         Self {
             paused: Arc::new(watch::channel(false).0),
             stopped: Arc::new(watch::channel(true).0),
+            custom: Arc::new(watch::channel(None).0),
         }
     }
 }
@@ -655,6 +713,22 @@ impl TosuSupervisor {
 
     pub fn is_paused(&self) -> bool {
         *self.paused.borrow()
+    }
+
+    /// The tosu picked in Settings, if any
+    pub fn custom(&self) -> Option<PathBuf> {
+        self.custom.borrow().clone()
+    }
+
+    /// Runs `custom` (or, with `None`, the tosu found the usual way) from now
+    /// on: a tosu this supervisor started is stopped and the new one started
+    /// at once. The same choice again changes nothing.
+    pub fn set_custom(&self, custom: Option<PathBuf>) {
+        self.custom.send_if_modified(|c| {
+            let changed = *c != custom;
+            *c = custom;
+            changed
+        });
     }
 }
 
@@ -722,13 +796,16 @@ pub fn spawn_tosu_supervisor(
     endpoint: String,
     log_path: PathBuf,
     line_cb: Option<LogLineCallback>,
+    custom: Option<PathBuf>,
 ) -> TosuSupervisor {
     let supervisor = TosuSupervisor::default();
+    supervisor.set_custom(custom);
     let addr = endpoint_socket_addr(&normalize_endpoint(&endpoint));
+    let picked = supervisor.clone();
     tokio::spawn(supervise(
         supervisor.clone(),
         addr,
-        find_tosu_binary,
+        move || find_tosu(picked.custom().as_deref()).map(|(bin, _)| bin),
         move |bin| launch_tosu(bin, &log_path, line_cb.clone()),
     ));
     supervisor
@@ -740,6 +817,14 @@ async fn until_paused(paused: &mut watch::Receiver<bool>) {
     let _ = paused.wait_for(|p| *p).await;
 }
 
+/// Wakes when another tosu is picked in Settings. The sender lives in the
+/// supervisor this loop holds, so it never closes while the loop runs.
+async fn until_new_custom(custom: &mut watch::Receiver<Option<PathBuf>>) {
+    if custom.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// The supervisor loop, with the binary lookup and the launch passed in so a
 /// test can run it on a stand-in child
 async fn supervise(
@@ -749,6 +834,7 @@ async fn supervise(
     launch: impl Fn(&Path) -> std::io::Result<tokio::process::Child>,
 ) {
     let mut paused = supervisor.paused.subscribe();
+    let mut custom = supervisor.custom.subscribe();
     let mut backoff = INITIAL_BACKOFF;
     let mut warned_missing = false;
 
@@ -767,14 +853,18 @@ async fn supervise(
             continue;
         }
 
+        custom.mark_unchanged();
         let Some(bin) = find_bin() else {
             if !warned_missing {
                 warn!(
-                    "tosu binary not found: none at $OPAD_TOSU_PATH (if set), in ~/.local/opt/tosu, on $PATH, or bundled"
+                    "tosu binary not found: none picked in Settings or at $OPAD_TOSU_PATH, in ~/.local/opt/tosu, on $PATH, or bundled"
                 );
                 warned_missing = true;
             }
-            tokio::time::sleep(Duration::from_secs(30)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+                _ = until_new_custom(&mut custom) => {}
+            }
             continue;
         };
         warned_missing = false;
@@ -795,7 +885,7 @@ async fn supervise(
                     bin.display()
                 );
                 let started = Instant::now();
-                let stopped_for_pause = tokio::select! {
+                let stopped_on_purpose = tokio::select! {
                     result = child.wait() => {
                         match result {
                             Ok(status) => warn!("tosu exited with {}", status),
@@ -812,9 +902,17 @@ async fn supervise(
                         }
                         true
                     }
+                    _ = until_new_custom(&mut custom) => {
+                        info!("Another tosu was picked in Settings; restarting tosu");
+                        if let Err(e) = child.kill().await {
+                            warn!("Failed to stop tosu: {}", e);
+                        }
+                        true
+                    }
                 };
                 supervisor.stopped.send_replace(true);
-                if stopped_for_pause {
+                if stopped_on_purpose {
+                    backoff = INITIAL_BACKOFF;
                     continue;
                 }
                 backoff = if started.elapsed() > Duration::from_secs(60) {
@@ -828,10 +926,12 @@ async fn supervise(
                 warn!("Failed to launch tosu from {}: {}", bin.display(), e);
             }
         }
-        // A pause during the backoff needs no waiting: nothing is running
+        // A pause during the backoff needs no waiting: nothing is running.
+        // Another tosu picked in Settings is tried at once.
         tokio::select! {
             _ = tokio::time::sleep(backoff) => {}
             _ = until_paused(&mut paused) => {}
+            _ = until_new_custom(&mut custom) => backoff = INITIAL_BACKOFF,
         }
     }
 }
@@ -1056,9 +1156,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let present = dir.path().join("tosu");
         std::fs::write(&present, b"").unwrap();
-        assert_eq!(usable_override(present.clone()), Some(present));
-        assert_eq!(usable_override(dir.path().join("uninstalled")), None);
-        assert_eq!(usable_override(dir.path().to_path_buf()), None);
+        assert_eq!(usable_override(present.clone(), "test"), Some(present));
+        assert_eq!(
+            usable_override(dir.path().join("uninstalled"), "test"),
+            None
+        );
+        assert_eq!(usable_override(dir.path().to_path_buf(), "test"), None);
     }
 
     #[test]
@@ -1440,6 +1543,105 @@ mod tests {
             marker.exists(),
             "tosu was killed when the launcher returned"
         );
+    }
+
+    /// D4-01: the tosu picked in the app replaces the running one at once, and
+    /// going back to none does the same
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_new_custom_tosu_replaces_the_running_one() {
+        use std::sync::Mutex;
+
+        let addr = "127.0.0.1:1".to_string();
+        let launched = Arc::new(Mutex::new(Vec::<(PathBuf, u32)>::new()));
+        let record = launched.clone();
+        let supervisor = TosuSupervisor::default();
+        let custom = supervisor.clone();
+        tokio::spawn(supervise(
+            supervisor.clone(),
+            addr,
+            move || Some(custom.custom().unwrap_or_else(|| PathBuf::from("sleep"))),
+            move |bin| {
+                // Every stand-in is `sleep`; the path asked for is recorded
+                let child = tokio::process::Command::new("sleep")
+                    .arg("30")
+                    .kill_on_drop(true)
+                    .spawn()?;
+                record
+                    .lock()
+                    .unwrap()
+                    .push((bin.to_path_buf(), child.id().unwrap()));
+                Ok(child)
+            },
+        ));
+        let alive = |pid: u32| std::path::Path::new(&format!("/proc/{pid}")).exists();
+        let launches_reach = |n: usize| {
+            let launched = launched.clone();
+            async move {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while launched.lock().unwrap().len() < n {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .is_ok()
+            }
+        };
+
+        assert!(launches_reach(1).await, "first launch");
+        let (first_bin, first) = launched.lock().unwrap()[0].clone();
+        assert_eq!(first_bin, PathBuf::from("sleep"));
+
+        // Well inside INITIAL_BACKOFF: a change of tosu is not a crash
+        supervisor.set_custom(Some(PathBuf::from("/opt/my-tosu/tosu")));
+        assert!(launches_reach(2).await, "the picked tosu was not started");
+        let (second_bin, second) = launched.lock().unwrap()[1].clone();
+        assert_eq!(second_bin, PathBuf::from("/opt/my-tosu/tosu"));
+        assert!(!alive(first), "the old tosu still runs");
+
+        // The same choice again changes nothing
+        supervisor.set_custom(Some(PathBuf::from("/opt/my-tosu/tosu")));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(launched.lock().unwrap().len(), 2);
+
+        supervisor.set_custom(None);
+        assert!(launches_reach(3).await, "back to the usual tosu");
+        assert_eq!(launched.lock().unwrap()[2].0, PathBuf::from("sleep"));
+        assert!(!alive(second));
+    }
+
+    #[test]
+    fn a_picked_tosu_comes_first_and_a_missing_one_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = dir.path().join("tosu");
+        std::fs::write(&mine, b"").unwrap();
+        assert_eq!(
+            find_tosu(Some(&mine)),
+            Some((mine.clone(), TosuOrigin::Custom))
+        );
+        // Moved or deleted: the search goes on as if none was picked
+        let gone = dir.path().join("gone");
+        assert_eq!(find_tosu(Some(&gone)), find_tosu(None));
+        assert_ne!(
+            find_tosu(Some(&gone)).map(|(_, o)| o),
+            Some(TosuOrigin::Custom)
+        );
+    }
+
+    #[test]
+    fn the_picked_tosu_is_remembered_in_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sub").join("tosu_path");
+        assert_eq!(load_custom_tosu_path(&file), None);
+        save_custom_tosu_path(&file, Some(Path::new("/opt/my tosu/tosu"))).unwrap();
+        assert_eq!(
+            load_custom_tosu_path(&file),
+            Some(PathBuf::from("/opt/my tosu/tosu"))
+        );
+        save_custom_tosu_path(&file, None).unwrap();
+        assert_eq!(load_custom_tosu_path(&file), None);
+        // Nothing to remove is not an error
+        save_custom_tosu_path(&file, None).unwrap();
     }
 
     /// DM#1 + DM#4: pause() returns only once the child is gone, and resume()

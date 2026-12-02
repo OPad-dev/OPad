@@ -1586,6 +1586,22 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             IpcResponse::HeCalibrationProgress(prog)
         }
 
+        IpcRequest::GetTosuSource => match updates {
+            Some(u) => crate::tosu_choice::source(u.tosu()),
+            None => IpcResponse::TosuSource(opad_tosu::tosu_source(
+                crate::tosu_choice::load().as_deref(),
+            )),
+        },
+
+        IpcRequest::SetTosuPath(path) => match updates {
+            Some(u) => crate::tosu_choice::set(
+                u.tosu(),
+                opad_tosu::custom_tosu_path_file().as_deref(),
+                path,
+            ),
+            None => IpcResponse::Error("This daemon does not run tosu.".to_string()),
+        },
+
         IpcRequest::GetHeLive => {
             // A pad this install leaves alone (§W3-3) is sent nothing
             if refuse_if_pad_guarded(state).is_some() || !device.supports_he_live() {

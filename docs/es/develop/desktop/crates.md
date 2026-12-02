@@ -62,7 +62,7 @@ El workspace de escritorio ([/desktop/Cargo.toml](https://github.com/OPad-dev/OP
 [/desktop/crates/opad-tosu/src/lib.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-tosu/src/lib.rs). Integración con `tosu` (fijado en **v4.26.2**):
 
 - `TosuManager`: cliente WebSocket de los sockets v2 y precise (`parse_tosu_v2_json`, `parse_precise_keys`) que publica la telemetría, los recuentos de teclas y un indicador de conexión.
-- `spawn_tosu_supervisor` / `TosuSupervisor`: ejecuta `tosu` como proceso hijo, localizado por `find_tosu_binary()` (`$OPAD_TOSU_PATH`, `~/.local/opt/tosu/tosu`, `tosu` en el `$PATH` y, en último lugar, la copia incluida, para que un tosu instalado por el usuario gane siempre), con ajustes forzados en `tosu.env`.
+- `spawn_tosu_supervisor` / `TosuSupervisor`: ejecuta `tosu` como proceso hijo, localizado por `find_tosu()` (el tosu elegido en Settings, que el daemon guarda en `<data dir>/tosu_path` y le pasa con `set_custom`; `$OPAD_TOSU_PATH`, `~/.local/opt/tosu/tosu`, `tosu` en el `$PATH` y, en último lugar, la copia incluida, para que un tosu instalado por el usuario gane siempre), con ajustes forzados en `tosu.env`.
 - `ptrace_access()` / `yama_ptrace_scope()`: explica en Linux cuándo Yama impide a `tosu` leer la memoria de osu!.
 
 ## 9. `opad-update`

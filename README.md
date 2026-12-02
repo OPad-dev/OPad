@@ -145,7 +145,7 @@ GitHub, which hosts the update list and the downloads, sees your IP address as i
 
 OPad bundles or interacts with the following third-party software:
 
-- **[tosu](https://github.com/KotRikD/tosu)** by Mikhail Babynichev and the tosu contributors, under the [LGPL-3.0](licenses/tosu/LICENSE) ([notice](licenses/tosu/NOTICE)). Under the LGPL you may replace the bundled tosu with your own build: point the `OPAD_TOSU_PATH` environment variable at it, or set an external path in the GUI under **Settings → tosu**.
+- **[tosu](https://github.com/KotRikD/tosu)** by Mikhail Babynichev and the tosu contributors, under the [LGPL-3.0](licenses/tosu/LICENSE) ([notice](licenses/tosu/NOTICE)). Under the LGPL you may replace the bundled tosu with your own build: choose it in the app under **Settings → osu! connection**, or point the `OPAD_TOSU_PATH` environment variable of `opad-daemon` at it.
 - **[espflash](https://github.com/esp-rs/espflash)**, bundled with the desktop packages as the upstream release binary.
 
 ## Licence

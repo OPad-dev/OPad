@@ -212,9 +212,10 @@ pub fn notice_text(version: &str, upstream_tag: Option<&str>, url: &str) -> Stri
          Corresponding source for this exact version is published alongside the\n\
          OPad release this binary came from, under the upstream tag above.\n\n\
          LGPL-3.0 gives you the right to replace this component with your own\n\
-         build. OPad supports that directly: set $OPAD_TOSU_PATH, or point\n\
-         the app at your own tosu in Settings. A tosu found that way is used as\n\
-         is and is never updated or overwritten by OPad.\n"
+         build. OPad supports that directly: choose your own tosu in the app\n\
+         (Settings, osu! connection), or set $OPAD_TOSU_PATH in opad-daemon's\n\
+         environment. A tosu found that way is used as is and is never updated\n\
+         or overwritten by OPad.\n"
     )
 }
 

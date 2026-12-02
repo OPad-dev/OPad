@@ -344,19 +344,25 @@ fn osu_connection(app: &App) -> Element<'_, Message> {
     .spacing(12)
     .align_y(Alignment::Center);
 
+    // The daemon keeps the choice: nothing to pick while it is not running
     let mut program = row![button(text("Choose another tosu…").size(13))
         .padding([7, 14])
         .style(theme::secondary)
-        .on_press(Message::PickTosuPath)]
+        .on_press_maybe(app.daemon_online.then_some(Message::PickTosuPath))]
     .spacing(8);
-    if app.tosu_override_path.is_some() {
+    if app.tosu_source.as_ref().is_some_and(|s| s.custom.is_some()) {
         program = program.push(
-            button(text("Use the one that comes with OPad").size(13))
+            button(text("Use the one OPad finds by itself").size(13))
                 .padding([7, 14])
                 .style(theme::secondary)
-                .on_press(Message::ResetTosuPath),
+                .on_press_maybe(app.daemon_online.then_some(Message::ResetTosuPath)),
         );
     }
+    let tosu_version = app
+        .updates
+        .as_ref()
+        .and_then(|u| u.tosu.installed.as_deref())
+        .or(app.tosu_version.as_deref());
 
     column![
         section(
@@ -375,7 +381,7 @@ fn osu_connection(app: &App) -> Element<'_, Message> {
             column![
                 line(
                     "In use",
-                    crate::tosu_source_status(app.tosu_override_path.as_deref())
+                    crate::tosu_in_use(app.tosu_source.as_ref(), tosu_version)
                 ),
                 program,
                 help(

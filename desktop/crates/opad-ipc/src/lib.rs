@@ -239,6 +239,15 @@ pub enum IpcRequest {
     /// last request) and answers with `HeLive`. Poll it only while the view
     /// is on screen.
     GetHeLive,
+    /// Which tosu the daemon runs, and the one picked in Settings (answered
+    /// with `TosuSource`)
+    GetTosuSource,
+    /// Run this tosu from now on (picked in the app's Settings), or with
+    /// `None` the one found the usual way. The daemon remembers the choice,
+    /// restarts the tosu it runs with it, and answers with `TosuSource`.
+    /// The app and the daemon ship together and the handshake requires equal
+    /// versions, so no older daemon receives it.
+    SetTosuPath(Option<std::path::PathBuf>),
     /// Keep this connection open and be sent the answers to `watches` as they
     /// change, instead of asking again and again. Answered with `Subscribed`;
     /// from then on the daemon sends the answer to each watched request once
@@ -289,6 +298,7 @@ impl IpcRequest {
                 | IpcRequest::GetTapStats
                 | IpcRequest::GetHeCalibrationProgress
                 | IpcRequest::GetHeLive
+                | IpcRequest::GetTosuSource
         )
     }
 }
@@ -572,6 +582,8 @@ pub enum IpcResponse {
     /// Answer to `Subscribe`: the watches are running, and their answers
     /// follow on this connection
     Subscribed,
+    /// Answer to `GetTosuSource` and `SetTosuPath`
+    TosuSource(opad_model::tosu_source::TosuSource),
     Error(String),
 }
 

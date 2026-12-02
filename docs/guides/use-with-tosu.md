@@ -26,12 +26,13 @@ There is nothing to start by hand: the daemon runs tosu for you.
 2. **The daemon reads tosu's data** from `ws://127.0.0.1:24050/websocket/v2`, and osu!'s own key counts from `/websocket/v2/precise`. <!-- src: /desktop/crates/opad-tosu/src/lib.rs#DEFAULT_TOSU_ENDPOINT --> <!-- src: /desktop/crates/opad-tosu/src/lib.rs#precise_endpoint -->
 3. **The daemon sends the pad only what changed.** During a map it sends at the rate set in **Screen** → **SCREEN UPDATES DURING A MAP** (1–30 Hz, default 10 Hz), and outside a map twice a second. <!-- src: /desktop/daemon/src/telemetry.rs#flush_interval_playing --> <!-- src: /desktop/daemon/src/telemetry.rs#FLUSH_INTERVAL_IDLE --> <!-- src: /desktop/gui/src/screen.rs#display -->
 
-The daemon looks for tosu in this order, and uses the first one it finds: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#find_tosu_binary -->
+The daemon looks for tosu in this order, and uses the first one it finds: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#find_tosu -->
 
-1. the file in the `OPAD_TOSU_PATH` environment variable;
-2. `~/.local/opt/tosu/tosu` (`tosu.exe` on Windows);
-3. `tosu` on your `PATH`;
-4. the bundled copy.
+1. the tosu chosen in the app (**Settings** → **osu! connection**);
+2. the file in the `OPAD_TOSU_PATH` environment variable;
+3. `~/.local/opt/tosu/tosu` (`tosu.exe` on Windows);
+4. `tosu` on your `PATH`;
+5. the bundled copy.
 
 So a tosu you installed yourself always wins over the bundled one.
 
@@ -56,12 +57,12 @@ tosu works with no setup. If live data never shows up, check that your antivirus
 
 ## Use your own tosu
 
-tosu is LGPL-3.0, so you may replace the bundled copy with your own build. Pick the way that suits you: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#find_tosu_binary -->
+tosu is LGPL-3.0, so you may replace the bundled copy with your own build. Pick the way that suits you: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#find_tosu -->
 
 - **Run your own tosu first.** When something already listens on port 24050, the daemon starts none and reads from yours. <!-- src: /desktop/crates/opad-tosu/src/lib.rs#spawn_tosu_supervisor -->
 - **Install it in `~/.local/opt/tosu/` or put it on your `PATH`.** The daemon prefers it over the bundled copy.
 - **Set `OPAD_TOSU_PATH`** to your tosu executable in the daemon's environment.
-- **In the app:** **Settings** → **osu! connection** → **Choose another tosu…** (and **Use the one that comes with OPad** to go back). The app remembers the file and uses it when it starts tosu or the daemon itself. A daemon that starts at login (systemd, or the Windows Run entry) does not see this choice; use one of the ways above for it. <!-- src: /desktop/gui/src/settings.rs#osu_connection --> <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/gui/src/platform_linux.rs#start_daemon -->
+- **In the app:** **Settings** → **osu! connection** → **Choose another tosu…** (and **Use the one OPad finds by itself** to go back). The app tells the daemon, which remembers the file, stops the tosu it runs and starts yours at once. **In use** shows the tosu the daemon runs, and says so when the file you chose is gone. <!-- src: /desktop/gui/src/settings.rs#osu_connection --> <!-- src: /desktop/daemon/src/tosu_choice.rs#set --> <!-- src: /desktop/crates/opad-tosu/src/lib.rs#supervise -->
 
 ## Check that it works
 

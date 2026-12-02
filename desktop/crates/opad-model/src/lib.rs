@@ -8,6 +8,7 @@ pub mod paths;
 pub mod result_anim;
 pub mod swipe;
 pub mod tap_rate;
+pub mod tosu_source;
 pub mod ui_source;
 
 pub use log::{LogEntry, LogLevel, LogSource};
