@@ -176,6 +176,16 @@ static void update_sleep(int64_t now_us)
     }
 }
 
+// One thing on top at a time: the egg replaces a result animation, and while
+// it plays ui_play_animation starts none. LVGL lock held.
+static void play_easter_egg(void)
+{
+    easter_egg_trigger();
+    if (easter_egg_is_active()) {
+        ui_anim_stop();
+    }
+}
+
 // Runs in the LVGL task (core 1) every PAD_TIMER_PERIOD_MS
 static void pad_timer_cb(lv_timer_t *timer)
 {
@@ -193,7 +203,7 @@ static void pad_timer_cb(lv_timer_t *timer)
                 ESP_LOGI(TAG, "Song finished with PP: %ld", (long)pp);
                 if (pp > 0 && (pp % 100 == 67)) {
                     ESP_LOGI(TAG, "Score PP ends in 67 -> Triggering easter egg!");
-                    easter_egg_trigger();
+                    play_easter_egg();
                 }
             }
         }
@@ -204,8 +214,12 @@ static void pad_timer_cb(lv_timer_t *timer)
     if (he_backend_is_locked() || he_backend_is_calibrating()) {
         want = UI_SCREEN_IDLE;
     }
-    if (want == UI_SCREEN_PLAYING && ui_anim_active()) {
-        ui_anim_stop();  // a retry from the results screen: nothing extra during a map
+    if (want == UI_SCREEN_PLAYING) {
+        // A retry from the results screen: nothing extra during a map
+        if (ui_anim_active()) {
+            ui_anim_stop();
+        }
+        easter_egg_stop();
     }
     if (want != s_active_screen && s_screens[want]) {
         s_active_screen = want;
@@ -426,8 +440,10 @@ bool ui_set_layout(uint8_t screen, const ui_layout_t *layout, char *err, size_t 
 void ui_trigger_easter_egg(void)
 {
     if (!s_ui_ok) return;
+    // From the host (DataUpdate source 67, FREAKY67): never during or around a map
+    if (runtime_get_state() != OPAD_STATE_IDLE) return;
     lvgl_port_lock(0);
-    easter_egg_trigger();
+    play_easter_egg();
     lvgl_port_unlock();
 }
 

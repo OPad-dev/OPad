@@ -17,6 +17,12 @@ void easter_egg_init(void);
  */
 void easter_egg_trigger(void);
 
+/**
+ * @brief Remove the easter egg at once if it is playing (a map started).
+ * LVGL lock held, like easter_egg_trigger.
+ */
+void easter_egg_stop(void);
+
 /** Whether the easter egg is on screen right now. */
 bool easter_egg_is_active(void);
 

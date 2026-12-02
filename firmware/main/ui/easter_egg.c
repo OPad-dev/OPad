@@ -79,6 +79,19 @@ static void easter_egg_anim_completed_cb(lv_anim_t *a)
     s_is_active = false;
 }
 
+void easter_egg_stop(void)
+{
+    if (!s_is_active) {
+        return;
+    }
+    if (s_gif_obj) {
+        lv_anim_delete(s_gif_obj, easter_egg_anim_cb);
+        lv_obj_delete(s_gif_obj);
+        s_gif_obj = NULL;
+    }
+    s_is_active = false;
+}
+
 bool easter_egg_is_active(void)
 {
     return s_is_active;

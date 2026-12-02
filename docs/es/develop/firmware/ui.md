@@ -37,11 +37,11 @@ Los valores de `ui_ids.h` son formato de protocolo compartido con `protocol/opad
 - **Búferes de dibujo**: dos (`double_buffer`) de `UI_SCREEN_W × UI_DRAW_BUF_LINES` = 320×40 píxeles, 25,6 KB cada uno, en RAM interna DMA. Con 20 líneas se ahorraban 25,6 KB, pero la animación de resultado se dibujaba un tercio más lenta.
 - **Refresco**: `CONFIG_LV_DEF_REFR_PERIOD = 33` limita los redibujados a 30 fps; los valores cambian como mucho 10 veces por segundo y a 60 fps no se veía ninguna diferencia ([/firmware/sdkconfig.defaults](https://github.com/OPad-dev/OPad/blob/main/firmware/sdkconfig.defaults)).
 - **`pad_timer_cb`** (`PAD_TIMER_PERIOD_MS = 20`, en la tarea de LVGL):
-  - carga `UI_SCREEN_PLAYING` mientras `runtime_get_state() == OPAD_STATE_PLAYING` y, si no, `UI_SCREEN_IDLE`; fuerza Idle mientras el pad HE está bloqueado o calibrando; detiene una animación de resultado cuando empieza un mapa;
-  - lanza el easter egg cuando un mapa acaba con un PP terminado en 67;
+  - carga `UI_SCREEN_PLAYING` mientras `runtime_get_state() == OPAD_STATE_PLAYING` y, si no, `UI_SCREEN_IDLE`; fuerza Idle mientras el pad HE está bloqueado o calibrando; detiene una animación de resultado y el easter egg cuando empieza un mapa;
+  - lanza el easter egg cuando un mapa acaba con un PP terminado en 67. Solo se reproduce una cosa encima cada vez: el easter egg sustituye a una animación de resultado, y no empieza ninguna mientras dura;
   - `update_sleep()`: tras `sleep_s` sin actividad (por defecto 600 s), desactiva la invalidación y suspende el panel; la actividad lo despierta y restaura el brillo;
   - mientras está despierta, `update_pad_sources()`: cuentas de por vida y por mapa de las dos tarjetas de teclas de juego (`game_keys_slots`), un destello de tecla mantenido 80 ms para que se vea un toque, totales, KPS móviles de 1 s, estado de PC/tosu (borra los valores que vienen del daemon cuando se cierra el puerto), tiempo encendido, y hora/fecha una vez por minuto cuando el host ya ha fijado la hora.
-- **API del lado del protocolo**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignorada durante un mapa) toman el bloqueo de LVGL desde la tarea del protocolo; `ui_lock()` / `ui_unlock()` agrupan varias actualizaciones y devuelven false sin pantalla.
+- **API del lado del protocolo**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignorada durante un mapa), `ui_trigger_easter_egg()` (`FREAKY67`, DataUpdate con fuente 67; solo en Idle) toman el bloqueo de LVGL desde la tarea del protocolo; `ui_lock()` / `ui_unlock()` agrupan varias actualizaciones y devuelven false sin pantalla.
 
 ## Colocación en memoria
 

@@ -37,11 +37,11 @@ The screen is optional: if `ui_init()` fails the pad logs `DIAG_EVENT_LCD_INIT_F
 - **Draw buffers**: two (`double_buffer`) of `UI_SCREEN_W × UI_DRAW_BUF_LINES` = 320×40 pixels, 25.6 KB each, in internal DMA RAM. 20 lines saved 25.6 KB but drew the result animation a third slower.
 - **Refresh**: `CONFIG_LV_DEF_REFR_PERIOD = 33` caps redraws at 30 fps; values change at most 10 times a second and 60 fps looked no different ([/firmware/sdkconfig.defaults](https://github.com/OPad-dev/OPad/blob/main/firmware/sdkconfig.defaults)).
 - **`pad_timer_cb`** (`PAD_TIMER_PERIOD_MS = 20`, in the LVGL task):
-  - loads `UI_SCREEN_PLAYING` while `runtime_get_state() == OPAD_STATE_PLAYING`, otherwise `UI_SCREEN_IDLE`; forces Idle while the HE pad is locked or calibrating; stops a result animation when a map starts;
-  - triggers the easter egg when a map ends with PP ending in 67;
+  - loads `UI_SCREEN_PLAYING` while `runtime_get_state() == OPAD_STATE_PLAYING`, otherwise `UI_SCREEN_IDLE`; forces Idle while the HE pad is locked or calibrating; stops a result animation and the easter egg when a map starts;
+  - triggers the easter egg when a map ends with PP ending in 67. One thing plays on top at a time: the egg replaces a result animation, and none starts while it plays;
   - `update_sleep()`: after `sleep_s` without activity (default 600 s) disables invalidation and sleeps the panel; activity wakes it and restores brightness;
   - while awake, `update_pad_sources()`: lifetime and per-map counts of the two game-key cards (`game_keys_slots`), an 80 ms key-flash hold so a tap is visible, totals, 1 s rolling KPS, PC/tosu status (clears daemon-sourced values when the port closes), uptime, and clock/date once a minute after the host has set the time.
-- **Protocol-side API**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignored during a map) take the LVGL lock from the protocol task; `ui_lock()` / `ui_unlock()` batch several updates and return false when headless.
+- **Protocol-side API**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignored during a map), `ui_trigger_easter_egg()` (`FREAKY67`, DataUpdate source 67; only in Idle) take the LVGL lock from the protocol task; `ui_lock()` / `ui_unlock()` batch several updates and return false when headless.
 
 ## Memory Placement
 
