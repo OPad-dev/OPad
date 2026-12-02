@@ -77,12 +77,12 @@ impl MockDeviceLink {
 }
 
 impl DeviceLink for MockDeviceLink {
-    fn supports_he_calibration(&self) -> bool {
-        self.he_capable
-    }
-
-    fn supports_tap_rate_per_second(&self) -> bool {
-        self.per_second
+    fn capabilities(&self) -> opad_device::Capabilities {
+        opad_device::Capabilities {
+            he_calibration: self.he_capable,
+            tap_rate_per_second: self.per_second,
+            ..Default::default()
+        }
     }
 
     async fn start_he_calibration(&self) -> Result<(), DeviceError> {
@@ -248,10 +248,6 @@ impl DeviceLink for MockDeviceLink {
     async fn run_board_test(&self) -> Result<(), DeviceError> {
         self.pad_tools.lock().push("board_test");
         Ok(())
-    }
-
-    fn supports_board_test(&self) -> bool {
-        false
     }
 
     fn subscribe(&self) -> broadcast::Receiver<DeviceEvent> {

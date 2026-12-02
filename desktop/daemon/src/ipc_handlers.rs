@@ -9,7 +9,7 @@ use opad_ipc::{
     UpdateComponent, Watch, IPC_PROTOCOL_VERSION, MAX_WATCHES, MIN_WATCH_INTERVAL_MS,
 };
 use opad_layout::Screen;
-use opad_model::{char_to_hid_usage, CounterState, DeviceConfig, DeviceInfo, RuntimeMode};
+use opad_model::{char_to_hid_usage, CounterState, DeviceConfig, RuntimeMode};
 use opad_storage::Storage;
 
 use crate::identity;
@@ -239,7 +239,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             // label that says KPS
             if layout.uses_per_second()
                 && state.lock().device_connected
-                && !device.supports_tap_rate_per_second()
+                && !device.capabilities().tap_rate_per_second
             {
                 return IpcResponse::OperationRejected {
                     reason: "This pad's firmware shows tap rates in KPM only; update the \
@@ -1269,24 +1269,19 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                         s.list_device_states()
                             .ok()?
                             .into_iter()
-                            .find(|(i, _)| i.device_id == backup.device.device_id)
-                            .map(|(i, _)| i.firmware_version)
+                            .find(|(d, _)| d.device_id == backup.device.device_id)
+                            .map(|(d, _)| d.firmware_version)
                     })
                     .unwrap_or_default();
-                let info = DeviceInfo {
-                    key_count: 2,
-                    input_module: Default::default(),
+                let stored = opad_storage::StoredDevice {
                     device_id: backup.device.device_id,
                     board_profile: backup.device.board_profile,
                     firmware_version: last_firmware_version,
-                    protocol_version: 1,
-                    running_partition: None,
-                    he_input: false,
-                    he_calibration: false,
+                    last_seen_at: None,
                 };
-                let _ = s.save_device_state(&info, &new_counters);
+                let _ = s.save_stored_device(&stored, &new_counters);
                 if let Some(k3) = backup.stats.lifetime_key3 {
-                    let _ = s.save_key3_lifetime(&info.device_id, k3);
+                    let _ = s.save_key3_lifetime(&stored.device_id, k3);
                 }
             }
 
@@ -1451,7 +1446,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if !device.is_connected() {
                 return IpcResponse::Error("The pad is not connected".to_string());
             }
-            if !device.supports_board_test() {
+            if !device.capabilities().board_test {
                 return IpcResponse::Error(
                     "This pad's firmware has no board test. Update the firmware, then run it again."
                         .to_string(),
@@ -1541,7 +1536,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if !device.is_connected() {
                 return IpcResponse::Error("The pad is not connected".to_string());
             }
-            if device.builtin_animations() == 0 {
+            if device.capabilities().builtin_animations == 0 {
                 return IpcResponse::Error(
                     "This pad's firmware has no result animations. Update the firmware, then try again."
                         .to_string(),
@@ -1563,7 +1558,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if !device.is_connected() {
                 return IpcResponse::Error("The pad is not connected".to_string());
             }
-            if !device.supports_restart() {
+            if !device.capabilities().restart {
                 return IpcResponse::Error(
                     "This pad's firmware cannot restart on request. Replug its USB cable instead."
                         .to_string(),
@@ -1585,7 +1580,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if !device.is_connected() {
                 return IpcResponse::Error("The pad is not connected".to_string());
             }
-            if !device.supports_he_calibration() {
+            if !device.capabilities().he_calibration {
                 return IpcResponse::Error(
                     "This pad does not support Hall Effect calibration.".to_string(),
                 );
@@ -1609,7 +1604,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if !device.is_connected() {
                 return IpcResponse::Error("The pad is not connected".to_string());
             }
-            if !device.supports_he_calibration() {
+            if !device.capabilities().he_calibration {
                 return IpcResponse::Error(
                     "This pad does not support Hall Effect calibration.".to_string(),
                 );
@@ -1643,7 +1638,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
 
         IpcRequest::GetHeLive => {
             // A pad this install leaves alone (§W3-3) is sent nothing
-            if refuse_if_pad_guarded(state).is_some() || !device.supports_he_live() {
+            if refuse_if_pad_guarded(state).is_some() || !device.capabilities().he_live {
                 return IpcResponse::HeLive {
                     supported: false,
                     sample: None,
@@ -1798,7 +1793,7 @@ async fn flash_over_usb<D: DeviceLink>(
     state: &Arc<Mutex<DaemonState>>,
     device: &D,
 ) -> IpcResponse {
-    if !device.is_connected() || device.ota_chunk_max() == 0 {
+    if !device.is_connected() || device.capabilities().ota_chunk_max == 0 {
         return IpcResponse::UsbFlashUnavailable {
             reason: "the pad is flashed through the ROM bootloader".to_string(),
         };

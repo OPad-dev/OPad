@@ -55,27 +55,24 @@ pub fn current(
             st.key3.map(|k| k.lifetime),
         )
     };
-    let info = device_info
-        .or_else(|| {
-            storage.lock().as_ref().and_then(|s| {
-                s.list_device_states()
-                    .ok()?
-                    .into_iter()
-                    .find(|(i, _)| i.device_id == counters.device_id)
-                    .map(|(i, _)| i)
-            })
-        })
-        .unwrap_or_else(|| DeviceInfo {
-            device_id: counters.device_id.clone(),
-            board_profile: "waveshare_esp32s3_touch_lcd_2".to_string(),
-            firmware_version: String::new(),
-            protocol_version: 1,
-            running_partition: None,
-            he_input: false,
-            he_calibration: false,
-            input_module: Default::default(),
-            key_count: 2,
+    // A pad that is not connected: only what the database stored is known.
+    // Its key count is not, so the backup leaves key 3 out.
+    let info = device_info.unwrap_or_else(|| {
+        let stored = storage.lock().as_ref().and_then(|s| {
+            s.list_device_states()
+                .ok()?
+                .into_iter()
+                .find(|(d, _)| d.device_id == counters.device_id)
+                .map(|(d, _)| d)
         });
+        DeviceInfo {
+            device_id: counters.device_id.clone(),
+            board_profile: stored
+                .map(|d| d.board_profile)
+                .unwrap_or_else(|| opad_model::pad_contract::BOARD_PROFILE.to_string()),
+            ..Default::default()
+        }
+    });
     // Key 3's count: the pad's while it is connected, else this PC's record
     let key3 = pad_key3.or_else(|| {
         storage

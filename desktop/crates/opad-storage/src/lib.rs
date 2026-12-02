@@ -753,40 +753,33 @@ impl Storage {
             .map_err(StorageError::from)
     }
 
-    pub fn list_device_states(&self) -> Result<Vec<(DeviceInfo, CounterState)>, StorageError> {
+    /// Every pad this PC has seen, the most recently seen first
+    pub fn list_device_states(&self) -> Result<Vec<(StoredDevice, CounterState)>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT device_id, board_profile, firmware_version, counter_generation,
-                    lifetime_key1, lifetime_key2, last_seen_at, last_sync_at
+                    lifetime_key1, lifetime_key2, last_seen_at
              FROM device_state ORDER BY last_seen_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             let device_id: String = row.get(0)?;
-            let board_profile: String = row.get(1)?;
             let firmware_version: Option<String> = row.get(2)?;
-            let counter_generation: u32 = row.get(3)?;
             let lifetime_key1: i64 = row.get(4)?;
             let lifetime_key2: i64 = row.get(5)?;
-
-            let info = DeviceInfo {
-                key_count: 2,
-                input_module: Default::default(),
+            let device = StoredDevice {
                 device_id: device_id.clone(),
-                board_profile,
+                board_profile: row.get(1)?,
                 firmware_version: firmware_version.unwrap_or_default(),
-                protocol_version: 1,
-                running_partition: None,
-                he_input: false,
-                he_calibration: false,
+                last_seen_at: row.get(6)?,
             };
             let counters = CounterState {
                 device_id,
-                counter_generation,
+                counter_generation: row.get(3)?,
                 lifetime_key1: lifetime_key1 as u64,
                 lifetime_key2: lifetime_key2 as u64,
                 map_key1: 0,
                 map_key2: 0,
             };
-            Ok((info, counters))
+            Ok((device, counters))
         })?;
 
         let mut list = Vec::new();
@@ -796,9 +789,10 @@ impl Storage {
         Ok(list)
     }
 
+    /// The pad this PC saw last
     pub fn load_latest_device_state(
         &self,
-    ) -> Result<Option<(DeviceInfo, CounterState)>, StorageError> {
+    ) -> Result<Option<(StoredDevice, CounterState)>, StorageError> {
         let states = self.list_device_states()?;
         Ok(states.into_iter().next())
     }
@@ -843,6 +837,15 @@ impl Storage {
         info: &DeviceInfo,
         counters: &CounterState,
     ) -> Result<(), StorageError> {
+        self.save_stored_device(&StoredDevice::from(info), counters)
+    }
+
+    /// Records a pad and its counters; `last_seen_at` becomes now
+    pub fn save_stored_device(
+        &self,
+        info: &StoredDevice,
+        counters: &CounterState,
+    ) -> Result<(), StorageError> {
         self.check_writes_allowed()?;
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
@@ -869,6 +872,30 @@ impl Storage {
             ],
         )?;
         Ok(())
+    }
+}
+
+/// A pad as the database keeps it: only what is stored. What the pad
+/// reports on connect (its key count, protocol, module) is not, so it is not
+/// here either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredDevice {
+    pub device_id: String,
+    pub board_profile: String,
+    /// Empty when never recorded
+    pub firmware_version: String,
+    /// RFC 3339, when this PC last saw the pad
+    pub last_seen_at: Option<String>,
+}
+
+impl From<&DeviceInfo> for StoredDevice {
+    fn from(info: &DeviceInfo) -> Self {
+        Self {
+            device_id: info.device_id.clone(),
+            board_profile: info.board_profile.clone(),
+            firmware_version: info.firmware_version.clone(),
+            last_seen_at: None,
+        }
     }
 }
 
@@ -1137,6 +1164,15 @@ mod tests {
 
         let states = storage.list_device_states().unwrap();
         assert_eq!(states.len(), 1);
+        // Only what is stored comes back: no key count or protocol is made up
+        assert_eq!(
+            (
+                latest.0.board_profile.as_str(),
+                latest.0.firmware_version.as_str()
+            ),
+            ("waveshare_esp32s3_touch_lcd_2", "1.0.0")
+        );
+        assert!(latest.0.last_seen_at.is_some());
     }
 
     #[test]

@@ -482,7 +482,7 @@ async fn flash_and_verify<D: DeviceLink>(
     // Step 4a. A pad that takes the image over its own connection gets it
     // there: it stays a keyboard and shows its update animation while it
     // writes the slot it is not running, then restarts into it on trial
-    if device.ota_chunk_max() > 0 {
+    if device.capabilities().ota_chunk_max > 0 {
         // The bytes that were verified, not the file read back from disk:
         // nothing can change in between (D3-13). The file is for espflash.
         let bytes = image.bytes;

@@ -45,7 +45,7 @@ pub trait OtaLink {
 
 impl OtaLink for DeviceManager {
     fn ota_chunk_max(&self) -> u32 {
-        DeviceManager::ota_chunk_max(self)
+        self.capabilities().ota_chunk_max
     }
     fn subscribe(&self) -> broadcast::Receiver<DeviceEvent> {
         DeviceManager::subscribe(self)

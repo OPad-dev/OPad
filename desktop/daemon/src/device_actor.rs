@@ -64,7 +64,7 @@ async fn send_once<D: DeviceLink>(dm: &D, cmd: &DeviceCommand) -> Result<(), Dev
         DeviceCommand::Layout(screen, layout) => dm.send_layout(*screen, layout).await,
         DeviceCommand::RequestStatus => dm.request_status().await,
         DeviceCommand::PlayAnimation { animation, grade } => {
-            if dm.builtin_animations() == 0 {
+            if dm.capabilities().builtin_animations == 0 {
                 return Ok(());
             }
             dm.play_animation(*animation, grade).await
@@ -194,8 +194,11 @@ mod tests {
         async fn run_board_test(&self) -> Result<(), DeviceError> {
             self.record("board_test")
         }
-        fn supports_board_test(&self) -> bool {
-            true
+        fn capabilities(&self) -> opad_device::Capabilities {
+            opad_device::Capabilities {
+                board_test: true,
+                ..Default::default()
+            }
         }
         fn subscribe(&self) -> broadcast::Receiver<DeviceEvent> {
             broadcast::channel(1).1

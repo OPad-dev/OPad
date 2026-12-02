@@ -98,22 +98,22 @@ async fn main() -> Result<()> {
                     }
                 }
             }
-            let (init_dev, init_cnt) = match latest {
-                Some((info, counters)) => (Some(info), counters),
-                None => (None, CounterState::default()),
-            };
+            // The last pad's counters, until a pad connects. Not its
+            // DeviceInfo: what it reports on connect (key count, protocol,
+            // module) is not stored, so none is made up for it.
+            let init_cnt = latest.map(|(_, counters)| counters).unwrap_or_default();
             let existing = s
                 .list_device_states()
                 .unwrap_or_default()
                 .into_iter()
-                .map(|(info, _)| info.device_id)
+                .map(|(stored, _)| stored.device_id)
                 .collect();
             info!("opad-daemon initialized, storage loaded successfully");
             (
                 Arc::new(Mutex::new(Some(s))),
                 None,
                 cfg,
-                init_dev,
+                None,
                 init_cnt,
                 layouts,
                 existing,

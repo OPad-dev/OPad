@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
 
-use opad_device::{DeviceError, DeviceEvent, DeviceManager};
+use opad_device::{Capabilities, DeviceError, DeviceEvent, DeviceManager};
 use opad_layout::{Layout, Screen};
 use opad_model::ui_source::SourceValue;
 use opad_model::{CounterState, DeviceConfig};
@@ -56,26 +56,12 @@ pub trait DeviceLink: Send + Sync {
     ) -> Result<(), DeviceError>;
     /// Ask the pad for a board test; it answers with `DeviceEvent::BoardTest`
     async fn run_board_test(&self) -> Result<(), DeviceError>;
-    /// Whether the connected pad answers `run_board_test`
-    fn supports_board_test(&self) -> bool;
     /// Play a result animation over the pad's screen (0 stops it)
     async fn play_animation(&self, _animation: u32, _grade: &str) -> Result<(), DeviceError> {
         Ok(())
     }
-    /// Highest built-in result animation the connected pad plays; 0 = none
-    fn builtin_animations(&self) -> u32 {
-        0
-    }
     async fn restart_pad(&self) -> Result<(), DeviceError> {
         Ok(())
-    }
-    /// The connected pad restarts when asked
-    fn supports_restart(&self) -> bool {
-        false
-    }
-    /// The connected pad shows `FLAG_PER_SECOND` tap rates in keys per second
-    fn supports_tap_rate_per_second(&self) -> bool {
-        false
     }
     async fn start_he_calibration(&self) -> Result<(), DeviceError> {
         Ok(())
@@ -83,21 +69,9 @@ pub trait DeviceLink: Send + Sync {
     async fn cancel_he_calibration(&self) -> Result<(), DeviceError> {
         Ok(())
     }
-    fn supports_he_calibration(&self) -> bool {
-        false
-    }
-    /// The connected pad streams the live key view
-    fn supports_he_live(&self) -> bool {
-        false
-    }
     /// Keep the live key view going and return the newest current sample
     fn he_live_poll(&self) -> Option<opad_model::HeLiveSample> {
         None
-    }
-    /// Largest firmware piece the connected pad takes over this connection;
-    /// 0 when it is flashed through the ROM bootloader instead
-    fn ota_chunk_max(&self) -> u32 {
-        0
     }
     /// Send a firmware image over this connection and have the pad restart
     /// into it (opad_device::ota). On an error the pad keeps its image.
@@ -107,6 +81,10 @@ pub trait DeviceLink: Send + Sync {
         _progress: opad_device::ota::Progress<'_>,
     ) -> Result<(), opad_device::ota::OtaError> {
         Err(opad_device::ota::OtaError::Unsupported)
+    }
+    /// What the connected pad can do; nothing while none is connected
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     fn subscribe(&self) -> broadcast::Receiver<DeviceEvent>;
     async fn pause_and_release(&self, timeout: Duration) -> bool;
@@ -197,28 +175,12 @@ impl DeviceLink for DeviceManager {
         self.run_board_test().await
     }
 
-    fn supports_board_test(&self) -> bool {
-        DeviceManager::supports_board_test(self)
-    }
-
     async fn play_animation(&self, animation: u32, grade: &str) -> Result<(), DeviceError> {
         self.play_animation(animation, grade).await
     }
 
-    fn builtin_animations(&self) -> u32 {
-        DeviceManager::builtin_animations(self)
-    }
-
     async fn restart_pad(&self) -> Result<(), DeviceError> {
         self.restart_pad().await
-    }
-
-    fn supports_restart(&self) -> bool {
-        DeviceManager::supports_restart(self)
-    }
-
-    fn supports_tap_rate_per_second(&self) -> bool {
-        DeviceManager::supports_tap_rate_per_second(self)
     }
 
     async fn start_he_calibration(&self) -> Result<(), DeviceError> {
@@ -229,20 +191,8 @@ impl DeviceLink for DeviceManager {
         self.cancel_he_calibration().await
     }
 
-    fn supports_he_live(&self) -> bool {
-        DeviceManager::supports_he_live(self)
-    }
-
     fn he_live_poll(&self) -> Option<opad_model::HeLiveSample> {
         DeviceManager::he_live_poll(self)
-    }
-
-    fn supports_he_calibration(&self) -> bool {
-        DeviceManager::supports_he_calibration(self)
-    }
-
-    fn ota_chunk_max(&self) -> u32 {
-        self.ota_chunk_max()
     }
 
     async fn update_over_usb(
@@ -251,6 +201,10 @@ impl DeviceLink for DeviceManager {
         progress: opad_device::ota::Progress<'_>,
     ) -> Result<(), opad_device::ota::OtaError> {
         opad_device::ota::update_over_usb(self, image, progress).await
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        DeviceManager::capabilities(self)
     }
 
     fn subscribe(&self) -> broadcast::Receiver<DeviceEvent> {
