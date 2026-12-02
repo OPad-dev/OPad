@@ -184,53 +184,48 @@ impl Storage {
             period_days,
             ..Default::default()
         };
-        history.attempts = self.conn.query_row(
-            "SELECT COUNT(*) FROM tap_attempts WHERE started_at >= ?1",
-            params![since],
-            |row| row.get::<_, i64>(0),
-        )? as u64;
-        for (prefix, out) in
-            CHANNELS
-                .iter()
-                .zip([&mut history.k1, &mut history.k2, &mut history.combined])
-        {
-            *out = self.conn.query_row(
-                &format!(
-                    "SELECT SUM({prefix}_valid_intervals), SUM({prefix}_interval_ms_sum),
-                            AVG({prefix}_peak_ppm), MAX({prefix}_peak_ppm),
-                            SUM({prefix}_press_count)
-                     FROM tap_attempts WHERE started_at >= ?1"
-                ),
-                params![since],
-                |row| {
-                    let intervals: Option<i64> = row.get(0)?;
-                    let interval_ms: Option<f64> = row.get(1)?;
-                    Ok(ChannelHistory {
-                        average_ppm: match (intervals, interval_ms) {
-                            (Some(n), Some(ms)) if n > 0 && ms > 0.0 => {
-                                Some(60_000.0 * n as f64 / ms)
-                            }
-                            _ => None,
-                        },
-                        average_peak_ppm: row.get(2)?,
-                        best_peak_ppm: row.get(3)?,
-                        total_presses: row.get::<_, Option<i64>>(4)?.unwrap_or(0).max(0) as u64,
-                    })
+        // One scan for the whole history, not one per channel (D8-14): the
+        // table keeps every attempt, so with "all time" every query reads it
+        // all
+        let channel = |row: &rusqlite::Row, at: usize| -> rusqlite::Result<ChannelHistory> {
+            let intervals: Option<i64> = row.get(at)?;
+            let interval_ms: Option<f64> = row.get(at + 1)?;
+            Ok(ChannelHistory {
+                average_ppm: match (intervals, interval_ms) {
+                    (Some(n), Some(ms)) if n > 0 && ms > 0.0 => Some(60_000.0 * n as f64 / ms),
+                    _ => None,
                 },
-            )?;
-        }
-        (history.song_ppm, history.best_song_peak_ppm) = self.conn.query_row(
-            "SELECT SUM(song_press_count), SUM(song_ms), MAX(song_peak_ppm)
-             FROM tap_attempts WHERE started_at >= ?1 AND song_ms > 0",
+                average_peak_ppm: row.get(at + 2)?,
+                best_peak_ppm: row.get(at + 3)?,
+                total_presses: row.get::<_, Option<i64>>(at + 4)?.unwrap_or(0).max(0) as u64,
+            })
+        };
+        self.conn.query_row(
+            "SELECT COUNT(*),
+                    SUM(k1_valid_intervals), SUM(k1_interval_ms_sum),
+                    AVG(k1_peak_ppm), MAX(k1_peak_ppm), SUM(k1_press_count),
+                    SUM(k2_valid_intervals), SUM(k2_interval_ms_sum),
+                    AVG(k2_peak_ppm), MAX(k2_peak_ppm), SUM(k2_press_count),
+                    SUM(combined_valid_intervals), SUM(combined_interval_ms_sum),
+                    AVG(combined_peak_ppm), MAX(combined_peak_ppm), SUM(combined_press_count),
+                    SUM(CASE WHEN song_ms > 0 THEN song_press_count END),
+                    SUM(CASE WHEN song_ms > 0 THEN song_ms END),
+                    MAX(CASE WHEN song_ms > 0 THEN song_peak_ppm END)
+             FROM tap_attempts WHERE started_at >= ?1",
             params![since],
             |row| {
-                let presses: Option<i64> = row.get(0)?;
-                let ms: Option<f64> = row.get(1)?;
-                let rate = match (presses, ms) {
+                history.attempts = row.get::<_, i64>(0)?.max(0) as u64;
+                history.k1 = channel(row, 1)?;
+                history.k2 = channel(row, 6)?;
+                history.combined = channel(row, 11)?;
+                let presses: Option<i64> = row.get(16)?;
+                let ms: Option<f64> = row.get(17)?;
+                history.song_ppm = match (presses, ms) {
                     (Some(n), Some(ms)) if ms > 0.0 => Some(60_000.0 * n as f64 / ms),
                     _ => None,
                 };
-                Ok((rate, row.get(2)?))
+                history.best_song_peak_ppm = row.get(18)?;
+                Ok(())
             },
         )?;
         Ok(history)
