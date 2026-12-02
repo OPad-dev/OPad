@@ -11,9 +11,11 @@
 #include "ui/core/ui_anim.h"
 #include "input/touch_retry.h"
 #include "driver/temperature_sensor.h"
+#include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -196,6 +198,46 @@ void he_debug_params(uint8_t key, const he_rt_params_t *p)
                   p->peak_cap == INT32_MAX ? "-" : "set");
 }
 
+static const char *reset_name(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON: return "poweron";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "int-wdt";
+    case ESP_RST_TASK_WDT: return "task-wdt";
+    case ESP_RST_WDT: return "wdt";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_USB: return "usb";
+    case ESP_RST_DEEPSLEEP: return "sleep";
+    case ESP_RST_EXT: return "pin";
+    default: return "other";
+    }
+}
+
+void he_debug_header(const char *module)
+{
+    he_debug_line("he.hdr", 1, "fw %.20s+hedebug %s reset %s up %lus", esp_app_get_description()->version, module,
+                  reset_name(esp_reset_reason()), (unsigned long)(esp_timer_get_time() / 1000000));
+}
+
+// The header of the HE half: he.hdr, then each key's calibration as stored
+// (not mirrored) and the thresholds it runs with
+static void he_header(void)
+{
+    he_debug_header("he_v3");
+    for (uint8_t k = 0; k < he_backend_key_count() && k < KEYS; k++) {
+        he_calibration_t cal;
+        he_cal_get(k, &cal);
+        he_debug_line("he.cal", cal.valid ? 1 : 2, "K%u rest %ld full %ld span %ld %s %s", k + 1, (long)cal.rest,
+                      (long)cal.full, (long)(cal.full > cal.rest ? cal.full - cal.rest : cal.rest - cal.full),
+                      he_cal_falls(&cal) ? "falls" : "rises", cal.valid ? "calibrated" : "factory");
+        he_rt_params_t p;
+        he_backend_debug_params(k, &p);
+        he_debug_params(k, &p);
+    }
+}
+
 static void format_edge(const edge_t *e)
 {
     int32_t r = rest_of(e->key);
@@ -248,11 +290,8 @@ static void debug_task(void *arg)
     uint32_t prev_reads = touch_retry_debug_reads();
     he_debug_line("he.touch", 1, "controller %s", touch_retry_debug_int_wakeup() ? "INT wake" : "polled at 100 Hz");
     he_debug_line("he.ctx", 1, "debug log started, state %s", state_name(last_state));
-    for (uint8_t k = 0; k < KEYS; k++) {
-        he_rt_params_t p;
-        he_backend_debug_params(k, &p);
-        he_debug_params(k, &p);  // the thresholds it booted with
-    }
+    he_header();
+    uint32_t header_in = HE_DEBUG_HEADER_S;
 
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -348,6 +387,11 @@ static void debug_task(void *arg)
                       (unsigned long)lost_edges, (unsigned long)lost_lines);
         prev_reads = reads;
         touch_ticks = 0;
+
+        if (--header_in == 0) {
+            header_in = HE_DEBUG_HEADER_S;
+            he_header();
+        }
     }
 }
 

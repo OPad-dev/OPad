@@ -221,14 +221,23 @@ static void format_miss(const miss_t *m)
     }
 }
 
+// What a log needs to be read without the pad at hand, repeated each minute
+// (he_debug.h): he.hdr, then the pins and debounce the keys run with
+static void mx_header(bool started)
+{
+    he_debug_header(board_boot_module() == BOARD_MODULE_MX_V3 ? "mx_v3" : "mx_wired");
+    keypad_config_t cfg;
+    keypad_get_config(&cfg);
+    he_debug_line("he.mxsec", 1, "MX debug log %s, K1 GPIO%u K2 GPIO%u debounce %luus", started ? "started" : "running",
+                  cfg.key1_gpio, cfg.key2_gpio, (unsigned long)cfg.debounce_us);
+}
+
 static void debug_task(void *arg)
 {
     (void)arg;
-    keypad_config_t cfg;
-    keypad_get_config(&cfg);
-    he_debug_line("he.mxsec", 1, "MX debug log started, K1 GPIO%u K2 GPIO%u debounce %luus", cfg.key1_gpio,
-                  cfg.key2_gpio, (unsigned long)cfg.debounce_us);
+    mx_header(true);
     int64_t next_sec = esp_timer_get_time() + 1000000;
+    uint32_t header_in = HE_DEBUG_HEADER_S;
 
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -259,6 +268,10 @@ static void debug_task(void *arg)
             continue;
         }
         next_sec += 1000000;
+        if (--header_in == 0) {
+            header_in = HE_DEBUG_HEADER_S;
+            mx_header(false);
+        }
 
         uint32_t dn[2], sup[2], miss[2], lost;
         int id_min, id_max;

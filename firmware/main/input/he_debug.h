@@ -8,6 +8,10 @@
  * host as LogEvents (tags "he.*"), so it works during a map with opad-daemon
  * and tosu running; the daemon also writes them to he-debug.log.
  *
+ * The log is read by someone who does not have the pad: a header says each
+ * minute which firmware and module wrote it, why the pad last restarted and
+ * each key's calibration and thresholds (he.hdr, he.cal, he.cfg).
+ *
  * It costs latency (work in every frame, a busier CDC task), which
  * is accepted for a debug build. Outside it every call below is a no-op.
  */
@@ -24,6 +28,9 @@ extern "C" {
 
 // Frames of history logged before each press or release (50 us each)
 #define HE_DEBUG_PRE 12
+// The header is logged again this often, so a log that starts late, or a
+// piece cut out of one, still says what wrote it
+#define HE_DEBUG_HEADER_S 60
 
 typedef struct {
     char tag[16];
@@ -51,6 +58,8 @@ void he_debug_line(const char *tag, uint8_t level, const char *fmt, ...)
 void he_debug_line_at(const char *tag, uint8_t level, uint32_t ms, const char *fmt, ...)
     __attribute__((format(printf, 4, 5)));
 void he_debug_params(uint8_t key, const he_rt_params_t *p);
+// "he.hdr": firmware, module (`module`, e.g. "he_v3"), last restart, uptime
+void he_debug_header(const char *module);
 size_t he_debug_take(he_debug_line_t *out, size_t max);
 bool he_debug_pending(void);
 
