@@ -121,6 +121,13 @@ pub struct Target {
     pub section: Section,
 }
 
+/// What waits on the answer to "Save your changes?"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leave {
+    To(Target),
+    Quit,
+}
+
 impl Page {
     /// The sidebar, top to bottom: what you look at while playing, what you
     /// set on the pad, and the PC app itself
@@ -401,7 +408,12 @@ pub struct App {
     /// What the last key pressed while capturing was refused for
     pub capture_hint: Option<&'static str>,
     /// Where the person was going when the pad's settings had unsaved changes
-    pub leave_prompt: Option<Target>,
+    pub leave_prompt: Option<Leave>,
+    /// "Save to pad" was answered to quitting: quit once the pad has them
+    quit_after_save: bool,
+    /// The pad whose settings the Keys and Screen pages hold. The same pad
+    /// coming back (a replug, a daemon restart) keeps edits not saved yet.
+    config_pad: Option<String>,
 
     pub logs: Vec<LogEntry>,
     /// The daemon fetch cursor: the seq of the last daemon entry received.
@@ -760,6 +772,8 @@ impl App {
             capturing_key: None,
             capture_hint: None,
             leave_prompt: None,
+            quit_after_save: false,
+            config_pad: None,
             logs: Vec::new(),
             latest_log_seq: 0,
             update_status_polled_at: None,
@@ -1023,21 +1037,32 @@ impl App {
             Message::Open(target) => return self.go(target),
             Message::OpenUpdates => return self.go(Target::UPDATES),
             Message::LeaveAnswer(answer) => {
-                let Some(target) = self.leave_prompt.take() else {
+                let Some(leave) = self.leave_prompt.take() else {
                     return Task::none();
                 };
-                return match answer {
+                return match (answer, leave) {
                     // Save: the result comes back as its own notice, and a
                     // refused save leaves the settings unsaved on their page
-                    Some(true) => {
+                    (Some(true), Leave::To(target)) => {
                         let save = self.update(Message::SavePad);
                         Task::batch([save, self.arrive(target)])
                     }
-                    Some(false) => {
+                    // Quits once the pad has them; a refused save stays open
+                    (Some(true), Leave::Quit) => {
+                        let save = self.update(Message::SavePad);
+                        self.quit_after_save = self.pad_sent.is_some();
+                        if self.quit_after_save {
+                            save
+                        } else {
+                            iced::exit()
+                        }
+                    }
+                    (Some(false), Leave::To(target)) => {
                         self.revert_pad_form();
                         self.arrive(target)
                     }
-                    None => Task::none(),
+                    (Some(false), Leave::Quit) => iced::exit(),
+                    (None, _) => Task::none(),
                 };
             }
             Message::Poll => return self.poll(),
@@ -1067,6 +1092,7 @@ impl App {
                     }) => {
                         let was_offline = !self.daemon_online;
                         let device_just_connected = !self.device_connected && device_connected;
+                        let pad_id = device_info.as_ref().map(|d| d.device_id.clone());
                         // The daemon answers, so the feed can be tried again
                         if self.feed == FeedState::Lost {
                             self.feed = FeedState::Starting;
@@ -1098,7 +1124,7 @@ impl App {
                         self.key3 = key3;
                         self.last_sync_time = last_sync_time;
                         self.last_backup = last_backup;
-                        self.adopt_status_config(device_connected, device_just_connected, config);
+                        self.adopt_status_config(device_connected, pad_id, config);
 
                         self.update_tray();
                         if was_offline && self.designer.is_offline() {
@@ -1126,11 +1152,7 @@ impl App {
                             self.feed = FeedState::Lost;
                         }
                         self.daemon_online = false;
-                        self.device_connected = false;
-                        self.cal_epoch = self.cal_epoch.wrapping_add(1);
-                        self.cal_progress = None;
-                        self.cal_starting = false;
-                        self.tosu_connected = false;
+                        self.forget_pad_status();
                         let held = std::mem::take(&mut self.daemon_start_held);
                         if !held && !self.daemon_spawn_attempted {
                             self.daemon_spawn_attempted = true;
@@ -2229,6 +2251,9 @@ impl App {
                 self.notify(Tone::Good, "Using the tosu that comes with OPad.");
             }
             Message::ActionDone(action, result) => {
+                let quit = action == Action::SavePad
+                    && std::mem::take(&mut self.quit_after_save)
+                    && matches!(result, Ok(IpcResponse::ConfigUpdated { .. }));
                 if action == Action::SavePad {
                     let sent = self.pad_sent.take();
                     if let Ok(IpcResponse::ConfigUpdated { config, .. }) = &result {
@@ -2252,6 +2277,9 @@ impl App {
                         self.log_event(LogSource::Program, LogLevel::Error, "gui", raw);
                     }
                     self.notify(tone, text);
+                }
+                if quit {
+                    return iced::exit();
                 }
                 // An install may just have changed the update state
                 self.update_status_polled_at = None;
@@ -2278,6 +2306,11 @@ impl App {
 
             Message::WindowOpened(_) => return self.poll(),
             Message::CloseRequested(id) => {
+                // With no tray (or none found yet) closing may quit the app
+                if self.tray_available != Some(true) && self.pad_dirty() {
+                    self.leave_prompt = Some(Leave::Quit);
+                    return Task::none();
+                }
                 match self.tray_available {
                     Some(true) => {}
                     // Nowhere to live without a window; exit cleanly to avoid zombie background process
@@ -2374,7 +2407,13 @@ impl App {
                 tray::TrayEvent::Action(tray::TrayAction::SyncNow) => {
                     return self.update(Message::Sync)
                 }
-                tray::TrayEvent::Action(tray::TrayAction::Quit) => return iced::exit(),
+                tray::TrayEvent::Action(tray::TrayAction::Quit) => {
+                    if !self.pad_dirty() {
+                        return iced::exit();
+                    }
+                    self.leave_prompt = Some(Leave::Quit);
+                    return self.open_window();
+                }
             },
         }
         Task::none()
@@ -2824,13 +2863,23 @@ impl App {
             stack![framed, notices_layer(&self.notices)].into()
         };
 
-        if self.leave_prompt.is_some() {
+        if let Some(leave) = self.leave_prompt {
+            let (body, discard, save) = match leave {
+                Leave::To(_) => (
+                    "Some settings on this page are not saved to the pad yet.",
+                    "Discard",
+                    "Save to pad",
+                ),
+                Leave::Quit => (
+                    "Some settings on Keys or Screen are not saved to the pad yet.",
+                    "Quit without saving",
+                    "Save and quit",
+                ),
+            };
             let modal_box = container(
                 column![
                     text("Save your changes?").size(20).font(theme::FONT_BOLD),
-                    text("Some settings on this page are not saved to the pad yet.")
-                        .size(14)
-                        .color(theme::MUTED),
+                    text(body).size(14).color(theme::MUTED),
                     Space::new().height(14),
                     row![
                         button(text("Stay").size(14))
@@ -2838,12 +2887,12 @@ impl App {
                             .style(theme::secondary)
                             .on_press(Message::LeaveAnswer(None)),
                         Space::new().width(Length::Fill),
-                        button(text("Discard").size(14))
+                        button(text(discard).size(14))
                             .padding([10, 20])
                             .style(theme::secondary)
                             .on_press(Message::LeaveAnswer(Some(false))),
                         Space::new().width(10),
-                        button(text("Save to pad").size(14))
+                        button(text(save).size(14))
                             .padding([10, 20])
                             .style(theme::primary)
                             .on_press(Message::LeaveAnswer(Some(true))),
@@ -3560,7 +3609,7 @@ impl App {
     /// not, since the save bar and what it holds come along.
     fn go(&mut self, target: Target) -> Task<Message> {
         if self.page.edits_pad_settings() && !target.page.edits_pad_settings() && self.pad_dirty() {
-            self.leave_prompt = Some(target);
+            self.leave_prompt = Some(Leave::To(target));
             return Task::none();
         }
         self.arrive(target)
@@ -3648,21 +3697,55 @@ impl App {
     /// The pad's settings from a status poll. The pages follow them when the
     /// pad connects and when they change elsewhere (opadctl, a backup), but
     /// never over edits not saved yet: those stay until Save to pad or Revert.
-    fn adopt_status_config(&mut self, connected: bool, just_connected: bool, config: DeviceConfig) {
+    /// A pad that comes back (a replug, a daemon restart) is the same pad when
+    /// its id is: edits not saved to it stay; another pad brings its own.
+    fn adopt_status_config(&mut self, connected: bool, pad: Option<String>, config: DeviceConfig) {
+        if !connected {
+            self.keys.stop_live();
+            // What the edits are measured against stays until a pad answers
+            if !self.config_loaded {
+                self.config = config;
+            }
+            return;
+        }
+        if self.config_loaded && pad != self.config_pad {
+            self.config = config.clone();
+            self.config_pad = pad.clone();
+            self.revert_pad_form();
+        }
         // Against the settings the pad had until now
         let unsaved = self.pad_dirty();
-        if connected
-            && (!self.config_loaded || just_connected || (self.config != config && !unsaved))
-        {
+        if !self.config_loaded || (self.config != config && !unsaved) {
             self.config_loaded = true;
+            self.config_pad = pad;
             self.adopt_config(&config);
         }
-        if connected {
-            self.keys.adopt(&config);
-        } else {
-            self.keys.stop_live();
-        }
+        self.keys.adopt(&config);
         self.config = config;
+    }
+
+    /// The daemon did not answer: nothing from its last status stays on
+    /// screen, so no prompt or banner offers a button that cannot work. The
+    /// Keys and Screen edits are the person's, not the daemon's: they stay.
+    fn forget_pad_status(&mut self) {
+        self.device_connected = false;
+        self.tosu_connected = false;
+        self.mode = RuntimeMode::Idle;
+        self.device_info = None;
+        self.cal_epoch = self.cal_epoch.wrapping_add(1);
+        self.cal_progress = None;
+        self.cal_starting = false;
+        self.he_calibration = None;
+        self.key3 = None;
+        self.latency = None;
+        self.last_sync_error = None;
+        self.storage_error = None;
+        self.pending_replacement = None;
+        self.pending_takeover = None;
+        self.incompatible = None;
+        self.firmware_offer = None;
+        self.ui_values.clear();
+        self.keys.stop_live();
     }
 
     /// Loads every Keys and Screen field from `config`. The one place that
@@ -4713,7 +4796,7 @@ mod tests {
 
         let _ = app.update(Message::Navigate(Page::Dashboard));
         assert_eq!(app.page, Page::Screen, "asked before leaving");
-        assert_eq!(app.leave_prompt, Some(Page::Dashboard.at()));
+        assert_eq!(app.leave_prompt, Some(Leave::To(Page::Dashboard.at())));
         let _ = app.update(Message::LeaveAnswer(None));
         assert_eq!(app.page, Page::Screen);
         assert!(app.pad_dirty(), "Stay keeps the changes");
@@ -4733,7 +4816,7 @@ mod tests {
             display_sleep_seconds: 120,
             ..app.config.clone()
         };
-        app.adopt_status_config(true, false, elsewhere.clone());
+        app.adopt_status_config(true, None, elsewhere.clone());
         assert_eq!(app.brightness, 40, "the edit stays");
         assert!(app.pad_dirty());
         let _ = app.update(Message::RevertPad);
@@ -4744,9 +4827,144 @@ mod tests {
             brightness: 70,
             ..elsewhere
         };
-        app.adopt_status_config(true, false, again);
+        app.adopt_status_config(true, None, again);
         assert_eq!(app.brightness, 70);
         assert!(!app.pad_dirty());
+    }
+
+    /// The daemon's status with `pad` connected (or none) holding `config`
+    fn status(pad: Option<&str>, config: DeviceConfig) -> Message {
+        Message::Status(Ok(IpcResponse::Status {
+            mode: RuntimeMode::Idle,
+            device_connected: pad.is_some(),
+            device_info: pad.map(|id| DeviceInfo {
+                device_id: id.to_string(),
+                ..Default::default()
+            }),
+            counters: Default::default(),
+            counters_source: Default::default(),
+            pc_counters: None,
+            esp_counters: None,
+            config,
+            last_sync_time: None,
+            last_sync_error: None,
+            storage_error: None,
+            tosu_connected: false,
+            latency: None,
+            pending_replacement: None,
+            pending_takeover: None,
+            incompatible: None,
+            last_backup: None,
+            foreign_pad: false,
+            he_calibration: None,
+            key3: None,
+        }))
+    }
+
+    #[tokio::test]
+    async fn unsaved_settings_survive_the_same_pad_coming_back() {
+        let (mut app, _) = App::new(true, None);
+        app.daemon_spawn_attempted = true;
+        let pad = DeviceConfig::default();
+        let _ = app.update(status(Some("A"), pad.clone()));
+        let _ = app.update(Message::Brightness(40));
+        assert!(app.pad_dirty());
+
+        // One failed status (a busy or restarting daemon), then the same pad
+        let _ = app.update(Message::Status(Err("daemon unreachable".into())));
+        let _ = app.update(status(Some("A"), pad.clone()));
+        assert_eq!(app.brightness, 40, "the edit stays");
+        assert!(app.pad_dirty());
+
+        // Unplugged and plugged back in
+        let _ = app.update(status(None, pad.clone()));
+        let _ = app.update(status(Some("A"), pad.clone()));
+        assert_eq!(app.brightness, 40, "the edit stays");
+        assert!(app.pad_dirty());
+
+        // Another pad: its own settings
+        let _ = app.update(status(None, pad.clone()));
+        let other = DeviceConfig {
+            brightness: 70,
+            ..pad
+        };
+        let _ = app.update(status(Some("B"), other));
+        assert_eq!(app.brightness, 70);
+        assert!(!app.pad_dirty());
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_daemon_shows_nothing_from_its_last_status() {
+        let (mut app, _) = App::new(true, None);
+        app.daemon_spawn_attempted = true;
+        let _ = app.update(status(Some("A"), DeviceConfig::default()));
+        app.pending_takeover = Some(opad_ipc::TakeoverPrompt {
+            device_id: "A".into(),
+            device_key1: 1,
+            device_key2: 2,
+            pc_key1: 3,
+            pc_key2: 4,
+        });
+        app.pending_replacement = Some("old".into());
+        app.incompatible = Some(IncompatibleDevice {
+            firmware_version: "0.1".into(),
+            protocol_version: 0,
+            device_id: "A".into(),
+            board_profile: String::new(),
+            running_partition: None,
+        });
+        app.storage_error = Some("disk".into());
+        app.last_sync_error = Some("sync".into());
+        app.ui_values.insert(1, SourceValue::Clear);
+
+        let _ = app.update(Message::Status(Err("daemon unreachable".into())));
+        assert!(!app.device_connected);
+        assert!(app.pending_takeover.is_none());
+        assert!(app.pending_replacement.is_none());
+        assert!(app.incompatible.is_none());
+        assert!(app.storage_error.is_none());
+        assert!(app.last_sync_error.is_none());
+        assert!(app.device_info.is_none());
+        assert!(app.firmware_offer.is_none());
+        assert!(app.ui_values.is_empty());
+    }
+
+    #[tokio::test]
+    async fn quitting_with_unsaved_settings_asks_first() {
+        let quit = || Message::Tray(tray::TrayEvent::Action(tray::TrayAction::Quit));
+        let mut app = app_with_pad();
+        let _ = app.update(Message::Brightness(40));
+        let _ = app.update(quit());
+        assert_eq!(app.leave_prompt, Some(Leave::Quit));
+        let _ = app.update(Message::LeaveAnswer(None));
+        assert!(app.leave_prompt.is_none());
+        assert!(app.pad_dirty(), "Stay keeps the changes");
+
+        // Save and quit: quits once the pad has them, not before
+        let _ = app.update(quit());
+        let _ = app.update(Message::LeaveAnswer(Some(true)));
+        assert!(app.pad_sent.is_some());
+        assert!(app.quit_after_save);
+        let _ = app.update(Message::ActionDone(
+            Action::SavePad,
+            Ok(IpcResponse::Error("the pad did not answer".into())),
+        ));
+        assert!(!app.quit_after_save, "a refused save stays open");
+        assert!(app.pad_dirty());
+
+        // No tray: closing the window quits, so it asks too
+        app.tray_available = Some(false);
+        let id = window::Id::unique();
+        app.window = Some(id);
+        let _ = app.update(Message::CloseRequested(id));
+        assert_eq!(app.leave_prompt, Some(Leave::Quit));
+        assert_eq!(app.window, Some(id), "the window stays for the question");
+
+        // Nothing unsaved: no question
+        let _ = app.update(Message::LeaveAnswer(None));
+        let _ = app.update(Message::RevertPad);
+        let _ = app.update(quit());
+        assert!(app.leave_prompt.is_none());
     }
 
     fn entry(seq: u64) -> LogEntry {
