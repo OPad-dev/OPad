@@ -93,13 +93,15 @@ mod platform {
         Ok(listener)
     }
 
+    /// How long a launch has to send its line once connected
+    const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
     /// Emits once per "show" request from another launch with optional target page name
     pub fn show_requests() -> impl futures_util::Stream<Item = Option<String>> {
         iced::stream::channel(
             4,
             |mut output: iced::futures::channel::mpsc::Sender<Option<String>>| async move {
                 use futures_util::SinkExt;
-                use tokio::io::AsyncBufReadExt;
                 let Some(listener) = LISTENER.get().and_then(|l| l.try_clone().ok()) else {
                     return std::future::pending().await;
                 };
@@ -107,14 +109,46 @@ mod platform {
                 let Ok(listener) = tokio::net::UnixListener::from_std(listener) else {
                     return std::future::pending().await;
                 };
-                while let Ok((stream, _)) = listener.accept().await {
-                    let mut reader = tokio::io::BufReader::new(stream);
-                    let mut line = String::new();
-                    let _ = reader.read_line(&mut line).await;
-                    let _ = output.send(super::show_target(&line)).await;
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                tokio::spawn(serve(listener, tx));
+                while let Some(target) = rx.recv().await {
+                    let _ = output.send(target).await;
                 }
             },
         )
+    }
+
+    /// Accepts launches until `requests` is dropped. Each one is read on its
+    /// own task with a deadline, so a client that connects and says nothing
+    /// holds up no one; an accept error (EMFILE, say) is logged and the loop
+    /// goes on rather than ending the hand-off for good (D5-07).
+    pub(super) async fn serve(
+        listener: tokio::net::UnixListener,
+        requests: tokio::sync::mpsc::UnboundedSender<Option<String>>,
+    ) {
+        use tokio::io::AsyncBufReadExt;
+        while !requests.is_closed() {
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    let requests = requests.clone();
+                    tokio::spawn(async move {
+                        let mut reader = tokio::io::BufReader::new(stream);
+                        let mut line = String::new();
+                        match tokio::time::timeout(READ_TIMEOUT, reader.read_line(&mut line)).await
+                        {
+                            Ok(_) => {
+                                let _ = requests.send(super::show_target(&line));
+                            }
+                            Err(_) => tracing::debug!("A show request sent nothing; dropped"),
+                        }
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("Single-instance socket accept failed: {e}");
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+            }
+        }
     }
 }
 
@@ -157,8 +191,13 @@ mod platform {
 
     /// Returns false if another instance is running (it has been asked to show its window).
     pub fn claim(page: Option<&str>) -> bool {
-        let pipe_name = windows_pipe_name();
-        let name_utf16: Vec<u16> = "Local\\opad-gui\0".encode_utf16().collect();
+        claim_at("Local\\opad-gui", windows_pipe_name(), page)
+    }
+
+    /// [`claim`] with its mutex and pipe named, so a test never touches a
+    /// running GUI's (D5-10)
+    fn claim_at(mutex_name: &str, pipe_name: String, page: Option<&str>) -> bool {
+        let name_utf16: Vec<u16> = mutex_name.encode_utf16().chain(Some(0)).collect();
         let handle = unsafe {
             windows_sys::Win32::System::Threading::CreateMutexW(
                 std::ptr::null(),
@@ -168,7 +207,7 @@ mod platform {
         };
 
         if handle.is_null() {
-            tracing::warn!("Failed to create single-instance mutex Local\\opad-gui");
+            tracing::warn!("Failed to create single-instance mutex {mutex_name}");
             return true;
         }
 
@@ -337,6 +376,17 @@ mod platform {
 
         #[test]
         fn later_launches_reach_the_first_before_iced_starts() {
+            // Names of this test's own, never a running GUI's
+            let unique = format!(
+                "opad-gui-test-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            );
+            let mutex = format!("Local\\{unique}");
+            let pipe = format!(r"\\.\pipe\{unique}");
+            let claim = |page: Option<&str>| claim_at(&mutex, pipe.clone(), page);
             assert!(claim(None), "the first launch is the instance");
             let mut rx = REQUESTS
                 .lock()
@@ -445,6 +495,29 @@ mod tests {
             let primaries = results.iter().filter(|(primary, _)| *primary).count();
             assert_eq!(primaries, 1);
         }
+    }
+
+    /// A client that connects and says nothing, or never closes, does not
+    /// hold up the launches after it (D5-07)
+    #[tokio::test]
+    async fn a_silent_client_does_not_block_later_launches() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gui.sock");
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let server = tokio::spawn(super::platform::serve(listener, tx));
+
+        let _silent = tokio::net::UnixStream::connect(&path).await.unwrap();
+        let mut launch = tokio::net::UnixStream::connect(&path).await.unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut launch, b"show logs\n")
+            .await
+            .unwrap();
+        drop(launch);
+        let got = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+            .await
+            .expect("the launch got through");
+        assert_eq!(got, Some(Some("logs".to_string())));
+        server.abort();
     }
 
     #[test]
