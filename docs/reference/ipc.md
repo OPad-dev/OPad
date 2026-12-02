@@ -23,6 +23,9 @@ sidebar:
 Each message is a 4-byte little-endian `u32` length followed by that many bytes of UTF-8 JSON (`serde_json`, externally tagged enums). A client sends one request and reads one response; a [subscribed](#subscriptions) connection is the exception.
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#send_request, /desktop/crates/opad-ipc/src/lib.rs#read_request -->
 
+Clients give up after a deadline (`IpcRequest::deadline`): 5 s to connect and complete the handshake, 5 s for a request that only reads, 15 s for any other, the detection's own timeout plus 15 s for `DetectPin`, and none for `PrepareFlash`, `FinishFlash`, `FlashOverUsb`, `InstallUpdate` and `InstallFirmwareUpdate`, which the daemon bounds itself. A timeout is `IpcError::TimedOut`. Answers are matched to requests by order only, so a client drops the connection after a timeout rather than reading a late answer as the next one's.
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#deadline, /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake_at, /desktop/crates/opad-ipc/src/lib.rs#send_request -->
+
 | Limit | Value |
 |---|---|
 | `MAX_REQUEST_FRAME_SIZE` | 1 MiB (1,048,576 bytes) |

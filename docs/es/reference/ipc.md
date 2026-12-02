@@ -29,6 +29,9 @@ Cada mensaje es una longitud `u32` little-endian de 4 bytes seguida de esa misma
 | `MAX_RESPONSE_FRAME_SIZE` | 8 MiB (8.388.608 bytes) |
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#MAX_REQUEST_FRAME_SIZE -->
 
+Los clientes dejan de esperar tras un plazo (`IpcRequest::deadline`): 5 s para conectar y completar el handshake, 5 s para una petición que solo lee, 15 s para cualquier otra, el propio tiempo de la detección más 15 s para `DetectPin`, y ninguno para `PrepareFlash`, `FinishFlash`, `FlashOverUsb`, `InstallUpdate` e `InstallFirmwareUpdate`, que el daemon acota por sí mismo. Un plazo agotado es `IpcError::TimedOut`. Las respuestas se emparejan con las peticiones solo por orden, así que el cliente cierra la conexión tras un plazo agotado en vez de leer una respuesta tardía como la de la siguiente.
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#deadline, /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake_at, /desktop/crates/opad-ipc/src/lib.rs#send_request -->
+
 ## Handshake
 
 Toda conexión empieza con `Handshake` (`connect_and_handshake`). El daemon no atiende nada más hasta que uno tenga éxito: cualquier otra primera petición recibe `Error("Handshake required: ...")` y la conexión se cierra. La única excepción es [`Shutdown`](#parar-el-daemon), que un cliente puede enviar a un daemon de otra versión.
