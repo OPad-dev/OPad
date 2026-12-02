@@ -518,7 +518,7 @@ Hall Effect module (ADS7028, three keys). A prototype HE module's keys are not
 read at all (`app_main.c`). This is decision D7 of
 [/docs/specs/v2-hall-effect-decisions.md](specs/v2-hall-effect-decisions.md). Firmware:
 `firmware/main/input/he_backend.c`, `he_cal_runner.c`, `he_cal_button.c`,
-`firmware/main/ui/he_cal_ui.c`, `firmware/main/protocol/protocol.c`. Desktop:
+`firmware/main/ui/he_cal_ui.c`, `firmware/main/protocol/protocol_handlers.c`. Desktop:
 `desktop/daemon/src/runtime.rs`, `desktop/gui/src/pages.rs`.
 
 | ID | Test Item | Procedure | Acceptance Criteria | Linux | Windows |
@@ -544,7 +544,7 @@ read at all (`app_main.c`). This is decision D7 of
 ## 16. OPad identity and checked frames (2026-11-21)
 
 Firmware: `config/nvs_ns.c` (namespace copy), `usb/usb_descriptors.c` and
-`protocol/protocol.c` (`OPAD-<MAC>`), `protocol/frame_parser.c` (checked
+`protocol/protocol_tx.c` (`OPAD-<MAC>`), `protocol/frame_parser.c` (checked
 frames). App: `canonical_device_id` in `opad-model`, storage v19,
 `Handshake::send_framing` in `opad-device`.
 

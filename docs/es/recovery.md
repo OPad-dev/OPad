@@ -33,7 +33,7 @@ El teclado y el PC guardan cada uno los recuentos de pulsaciones de por vida:
 
 Cada registro de contadores tiene:
 
-- `device_id`: `OPAD-` más la dirección MAC Wi-Fi de la placa. El firmware antiguo usaba `OSUPAD-<MAC>`; la app lo interpreta como el mismo teclado y migra sus registros. <!-- src: /firmware/main/protocol/protocol.c#get_device_mac_string --> <!-- src: /desktop/crates/opad-model/src/lib.rs#canonical_device_id --> <!-- src: /desktop/crates/opad-storage/src/lib.rs#apply_v19 -->
+- `device_id`: `OPAD-` más la dirección MAC Wi-Fi de la placa. El firmware antiguo usaba `OSUPAD-<MAC>`; la app lo interpreta como el mismo teclado y migra sus registros. <!-- src: /firmware/main/protocol/protocol_tx.c#get_device_mac_string --> <!-- src: /desktop/crates/opad-model/src/lib.rs#canonical_device_id --> <!-- src: /desktop/crates/opad-storage/src/lib.rs#apply_v19 -->
 - `counter_generation`: un número de 32 bits que empieza en `1` en un teclado nuevo y sube cada vez que los contadores se reinician, se restauran desde una copia de seguridad, se trasladan desde un teclado sustituido, se reconcilian a mano o se recuperan de otra instalación. <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 - `lifetime_key1`, `lifetime_key2` y, en un teclado V3 de tres teclas, `lifetime_key3`, registrado aparte de Key 1 y Key 2. <!-- src: /desktop/crates/opad-model/src/lib.rs#CounterState --> <!-- src: /desktop/crates/opad-model/src/lib.rs#Key3Counters -->
 

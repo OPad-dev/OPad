@@ -481,7 +481,7 @@ static void test_an_expired_checked_partial_keeps_the_frames_behind_it(void)
     printf("✓ test_an_expired_checked_partial_keeps_the_frames_behind_it passed\n");
 }
 
-// protocol.c's receive loop, with a clock the test sets
+// protocol_link.c's receive loop, with a clock the test sets
 #define TEST_STALE_US 500000
 static void feed_at(frame_parser_t *parser, const uint8_t *data, size_t len, int64_t now,
                     test_context_t *ctx)

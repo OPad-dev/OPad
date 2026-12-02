@@ -523,7 +523,7 @@ con el módulo Hall Effect (ADS7028, tres teclas). Las teclas de un módulo HE p
 no se leen (`app_main.c`). Es la decisión D7 de
 [/docs/specs/v2-hall-effect-decisions.md](../specs/v2-hall-effect-decisions.md). Firmware:
 `firmware/main/input/he_backend.c`, `he_cal_runner.c`, `he_cal_button.c`,
-`firmware/main/ui/he_cal_ui.c`, `firmware/main/protocol/protocol.c`. Escritorio:
+`firmware/main/ui/he_cal_ui.c`, `firmware/main/protocol/protocol_handlers.c`. Escritorio:
 `desktop/daemon/src/runtime.rs`, `desktop/gui/src/pages.rs`.
 
 | ID | Elemento de prueba | Procedimiento | Criterios de aceptación | Linux | Windows |
@@ -549,7 +549,7 @@ no se leen (`app_main.c`). Es la decisión D7 de
 ## 16. Identidad OPad y tramas comprobadas (2026-11-21)
 
 Firmware: `config/nvs_ns.c` (copia de namespaces), `usb/usb_descriptors.c` y
-`protocol/protocol.c` (`OPAD-<MAC>`), `protocol/frame_parser.c` (tramas
+`protocol/protocol_tx.c` (`OPAD-<MAC>`), `protocol/frame_parser.c` (tramas
 comprobadas). App: `canonical_device_id` en `opad-model`, almacenamiento v19,
 `Handshake::send_framing` en `opad-device`.
 

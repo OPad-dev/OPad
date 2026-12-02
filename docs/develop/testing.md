@@ -25,16 +25,16 @@ It does not build the firmware, regenerate protobuf or run the licence checks; C
 
 ## Firmware host tests
 
-The firmware's hardware-independent logic is plain C, compiled with the host's `gcc -Wall -Wextra -Werror` and run directly, so it can be tested without a pad or ESP-IDF. `run_tests.sh` builds and runs **36** test programs (`test_config` twice, once with `-DCONFIG_OPAD_BENCH_DEBUG_GPIO=1`):
+The firmware's hardware-independent logic is plain C, compiled with the host's `gcc -Wall -Wextra -Werror` and run directly, so it can be tested without a pad or ESP-IDF. `run_tests.sh` builds and runs **37** test programs (`test_config` twice, once with `-DCONFIG_OPAD_BENCH_DEBUG_GPIO=1`):
 
 | Area | Tests |
 |---|---|
 | Keys and modules | `test_debounce`, `test_key_engine`, `test_press_log`, `test_game_keys`, `test_module_id`, `test_module_watch` |
 | Hall Effect and ADS7028 | `test_he_rt`, `test_he_health`, `test_he_cal`, `test_he_cal_capture`, `test_he_cal_button`, `test_he_cal_runner`, `test_he_cal_sampling`, `test_he_cal_storage`, `test_he_cal_engine`, `test_he_cal_touch_guard`, `test_he_cal_barrier`, `test_ads7028`, `test_he_spi_frame` |
 | Touch and USB | `test_gesture`, `test_swipe_labels`, `test_touch_fsm`, `test_usb_hid`, `test_usb_report_barrier` |
-| Storage, config, protocol, diagnostics | `test_counters`, `test_counters_store`, `test_config`, `test_config_merge`, `test_owner`, `test_nvs_ns`, `test_frame_parser`, `test_ota_usb`, `test_ota_trial`, `test_asset_pack`, `test_diag` |
+| Storage, config, protocol, diagnostics | `test_counters`, `test_counters_store`, `test_config`, `test_config_merge`, `test_owner`, `test_nvs_ns`, `test_frame_parser`, `test_host_dispatch`, `test_ota_usb`, `test_ota_trial`, `test_asset_pack`, `test_diag` |
 
-A few tests link small stubs for ESP-IDF APIs (`cal_stubs/`, `barrier_stubs/`, `nvs_stubs/` in [firmware/test/host](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host)). New firmware logic that can be written without hardware calls belongs in a pure-C file with a test here; a new test is added to `run_tests.sh` and its `[n/36]` counters.
+A few tests link small stubs for ESP-IDF APIs (`cal_stubs/`, `barrier_stubs/`, `nvs_stubs/` in [firmware/test/host](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host)). New firmware logic that can be written without hardware calls belongs in a pure-C file with a test here; a new test is added to `run_tests.sh` and its `[n/37]` counters.
 
 ## CI jobs
 

@@ -33,7 +33,7 @@ The pad and the PC each keep the lifetime press counts:
 
 Each counter record has:
 
-- `device_id`: `OPAD-` plus the board's Wi-Fi MAC address. Older firmware used `OSUPAD-<MAC>`; the app reads that as the same pad and migrates its records. <!-- src: /firmware/main/protocol/protocol.c#get_device_mac_string --> <!-- src: /desktop/crates/opad-model/src/lib.rs#canonical_device_id --> <!-- src: /desktop/crates/opad-storage/src/lib.rs#apply_v19 -->
+- `device_id`: `OPAD-` plus the board's Wi-Fi MAC address. Older firmware used `OSUPAD-<MAC>`; the app reads that as the same pad and migrates its records. <!-- src: /firmware/main/protocol/protocol_tx.c#get_device_mac_string --> <!-- src: /desktop/crates/opad-model/src/lib.rs#canonical_device_id --> <!-- src: /desktop/crates/opad-storage/src/lib.rs#apply_v19 -->
 - `counter_generation`: a 32-bit number that starts at `1` on a fresh pad and goes up whenever counters are reset, restored from a backup, moved from a replaced pad, reconciled by hand, or taken over from another install. <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 - `lifetime_key1`, `lifetime_key2`, and on a three-key V3 pad `lifetime_key3`, tracked apart from Keys 1 and 2. <!-- src: /desktop/crates/opad-model/src/lib.rs#CounterState --> <!-- src: /desktop/crates/opad-model/src/lib.rs#Key3Counters -->
 

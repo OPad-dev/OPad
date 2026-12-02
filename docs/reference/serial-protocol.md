@@ -6,7 +6,7 @@ sidebar:
 ---
 
 The daemon talks to the pad over its USB CDC-ACM serial port (opened at 115200 baud). Every message is a Protocol Buffers v3 envelope, `HostToDevice` or `DeviceToHost`, from `protocol/opad.proto`, inside a length-prefixed frame. The pad encodes with nanopb, the host with prost.
-<!-- src: /protocol/opad.proto, /desktop/crates/opad-protocol/src/lib.rs, /desktop/crates/opad-device/src/lib.rs, /firmware/main/protocol/protocol.c -->
+<!-- src: /protocol/opad.proto, /desktop/crates/opad-protocol/src/lib.rs, /desktop/crates/opad-device/src/lib.rs, /firmware/main/protocol/protocol_link.c, /firmware/main/protocol/protocol_tx.c, /firmware/main/protocol/protocol_handlers.c, /firmware/main/protocol/host_dispatch.c -->
 
 The app and the pad update independently, so both ends speak every framing and old/new combinations keep working (see [App and Pad Versions](../explanation/app-and-pad-versions.md)).
 <!-- src: /desktop/crates/opad-protocol/src/lib.rs#Framing -->
@@ -36,7 +36,7 @@ The framings cannot be confused: a legacy header that starts `AA 55` or `AA 5A` 
 | Smallest legacy payload | 2 bytes, so runs of zero bytes never read as empty frames | `LEGACY_MIN_PAYLOAD`, `FRAME_LEGACY_MIN_PAYLOAD` |
 | Largest frame the pad sends | 1024 bytes including header and CRC, so a frame always fits the CDC TX FIFO whole | `send_envelope` |
 | Stale partial frame | Dropped 500 ms after it started, even while other bytes keep arriving | `RX_STALE_US`, `STALE_PARTIAL_FRAME` |
-<!-- src: /desktop/crates/opad-protocol/src/lib.rs#MAX_PAYLOAD_BYTES, /firmware/main/protocol/frame_parser.h#FRAME_MAX_PAYLOAD, /firmware/main/protocol/protocol.c#send_envelope, /firmware/main/protocol/protocol.c#RX_STALE_US, /desktop/crates/opad-device/src/lib.rs#STALE_PARTIAL_FRAME -->
+<!-- src: /desktop/crates/opad-protocol/src/lib.rs#MAX_PAYLOAD_BYTES, /firmware/main/protocol/frame_parser.h#FRAME_MAX_PAYLOAD, /firmware/main/protocol/protocol_link.c#protocol_send_envelope, /firmware/main/protocol/protocol_link.c#RX_STALE_US, /desktop/crates/opad-device/src/lib.rs#STALE_PARTIAL_FRAME -->
 
 ### CRC-16
 
@@ -67,7 +67,7 @@ Both parsers slide past bytes that cannot start a frame:
 ```mermaid
 sequenceDiagram
     participant H as Host (opad-device)
-    participant P as Pad (protocol.c)
+    participant P as Pad (protocol_link.c)
     loop every 400 ms until answered
         H->>P: Hello (frame_crc = true), marked / legacy alternately
     end
@@ -81,7 +81,7 @@ sequenceDiagram
 3. The pad answers `Hello` with `HelloAck` in that framing. `HelloAck.frame_crc` is true when the `Hello` asked for checked frames and the framing is marked; the `HelloAck` itself is still a marked frame, and every frame after it is checked.
 4. On `HelloAck.frame_crc = true` the host also sends checked frames. Firmware that predates `frame_crc` ignores the field, and both ends stay on marked frames.
 5. After 10 unanswered `Hello`s (`HELLOS_BEFORE_REOPEN`) the host closes and reopens the port. Closing the port drops DTR, and the pad then forgets the framing and the CRC agreement.
-<!-- src: /desktop/crates/opad-device/src/lib.rs#Handshake, /desktop/crates/opad-device/src/lib.rs#hello_framing, /desktop/crates/opad-device/src/lib.rs#hello_message, /firmware/main/protocol/protocol.c#on_frame_received, /firmware/main/protocol/protocol.c#handle_host_message, /firmware/main/protocol/protocol.c#protocol_reset_rx -->
+<!-- src: /desktop/crates/opad-device/src/lib.rs#Handshake, /desktop/crates/opad-device/src/lib.rs#hello_framing, /desktop/crates/opad-device/src/lib.rs#hello_message, /firmware/main/protocol/protocol_link.c#on_frame_received, /firmware/main/protocol/host_dispatch.c#HANDLERS, /firmware/main/protocol/protocol_link.c#protocol_reset_rx -->
 
 A host that reads a `HelloAck.protocol_version` other than `1` (`DEVICE_PROTOCOL_VERSION`) leaves the pad alone and reports it as incompatible.
 <!-- src: /desktop/crates/opad-protocol/src/lib.rs#DEVICE_PROTOCOL_VERSION -->
@@ -188,7 +188,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | `SetLayout` → `LayoutAck` | host → pad → host | A screen layout: `screen`, `background` (`0xRRGGBB`), at most 32 `UiWidget`s. |
 | `reset_layout` | host → pad | Returns the screen id to its built-in layout. |
 | `PlayAnimation` | host → pad | `animation` (`0` stops, `1`–`126` built in, `127` the "67" easter egg in `IDLE` only, `128 + n` reserved for uploads) with a `grade` string. Ignored during a map, and stopped when one starts. |
-<!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/protocol.c#handle_host_message -->
+<!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/host_dispatch.c#HANDLERS -->
 
 ### Counters, logs and diagnostics
 
@@ -210,7 +210,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | `start_he_calibration` / `cancel_he_calibration` | host → pad | Start or cancel interactive calibration. |
 | `HeCalibrationProgress` | pad → host | `HeCalStage`, `key_index` (`1`–`3`, `0` at rest or done), `presses_done` (`0`–`5`), `HeCalError`, `error_message`, `raw_value`, and rest/full per key on success. Refused starts report `stage = FAILED`, `error = NONE` with a message. |
 | `he_live_view` → `HeLiveSample` | host → pad → host | `true` streams raw readings and pressed state per key about 50 times a second (`HE_LIVE_PERIOD_US` = 20 ms) for the next 2 s (`HE_LIVE_KEEPALIVE_US`); send it again to keep it going, `false` stops. Never streamed during a map or its cooldown. |
-<!-- src: /protocol/opad.proto#HeCalibrationStatus, /protocol/opad.proto#HeCalibrationProgress, /protocol/opad.proto#HeLiveSample, /firmware/main/protocol/protocol.c#HE_LIVE_PERIOD_US -->
+<!-- src: /protocol/opad.proto#HeCalibrationStatus, /protocol/opad.proto#HeCalibrationProgress, /protocol/opad.proto#HeLiveSample, /firmware/main/protocol/protocol_handlers.c#HE_LIVE_PERIOD_US -->
 
 ### Firmware update over USB
 

@@ -69,7 +69,7 @@ stateDiagram-v2
 ```
 
 - **`OPAD_STATE_IDLE`**: the only state in which NVS is written. Each 100 ms tick of `runtime_supervisor_task` flushes dirty config, layouts and Hall Effect calibration, and checkpoints counters when they are due.
-- **`OPAD_STATE_PLAYING`**: entered when the host's `HostStatus` says a map is playing ([protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c) calls `runtime_notify_gameplay`). Writers check the state themselves and keep changes in RAM, marked dirty (for example `counters.c`, `device_config.c`, `ui_store.c` and `he_cal.c` all test `runtime_get_state() != OPAD_STATE_IDLE`).
+- **`OPAD_STATE_PLAYING`**: entered when the host's `HostStatus` says a map is playing ([protocol_handlers.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol_handlers.c) `host_on_host_status` calls `runtime_notify_gameplay`). Writers check the state themselves and keep changes in RAM, marked dirty (for example `counters.c`, `device_config.c`, `ui_store.c` and `he_cal.c` all test `runtime_get_state() != OPAD_STATE_IDLE`).
 - **`OPAD_STATE_COOLDOWN`**: 5 s after a map ends (`COOLDOWN_DURATION_US`). A quick retry starts a new map within seconds; without the cooldown, every retry would trigger a flush between attempts. A new map during the cooldown goes straight back to `PLAYING`.
 
 The host's gameplay updates are also a heartbeat. If they stop for 3 s (`GAMEPLAY_TIMEOUT_US`), because the daemon or tosu died mid-map, the firmware leaves `PLAYING` by itself, so a crashed host cannot block storage forever. A restart the host asks for also waits for `IDLE` (`runtime_request_restart`).

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 El daemon se comunica con el teclado por su puerto serie USB CDC-ACM (abierto a 115200 baudios). Cada mensaje es una envolvente de Protocol Buffers v3, `HostToDevice` o `DeviceToHost`, de `protocol/opad.proto`, dentro de una trama con prefijo de longitud. El teclado codifica con nanopb y el anfitrión con prost.
-<!-- src: /protocol/opad.proto, /desktop/crates/opad-protocol/src/lib.rs, /desktop/crates/opad-device/src/lib.rs, /firmware/main/protocol/protocol.c -->
+<!-- src: /protocol/opad.proto, /desktop/crates/opad-protocol/src/lib.rs, /desktop/crates/opad-device/src/lib.rs, /firmware/main/protocol/protocol_link.c, /firmware/main/protocol/protocol_tx.c, /firmware/main/protocol/protocol_handlers.c, /firmware/main/protocol/host_dispatch.c -->
 
 La aplicación y el teclado se actualizan por separado, así que ambos extremos hablan todos los entramados y las combinaciones de versiones antiguas y nuevas siguen funcionando (consulta [Interoperabilidad de versiones de la app y del teclado](../explanation/app-and-pad-versions.md)).
 <!-- src: /desktop/crates/opad-protocol/src/lib.rs#Framing -->
@@ -36,7 +36,7 @@ Los entramados no se pueden confundir: una cabecera heredada que empiece por `AA
 | Carga útil heredada mínima | 2 bytes, para que las rachas de bytes a cero nunca se lean como tramas vacías | `LEGACY_MIN_PAYLOAD`, `FRAME_LEGACY_MIN_PAYLOAD` |
 | Trama máxima que envía el teclado | 1024 bytes con cabecera y CRC, para que una trama siempre quepa entera en la FIFO de TX del CDC | `send_envelope` |
 | Trama parcial obsoleta | Se descarta 500 ms después de empezar, aunque sigan llegando otros bytes | `RX_STALE_US`, `STALE_PARTIAL_FRAME` |
-<!-- src: /desktop/crates/opad-protocol/src/lib.rs#MAX_PAYLOAD_BYTES, /firmware/main/protocol/frame_parser.h#FRAME_MAX_PAYLOAD, /firmware/main/protocol/protocol.c#send_envelope, /firmware/main/protocol/protocol.c#RX_STALE_US, /desktop/crates/opad-device/src/lib.rs#STALE_PARTIAL_FRAME -->
+<!-- src: /desktop/crates/opad-protocol/src/lib.rs#MAX_PAYLOAD_BYTES, /firmware/main/protocol/frame_parser.h#FRAME_MAX_PAYLOAD, /firmware/main/protocol/protocol_link.c#protocol_send_envelope, /firmware/main/protocol/protocol_link.c#RX_STALE_US, /desktop/crates/opad-device/src/lib.rs#STALE_PARTIAL_FRAME -->
 
 ### CRC-16
 
@@ -67,7 +67,7 @@ Ambos analizadores saltan los bytes que no pueden iniciar una trama:
 ```mermaid
 sequenceDiagram
     participant H as Anfitrión (opad-device)
-    participant P as Teclado (protocol.c)
+    participant P as Teclado (protocol_link.c)
     loop cada 400 ms hasta recibir respuesta
         H->>P: Hello (frame_crc = true), alternando marcado / heredado
     end
@@ -81,7 +81,7 @@ sequenceDiagram
 3. El teclado responde a `Hello` con `HelloAck` en ese entramado. `HelloAck.frame_crc` es verdadero cuando el `Hello` pidió tramas comprobadas y el entramado es marcado; el propio `HelloAck` sigue siendo una trama marcada, y todas las tramas posteriores son comprobadas.
 4. Con `HelloAck.frame_crc = true`, el anfitrión también envía tramas comprobadas. El firmware anterior a `frame_crc` ignora el campo, y ambos extremos se quedan en tramas marcadas.
 5. Tras 10 `Hello` sin respuesta (`HELLOS_BEFORE_REOPEN`), el anfitrión cierra y vuelve a abrir el puerto. Al cerrar el puerto cae DTR, y el teclado olvida entonces el entramado y el acuerdo de CRC.
-<!-- src: /desktop/crates/opad-device/src/lib.rs#Handshake, /desktop/crates/opad-device/src/lib.rs#hello_framing, /desktop/crates/opad-device/src/lib.rs#hello_message, /firmware/main/protocol/protocol.c#on_frame_received, /firmware/main/protocol/protocol.c#handle_host_message, /firmware/main/protocol/protocol.c#protocol_reset_rx -->
+<!-- src: /desktop/crates/opad-device/src/lib.rs#Handshake, /desktop/crates/opad-device/src/lib.rs#hello_framing, /desktop/crates/opad-device/src/lib.rs#hello_message, /firmware/main/protocol/protocol_link.c#on_frame_received, /firmware/main/protocol/host_dispatch.c#HANDLERS, /firmware/main/protocol/protocol_link.c#protocol_reset_rx -->
 
 Un anfitrión que lee un `HelloAck.protocol_version` distinto de `1` (`DEVICE_PROTOCOL_VERSION`) deja el teclado en paz y lo marca como incompatible.
 <!-- src: /desktop/crates/opad-protocol/src/lib.rs#DEVICE_PROTOCOL_VERSION -->
@@ -188,7 +188,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | `SetLayout` → `LayoutAck` | anfitrión → teclado → anfitrión | Un diseño de pantalla: `screen`, `background` (`0xRRGGBB`), como mucho 32 `UiWidget`. |
 | `reset_layout` | anfitrión → teclado | Devuelve ese id de pantalla a su diseño integrado. |
 | `PlayAnimation` | anfitrión → teclado | `animation` (`0` detiene, `1`–`126` integradas, `127` el easter egg del "67", solo en `IDLE`, `128 + n` reservadas para subidas) con una cadena `grade`. Se ignora durante un mapa y se detiene cuando empieza uno. |
-<!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/protocol.c#handle_host_message -->
+<!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/host_dispatch.c#HANDLERS -->
 
 ### Contadores, registros y diagnóstico
 
@@ -210,7 +210,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | `start_he_calibration` / `cancel_he_calibration` | anfitrión → teclado | Inicia o cancela la calibración interactiva. |
 | `HeCalibrationProgress` | teclado → anfitrión | `HeCalStage`, `key_index` (`1`–`3`, `0` en reposo o al terminar), `presses_done` (`0`–`5`), `HeCalError`, `error_message`, `raw_value` y, si tiene éxito, reposo/fondo por tecla. Los inicios rechazados comunican `stage = FAILED`, `error = NONE` con un mensaje. |
 | `he_live_view` → `HeLiveSample` | anfitrión → teclado → anfitrión | `true` transmite lecturas crudas y el estado de pulsación de cada tecla unas 50 veces por segundo (`HE_LIVE_PERIOD_US` = 20 ms) durante los 2 s siguientes (`HE_LIVE_KEEPALIVE_US`); hay que reenviarlo para mantenerlo, y `false` lo detiene. Nunca se transmite durante un mapa ni su enfriamiento. |
-<!-- src: /protocol/opad.proto#HeCalibrationStatus, /protocol/opad.proto#HeCalibrationProgress, /protocol/opad.proto#HeLiveSample, /firmware/main/protocol/protocol.c#HE_LIVE_PERIOD_US -->
+<!-- src: /protocol/opad.proto#HeCalibrationStatus, /protocol/opad.proto#HeCalibrationProgress, /protocol/opad.proto#HeLiveSample, /firmware/main/protocol/protocol_handlers.c#HE_LIVE_PERIOD_US -->
 
 ### Actualización del firmware por USB
 

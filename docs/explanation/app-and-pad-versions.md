@@ -32,7 +32,7 @@ Neither side knows the other's age when it connects, so neither may assume a fra
 ```mermaid
 sequenceDiagram
     participant H as Host (opad-device)
-    participant P as Pad (protocol.c)
+    participant P as Pad (protocol_link.c)
     Note over P: sends nothing until a valid frame decodes
     H->>P: Hello (marked), frame_crc = true
     Note over H: no answer within 400 ms
@@ -43,7 +43,7 @@ sequenceDiagram
 ```
 
 - **The host probes.** While the pad's framing is unknown, the host sends a `Hello` every 400 ms (`HELLO_RETRY`), marked on even attempts and legacy on odd ones ([`hello_framing()`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-device/src/lib.rs)). The `Hello` carries `protocol_version = 1`, `client_version`, `he_calibration = true` and `frame_crc = true` ([`hello_message()`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-device/src/lib.rs)).
-- **The pad stays silent until it hears one.** Until a recognised message decodes, the firmware sends nothing (`s_host_framing_known = false` in [protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)); an unsolicited frame could confuse an older host. The first recognised message latches `s_host_framing`, and from then on the parser only accepts that family.
+- **The pad stays silent until it hears one.** Until a recognised message decodes, the firmware sends nothing (`s_host_framing_known = false` in [protocol_link.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol_link.c)); an unsolicited frame could confuse an older host. The first recognised message latches `s_host_framing`, and from then on the parser only accepts that family.
 - **Legacy host:** the pad answers in legacy framing for the rest of the connection.
 - **Marked host that asks for CRC** (`Hello.frame_crc = true`): the `HelloAck` itself goes out as a marked frame with `frame_crc = true`, and every frame after it is checked. Both sides' marked parsers read marked and checked frames alike.
 - **Marked host that does not ask, or firmware that predates CRC** (it ignores the field and its `HelloAck.frame_crc` decodes as `false`): both stay on marked framing.

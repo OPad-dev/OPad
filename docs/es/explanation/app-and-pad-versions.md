@@ -32,7 +32,7 @@ Al conectarse, ninguno de los dos lados sabe lo antiguo que es el otro, así que
 ```mermaid
 sequenceDiagram
     participant H as Anfitrión (opad-device)
-    participant P as Teclado (protocol.c)
+    participant P as Teclado (protocol_link.c)
     Note over P: no envía nada hasta decodificar una trama válida
     H->>P: Hello (marked), frame_crc = true
     Note over H: sin respuesta en 400 ms
@@ -43,7 +43,7 @@ sequenceDiagram
 ```
 
 - **El anfitrión sondea.** Mientras no conoce el entramado del teclado, el anfitrión envía un `Hello` cada 400 ms (`HELLO_RETRY`), marked en los intentos pares y legacy en los impares ([`hello_framing()`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-device/src/lib.rs)). El `Hello` lleva `protocol_version = 1`, `client_version`, `he_calibration = true` y `frame_crc = true` ([`hello_message()`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-device/src/lib.rs)).
-- **El teclado calla hasta oír uno.** Hasta que decodifica un mensaje reconocido, el firmware no envía nada (`s_host_framing_known = false` en [protocol.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol.c)); una trama no solicitada podría confundir a un anfitrión antiguo. El primer mensaje reconocido fija `s_host_framing`, y a partir de ahí el analizador solo acepta esa familia.
+- **El teclado calla hasta oír uno.** Hasta que decodifica un mensaje reconocido, el firmware no envía nada (`s_host_framing_known = false` en [protocol_link.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/protocol/protocol_link.c)); una trama no solicitada podría confundir a un anfitrión antiguo. El primer mensaje reconocido fija `s_host_framing`, y a partir de ahí el analizador solo acepta esa familia.
 - **Anfitrión legacy:** el teclado responde en entramado legacy durante el resto de la conexión.
 - **Anfitrión marked que pide CRC** (`Hello.frame_crc = true`): el propio `HelloAck` sale como trama marked con `frame_crc = true`, y todas las tramas posteriores son checked. Los analizadores marked de ambos lados leen igual tramas marked y checked.
 - **Anfitrión marked que no lo pide, o firmware anterior al CRC** (ignora el campo y su `HelloAck.frame_crc` se decodifica como `false`): ambos se quedan en entramado marked.

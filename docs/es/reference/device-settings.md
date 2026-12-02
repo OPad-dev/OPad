@@ -29,7 +29,7 @@ El blob `cfg` nunca crece más allá de v7: los ajustes añadidos después van a
 
 > [!NOTE]
 > En el cable, `0` significa «mantener el valor actual» en todos los campos de `ConfigPayload` salvo `brightness`, `display_sleep_seconds` y los modificadores de deslizamiento, que siempre se aplican tal como llegan. `key3_hid_usage` y `game_keys` son `optional`: si faltan, se mantiene el valor actual.
-<!-- src: /firmware/main/protocol/protocol.c#handle_host_message, /protocol/opad.proto#ConfigPayload -->
+<!-- src: /firmware/main/protocol/protocol_handlers.c#host_on_set_config, /protocol/opad.proto#ConfigPayload -->
 
 ## Teclas, antirrebote y pantalla (`cfg`)
 
@@ -46,7 +46,7 @@ El blob `cfg` nunca crece más allá de v7: los ajustes añadidos después van a
 <!-- src: /firmware/main/config/device_config.h, /firmware/main/config/config_validate.c#device_config_validate, /firmware/main/input/debounce.h#DEBOUNCE_MIN_US -->
 
 Todos los campos son `uint32_t` en el blob. El teclado solo guarda y comunica `gameplay_display_hz`; el daemon lo lee para limitar con qué frecuencia envía datos de pantalla durante un mapa.
-<!-- src: /firmware/main/protocol/protocol.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/lib.rs#validate_settings -->
+<!-- src: /firmware/main/protocol/protocol_tx.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/lib.rs#validate_settings -->
 
 Los deslizadores de la aplicación abarcan menos de lo que acepta el teclado: brillo `10`–`100` %, reposo de pantalla `60`–`3600` s, tope de refresco `1`–`30` Hz (consulta la [Referencia de la GUI](gui.md)).
 <!-- src: /desktop/gui/src/pages.rs -->
@@ -127,7 +127,7 @@ Las profundidades y distancias van en décimas de porcentaje (0,1 %) del rango m
 <!-- src: /firmware/main/config/he_config_record.h#HE_CONFIG_DEFAULT_ACTUATION, /firmware/main/config/config_validate.c#device_config_validate_he, /protocol/opad.proto#HeKeySettings -->
 
 Los cinco campos de recorrido son `uint16_t` en el registro; en el cable `0` significa mantener el valor actual, así que la aplicación envía `1`–`1000`. Los valores predeterminados son la mitad de cada deslizador de la aplicación, con la actuación a mitad de recorrido (`docs/specs/v2-hall-effect-decisions.md` D4).
-<!-- src: /firmware/main/protocol/protocol.c#apply_he_settings, /firmware/main/config/he_config_record.h -->
+<!-- src: /firmware/main/config/config_from_proto.c#apply_he_settings, /firmware/main/config/he_config_record.h -->
 
 | `HeRtMode` | Valor | Se guarda como | Comportamiento |
 |---|---|---|---|
@@ -135,7 +135,7 @@ Los cinco campos de recorrido son `uint16_t` en el registro; en el cable `0` sig
 | `HE_RT_MODE_OFF` | `1` | `rapid_trigger = 0`, `continuous = 0` | Actuación e histéresis de liberación fijas |
 | `HE_RT_MODE_NORMAL` | `2` | `rapid_trigger = 1`, `continuous = 0` | Rapid trigger por debajo del punto de actuación |
 | `HE_RT_MODE_CONTINUOUS` | `3` | `rapid_trigger = 1`, `continuous = 1` | Rapid trigger hasta la profundidad de reinicio superior |
-<!-- src: /protocol/opad.proto#HeRtMode, /firmware/main/protocol/protocol.c#apply_he_settings -->
+<!-- src: /protocol/opad.proto#HeRtMode, /firmware/main/config/config_from_proto.c#apply_he_settings -->
 
 ### Pisos de ruido
 

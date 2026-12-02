@@ -29,7 +29,7 @@ The `cfg` blob never grows past v7: settings added later go into `cfg_ext` or a 
 
 > [!NOTE]
 > On the wire, `0` means "keep current" for every `ConfigPayload` field except `brightness`, `display_sleep_seconds` and the swipe modifiers, which are always applied as sent. `key3_hid_usage` and `game_keys` are `optional`: absent means keep current.
-<!-- src: /firmware/main/protocol/protocol.c#handle_host_message, /protocol/opad.proto#ConfigPayload -->
+<!-- src: /firmware/main/protocol/protocol_handlers.c#host_on_set_config, /protocol/opad.proto#ConfigPayload -->
 
 ## Keys, debounce and display (`cfg`)
 
@@ -46,7 +46,7 @@ The `cfg` blob never grows past v7: settings added later go into `cfg_ext` or a 
 <!-- src: /firmware/main/config/device_config.h, /firmware/main/config/config_validate.c#device_config_validate, /firmware/main/input/debounce.h#DEBOUNCE_MIN_US -->
 
 All fields are `uint32_t` in the blob. The pad only stores and reports `gameplay_display_hz`; the daemon reads it to cap how often it sends screen data during a map.
-<!-- src: /firmware/main/protocol/protocol.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/lib.rs#validate_settings -->
+<!-- src: /firmware/main/protocol/protocol_tx.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/lib.rs#validate_settings -->
 
 The app's own sliders cover less than the pad accepts: brightness `10`–`100` %, display sleep `60`–`3600` s, refresh cap `1`–`30` Hz (see [GUI Reference](gui.md)).
 <!-- src: /desktop/gui/src/pages.rs -->
@@ -127,7 +127,7 @@ Depths and distances are in 0.1 % of the key's calibrated magnetic span: `1000` 
 <!-- src: /firmware/main/config/he_config_record.h#HE_CONFIG_DEFAULT_ACTUATION, /firmware/main/config/config_validate.c#device_config_validate_he, /protocol/opad.proto#HeKeySettings -->
 
 The five travel fields are `uint16_t` in the record; on the wire `0` means keep current, so the app sends `1`–`1000`. The defaults are the middle of each slider in the app, with actuation at half the span (`docs/specs/v2-hall-effect-decisions.md` D4).
-<!-- src: /firmware/main/protocol/protocol.c#apply_he_settings, /firmware/main/config/he_config_record.h -->
+<!-- src: /firmware/main/config/config_from_proto.c#apply_he_settings, /firmware/main/config/he_config_record.h -->
 
 | `HeRtMode` | Value | Stored as | Behaviour |
 |---|---|---|---|
@@ -135,7 +135,7 @@ The five travel fields are `uint16_t` in the record; on the wire `0` means keep 
 | `HE_RT_MODE_OFF` | `1` | `rapid_trigger = 0`, `continuous = 0` | Fixed actuation and release hysteresis |
 | `HE_RT_MODE_NORMAL` | `2` | `rapid_trigger = 1`, `continuous = 0` | Rapid trigger below the actuation point |
 | `HE_RT_MODE_CONTINUOUS` | `3` | `rapid_trigger = 1`, `continuous = 1` | Rapid trigger up to the top reset depth |
-<!-- src: /protocol/opad.proto#HeRtMode, /firmware/main/protocol/protocol.c#apply_he_settings -->
+<!-- src: /protocol/opad.proto#HeRtMode, /firmware/main/config/config_from_proto.c#apply_he_settings -->
 
 ### Noise floors
 

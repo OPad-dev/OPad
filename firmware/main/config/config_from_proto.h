@@ -1,7 +1,7 @@
 #pragma once
 
 /*
- * SetConfig's merge into the stored settings, out of protocol.c so it is
+ * SetConfig's merge into the stored settings, out of the protocol handlers so it is
  * pure and host-tested (test/host/test_config_merge.c): zero or absent keeps
  * the current value, a value the pad cannot hold is rejected rather than
  * truncated, and a setting stored with a value newer than the host's
