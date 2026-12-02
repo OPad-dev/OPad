@@ -56,15 +56,15 @@ RPM_VERSION := $(subst -,~,$(APP_VERSION))
 .PHONY: all tosu firmware install install-user uninstall uninstall-user check clean appimage deb rpm packages notices tosu-source tosu-notices lvgl espflash lazer-calculator lazer-calculator-source release-local feed-local lab-ci push hooks
 
 # L-4: Build AppDir / AppImage
-appimage: all
+appimage: all notices
 	packaging/linux/appimage/build_appimage.sh
 
 # L-3: Build Debian package (.deb)
-deb: all tosu
+deb: all tosu notices
 	cd desktop && cargo deb -p opad-gui --no-build -o ../dist/
 
 # L-3: Build RPM package (.rpm)
-rpm: all tosu
+rpm: all tosu notices
 	cd desktop/gui && cargo generate-rpm --auto-req disabled -s 'version = "$(RPM_VERSION)"' -o ../../dist/
 
 # Build all packages

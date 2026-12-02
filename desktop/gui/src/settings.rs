@@ -490,7 +490,8 @@ fn about(app: &App) -> Element<'_, Message> {
                  Aimonen)."
             ),
             muted(
-                "Full texts: THIRD_PARTY_NOTICES.html next to the app, \
+                "Full texts: THIRD_PARTY_NOTICES.html next to the app (on Linux in \
+                 /usr/share/doc/opad or /usr/share/licenses/opad), \
                  tosu/THIRD_PARTY_NOTICES.txt, and FIRMWARE_THIRD_PARTY_NOTICES.md with each \
                  release."
             )

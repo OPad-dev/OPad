@@ -54,13 +54,20 @@ fi
 mkdir -p "${APPDIR}/usr/share/licenses/opad"
 cp "${REPO_ROOT}/LICENSE" "${APPDIR}/usr/share/licenses/opad/LICENSE"
 cp "${REPO_ROOT}/desktop/gui/assets/fonts/Montserrat-OFL.txt" "${APPDIR}/usr/share/licenses/opad/Montserrat-OFL.txt"
+# The Rust crates' licences, as in every other package (make notices)
+cp "${REPO_ROOT}/dist/THIRD_PARTY_NOTICES.html" "${APPDIR}/usr/share/licenses/opad/THIRD_PARTY_NOTICES.html"
 
-# Bundle tosu if available in build/tosu/
+# Bundle tosu: an AppImage without it does not work, so stop rather than ship one
+[ -x "${REPO_ROOT}/build/tosu/tosu" ] ||
+    { echo "ERROR: build/tosu/tosu is missing: run make tosu first" >&2; exit 1; }
 if [ -d "${REPO_ROOT}/build/tosu" ]; then
     echo "=== Bundling tosu ==="
     mkdir -p "${APPDIR}/usr/lib/opad/tosu"
-    cp -r "${REPO_ROOT}/build/tosu/dist" "${APPDIR}/usr/lib/opad/tosu/" 2>/dev/null || true
-    cp "${REPO_ROOT}/build/tosu/tosu" "${APPDIR}/usr/lib/opad/tosu/tosu" 2>/dev/null || true
+    # A missing tosu is a broken AppImage, not one without tosu
+    if [ -d "${REPO_ROOT}/build/tosu/dist" ]; then
+        cp -r "${REPO_ROOT}/build/tosu/dist" "${APPDIR}/usr/lib/opad/tosu/"
+    fi
+    cp "${REPO_ROOT}/build/tosu/tosu" "${APPDIR}/usr/lib/opad/tosu/tosu"
     cp "${REPO_ROOT}/licenses/tosu/VERSION" "${APPDIR}/usr/lib/opad/tosu/VERSION"
     cp "${REPO_ROOT}/licenses/tosu/NOTICE" "${APPDIR}/usr/lib/opad/tosu/NOTICE"
     cp "${REPO_ROOT}/licenses/tosu/LICENSE" "${APPDIR}/usr/lib/opad/tosu/LICENSE"

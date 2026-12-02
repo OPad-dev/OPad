@@ -53,4 +53,6 @@ package() {
     install -Dm644 "$pkgdir/usr/share/doc/opad/Montserrat-OFL.txt" \
         "$pkgdir/usr/share/licenses/$pkgname/Montserrat-OFL.txt" 2>/dev/null || true
     install -Dm644 "$pkgdir/usr/lib/opad/tosu/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.tosu"
+    install -Dm644 "$pkgdir/usr/share/doc/opad/THIRD_PARTY_NOTICES.html" \
+        "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.html"
 }

@@ -43,6 +43,9 @@ else
     echo "✓ Host release binaries ready"
 fi
 
+# The Rust crates' licences go inside every package (cargo-about)
+make -C "${REPO_ROOT}" notices
+
 # Ensure templated systemd user units have @BINDIR@ replaced with /usr/bin (§L-1)
 sed 's|@BINDIR@|/usr/bin|g' "${REPO_ROOT}/packaging/linux/systemd-user/opad-daemon.service.in" > "${REPO_ROOT}/packaging/linux/deb/opad-daemon.service"
 sed 's|@BINDIR@|/usr/bin|g' "${REPO_ROOT}/packaging/linux/systemd-user/opad-daemon.service.in" > "${REPO_ROOT}/packaging/linux/rpm/opad-daemon.service"
