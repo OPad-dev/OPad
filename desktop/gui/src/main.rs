@@ -1451,26 +1451,12 @@ impl App {
                     });
                     return self.poll();
                 }
-                Ok(IpcResponse::OperationRejected { reason }) => {
-                    self.firmware_modal = Some(FirmwareModalState::Failed {
-                        error: format!("Update rejected: {}", reason),
-                    });
-                    return self.poll();
-                }
-                Ok(IpcResponse::Error(err)) => {
-                    self.firmware_modal = Some(FirmwareModalState::Failed { error: err });
-                    return self.poll();
-                }
-                Err(err) => {
-                    self.firmware_modal = Some(FirmwareModalState::Failed {
-                        error: format!("Communication error: {}", err),
-                    });
-                    return self.poll();
-                }
-                Ok(other) => {
-                    self.firmware_modal = Some(FirmwareModalState::Failed {
-                        error: format!("Unexpected response from daemon: {:?}", other),
-                    });
+                failed => {
+                    let (error, raw) = firmware_failure(failed);
+                    if let Some(raw) = raw {
+                        self.log_event(LogSource::Program, LogLevel::Error, "gui", raw);
+                    }
+                    self.firmware_modal = Some(FirmwareModalState::Failed { error });
                     return self.poll();
                 }
             },
@@ -1494,13 +1480,10 @@ impl App {
                     Ok(IpcResponse::HeCalibrationStarted) => {
                         self.cal_status_msg = None;
                     }
-                    Ok(IpcResponse::Error(e)) => {
-                        self.cal_status_msg = Some(format!("Error: {e}"));
-                    }
-                    Err(e) => {
-                        self.cal_status_msg = Some(format!("Daemon error: {e}"));
-                    }
-                    _ => {}
+                    other => self.calibration_failed(
+                        "The calibration did not start. Check the pad's USB cable and try again.",
+                        other,
+                    ),
                 }
             }
             Message::CancelCalibration => {
@@ -1522,13 +1505,10 @@ impl App {
                         self.cal_status_msg = Some("Calibration cancelled.".to_string());
                         self.cal_progress = None;
                     }
-                    Ok(IpcResponse::Error(e)) => {
-                        self.cal_status_msg = Some(format!("Error: {e}"));
-                    }
-                    Err(e) => {
-                        self.cal_status_msg = Some(format!("Daemon error: {e}"));
-                    }
-                    _ => {}
+                    other => self.calibration_failed(
+                        "The calibration could not be cancelled. Try again.",
+                        other,
+                    ),
                 }
             }
             Message::Keys(msg) => return keys::update(self, msg),
@@ -2738,11 +2718,11 @@ impl App {
                 .style(theme::banner),
             );
         }
-        if let Some(err) = &self.storage_error {
+        if self.storage_error.is_some() {
             main = main.push(
                 container(
                     row![
-                        text(format!("OPad cannot open its data on this PC, so counters and backups are not being saved here. The pad keeps its own count. ({err})"))
+                        text("OPad cannot open its data on this PC, so counters and backups are not being saved here. The pad keeps its own count. The details are in Troubleshooting, Logs.")
                             .size(14)
                             .color(theme::RED),
                     ]
@@ -2961,7 +2941,7 @@ impl App {
         if let Some(input_text) = &self.reset_modal {
             let modal_box = container(
                 column![
-                    text("Reset Lifetime Counters")
+                    text("Reset lifetime counters")
                         .size(20)
                         .font(theme::FONT_BOLD)
                         .color(theme::RED),
@@ -3001,12 +2981,12 @@ impl App {
                             .on_press(Message::CancelResetModal),
                         Space::new().width(Length::Fill),
                         if input_text == "RESET" {
-                            button(text("Confirm Reset").size(14))
+                            button(text("Reset counters").size(14))
                                 .padding([10, 20])
                                 .style(theme::danger)
                                 .on_press(Message::ConfirmResetCounters)
                         } else {
-                            button(text("Confirm Reset").size(14))
+                            button(text("Reset counters").size(14))
                                 .padding([10, 20])
                                 .style(theme::secondary)
                         }
@@ -3030,7 +3010,7 @@ impl App {
             let inc_dev = modal.incoming.device.device_id.as_str();
 
             let mut modal_col = column![
-                text("Import Backup Preview")
+                text("Restore a backup")
                     .size(20)
                     .font(theme::FONT_BOLD)
                     .color(theme::WHITE),
@@ -3044,12 +3024,15 @@ impl App {
             if !modal.device_id_matches {
                 modal_col = modal_col.push(
                     container(
-                        text(format!("⚠ Device ID mismatch: backup was created for pad '{}', but current pad is '{}'.", inc_dev, cur_dev))
-                            .size(13)
-                            .color(theme::YELLOW)
+                        text(format!(
+                            "This backup was made for another pad ({}), not this one ({}).",
+                            inc_dev, cur_dev
+                        ))
+                        .size(13)
+                        .color(theme::YELLOW),
                     )
                     .padding(8)
-                    .style(theme::card)
+                    .style(theme::card),
                 );
             }
 
@@ -3229,7 +3212,7 @@ impl App {
             modal_col = modal_col.push(table);
 
             if !modal.warnings.is_empty() {
-                let mut warn_col = column![theme::caption("WARNINGS:")].spacing(4);
+                let mut warn_col = column![theme::caption("Warnings")].spacing(4);
                 for w in &modal.warnings {
                     warn_col =
                         warn_col.push(text(format!("• {}", w)).size(12).color(theme::YELLOW));
@@ -3247,7 +3230,7 @@ impl App {
             }
 
             let can_apply = !modal.is_counter_rollback || modal.rollback_confirmed;
-            let mut apply_btn = button(text("Apply Backup").size(14))
+            let mut apply_btn = button(text("Apply backup").size(14))
                 .padding([10, 20])
                 .style(if can_apply {
                     theme::primary
@@ -3279,12 +3262,12 @@ impl App {
         if let Some(action) = self.recovery_modal {
             let (title, desc, confirm_msg) = match action {
                 RecoveryAction::RestoreDeviceFromPc => (
-                    "Restore PAD from PC",
+                    "Restore pad from PC",
                     "This action will force-overwrite your physical pad's counters with the counters stored in this PC database. The pad's generation number will be incremented.",
                     Message::ConfirmRestoreDeviceFromPc,
                 ),
                 RecoveryAction::ImportPcFromDevice => (
-                    "Import PC from PAD",
+                    "Import PC from pad",
                     "This action will overwrite this PC database with the counters currently reported by your physical pad. The database generation number will be incremented.",
                     Message::ConfirmImportPcFromDevice,
                 ),
@@ -3323,11 +3306,11 @@ impl App {
                         column![
                             row![
                                 text("").width(Length::FillPortion(2)),
-                                text("PC Database")
+                                text("On this PC")
                                     .size(12)
                                     .color(theme::MUTED)
                                     .width(Length::FillPortion(3)),
-                                text("PAD Hardware")
+                                text("On the pad")
                                     .size(12)
                                     .color(theme::MUTED)
                                     .width(Length::FillPortion(3)),
@@ -3396,16 +3379,13 @@ impl App {
                     to_version,
                 } => {
                     let header = column![
-                        text("Confirm Firmware Update")
+                        text("Update the pad's firmware?")
                             .size(20)
                             .font(theme::FONT_BOLD)
                             .color(theme::YELLOW),
-                        text(format!(
-                            "Update pad firmware: {} → {}",
-                            from_version, to_version
-                        ))
-                        .size(13)
-                        .color(theme::MUTED),
+                        text(format!("Firmware {} → {}", from_version, to_version))
+                            .size(13)
+                            .color(theme::MUTED),
                     ]
                     .spacing(4);
 
@@ -3426,7 +3406,7 @@ impl App {
                             .style(theme::secondary)
                             .on_press(Message::CancelFirmwareModal),
                         Space::new().width(Length::Fill),
-                        button(text("Confirm & Flash Pad").size(14))
+                        button(text("Update the pad").size(14))
                             .padding([10, 20])
                             .style(theme::danger)
                             .on_press(Message::ConfirmFirmwareUpdate),
@@ -3444,41 +3424,36 @@ impl App {
                     from_version,
                     to_version,
                 } => {
-                    let warning_box = container(
-                        column![
-                            text("⚠ THE PAD IS CURRENTLY UNUSABLE AS A KEYBOARD")
+                    let warning_box =
+                        container(
+                            column![
+                            text("The pad stops typing while it updates")
                                 .size(14)
                                 .font(theme::FONT_BOLD)
                                 .color(theme::RED),
-                            text("Do NOT unplug the USB cable or close the application.")
+                            text("Keep the USB cable plugged in and OPad open.")
                                 .size(13)
                                 .color(theme::WHITE),
-                            text("Writing app partition over USB. The pad will reboot automatically when finished (~30 seconds).")
-                                .size(12)
+                            text("The pad restarts by itself when it is done, in about 30 seconds.")
+                                .size(13)
                                 .color(theme::MUTED),
                         ]
-                        .spacing(6),
-                    )
-                    .padding(14)
-                    .style(theme::card);
+                            .spacing(6),
+                        )
+                        .padding(14)
+                        .style(theme::card);
 
                     container(
                         column![
-                            text("Flashing Firmware in Progress")
+                            text("Updating the pad")
                                 .size(20)
                                 .font(theme::FONT_BOLD)
                                 .color(theme::YELLOW),
                             warning_box,
-                            text(format!(
-                                "Flashing target: {} → {}",
-                                from_version, to_version
-                            ))
-                            .size(13)
-                            .color(theme::CYAN),
-                            text("Flashing and rebooting... Please wait.")
+                            text(format!("Firmware {} → {}", from_version, to_version))
                                 .size(13)
-                                .color(theme::YELLOW),
-                            row![button(text("Flashing in progress...").size(14))
+                                .color(theme::CYAN),
+                            row![button(text("Updating…").size(14))
                                 .padding([10, 20])
                                 .style(theme::secondary),],
                         ]
@@ -3492,90 +3467,60 @@ impl App {
                     from,
                     to,
                     firmware_version,
-                    running_partition,
-                } => {
-                    let partition_str = running_partition.as_deref().unwrap_or("unknown");
-                    container(
-                        column![
-                            text("✓ Firmware Update Complete")
-                                .size(20)
-                                .font(theme::FONT_BOLD)
-                                .color(theme::GREEN),
-                            text(format!(
-                                "Firmware was successfully updated from {} to {}.",
-                                from, to
-                            ))
-                            .size(14),
-                            text(format!(
-                                "Verified running version: {}",
-                                firmware_version
-                            ))
+                    ..
+                } => container(
+                    column![
+                        text("Firmware updated")
+                            .size(20)
+                            .font(theme::FONT_BOLD)
+                            .color(theme::GREEN),
+                        text(format!("The pad went from {} to {}.", from, to)).size(14),
+                        text(format!("It now runs {}.", firmware_version))
                             .size(13)
                             .font(theme::FONT_BOLD),
-                            text(format!("Running slot (OTA partition): {}", partition_str))
-                                .size(13)
-                                .color(theme::MUTED),
-                            text("The pad has rebooted and resumed normal 1000 Hz HID keyboard operation.")
-                                .size(12)
-                                .color(theme::MUTED),
-                            Space::new().height(6),
-                            row![
-                                Space::new().width(Length::Fill),
-                                button(text("Close").size(14))
-                                    .padding([10, 20])
-                                    .style(theme::primary)
-                                    .on_press(Message::CancelFirmwareModal),
-                            ],
-                        ]
-                        .spacing(10)
-                        .padding(24)
-                        .width(480),
-                    )
-                    .style(theme::card)
-                }
+                        text("It restarted and types as before.")
+                            .size(13)
+                            .color(theme::MUTED),
+                        Space::new().height(6),
+                        row![
+                            Space::new().width(Length::Fill),
+                            button(text("Close").size(14))
+                                .padding([10, 20])
+                                .style(theme::primary)
+                                .on_press(Message::CancelFirmwareModal),
+                        ],
+                    ]
+                    .spacing(10)
+                    .padding(24)
+                    .width(480),
+                )
+                .style(theme::card),
                 FirmwareModalState::Failed { error } => {
-                    let error_box = container(
-                        column![
-                            text("Error Details:")
-                                .size(13)
-                                .font(theme::FONT_BOLD)
-                                .color(theme::RED),
-                            text(error.clone()).size(13).color(theme::WHITE),
-                        ]
-                        .spacing(4),
-                    )
-                    .padding(12)
-                    .style(theme::card);
-
                     let recovery_box = container(
                         column![
-                            text("Disaster Recovery:")
+                            text(error.clone()).size(14).color(theme::WHITE),
+                            text("Your lifetime counts were saved on this PC before the update began.")
                                 .size(13)
-                                .font(theme::FONT_BOLD)
-                                .color(theme::YELLOW),
-                            text("Lifetime counters were saved to this PC before flashing began.")
-                                .size(12),
-                            text("If the pad does not respond or boot, refer to docs/recovery.md (§7 Disaster Reflash).")
-                                .size(12),
-                            text("You can reflash the pad over USB with opadctl flash without loss of lifetime press stats.")
-                                .size(12)
                                 .color(theme::MUTED),
                         ]
-                        .spacing(4),
+                        .spacing(6),
                     )
                     .padding(12)
                     .style(theme::card);
 
                     container(
                         column![
-                            text("✗ Firmware Update Failed")
+                            text("The update did not finish")
                                 .size(20)
                                 .font(theme::FONT_BOLD)
                                 .color(theme::RED),
-                            error_box,
                             recovery_box,
                             Space::new().height(6),
                             row![
+                                button(text("Recovery help").size(14))
+                                    .padding([10, 20])
+                                    .style(theme::secondary)
+                                    .on_press(Message::OpenUrl(RECOVERY_HELP_URL.to_string())),
                                 Space::new().width(Length::Fill),
                                 button(text("Close").size(14))
                                     .padding([10, 20])
@@ -3640,6 +3585,29 @@ impl App {
             format!("{text} ({raw})"),
         );
         self.notify(Tone::Bad, text);
+    }
+
+    /// A calibration request that did not work: the sentence on the
+    /// calibration page, the answer in Logs
+    fn calibration_failed(&mut self, text: &str, answer: Result<IpcResponse, String>) {
+        let raw = match answer {
+            Ok(IpcResponse::Error(e)) | Err(e) => e,
+            Ok(other) => format!("Unexpected answer: {other:?}"),
+        };
+        self.log_event(
+            LogSource::Program,
+            LogLevel::Error,
+            "gui",
+            format!("{text} ({raw})"),
+        );
+        self.cal_status_msg = Some(
+            if raw.starts_with("daemon unreachable") {
+                "OPad's service did not answer. Try again in a moment."
+            } else {
+                text
+            }
+            .to_string(),
+        );
     }
 
     /// Show the page and tab `target` names
@@ -3863,6 +3831,32 @@ impl App {
             .filter(|e| self.log_filter_source.is_none_or(|s| e.source == s))
             .map(|e| e.format_line())
             .collect()
+    }
+}
+
+/// Help for a pad whose update failed, in the browser
+const RECOVERY_HELP_URL: &str = "https://github.com/OPad-dev/OPad/blob/main/docs/recovery.md";
+
+/// The sentence the failed firmware update dialog shows, and the raw answer
+/// for Logs. A refusal is the daemon's own sentence (a map is running, the
+/// port is busy); anything else is a fault whose detail helps only in Logs.
+fn firmware_failure(result: Result<IpcResponse, String>) -> (String, Option<String>) {
+    match result {
+        Ok(IpcResponse::OperationRejected { reason }) => {
+            (format!("The update did not start: {reason}"), None)
+        }
+        Err(e) => (
+            "OPad's service did not answer. Try again in a moment.".to_string(),
+            Some(format!("Firmware update: {e}")),
+        ),
+        Ok(IpcResponse::Error(e)) => (
+            "The pad could not be updated. Unplug it, plug it back in and try again.".to_string(),
+            Some(format!("Firmware update: {e}")),
+        ),
+        Ok(other) => (
+            "The pad could not be updated. Unplug it, plug it back in and try again.".to_string(),
+            Some(format!("Firmware update, unexpected answer: {other:?}")),
+        ),
     }
 }
 
@@ -4455,6 +4449,55 @@ mod tests {
         let (_, text, raw) = action_notice(Action::Sync, Ok(IpcResponse::PadRestarting)).unwrap();
         assert!(!text.contains("PadRestarting"), "{text}");
         assert!(raw.unwrap().contains("PadRestarting"));
+    }
+
+    #[test]
+    fn a_failed_firmware_update_says_one_plain_sentence() {
+        let cases = [
+            Err("daemon unreachable: ECONNREFUSED".to_string()),
+            Ok(IpcResponse::Error(
+                "Flash failed: espflash exited 1 at /dev/ttyACM0".into(),
+            )),
+            Ok(IpcResponse::PadRestarting),
+        ];
+        for case in cases {
+            let (shown, raw) = firmware_failure(case);
+            for bad in ["ECONNREFUSED", "espflash", "/dev/", "PadRestarting", "{"] {
+                assert!(!shown.contains(bad), "{shown}");
+            }
+            assert!(raw.is_some(), "the detail goes to Logs");
+        }
+        // A refusal is the daemon's own sentence
+        let (shown, raw) = firmware_failure(Ok(IpcResponse::OperationRejected {
+            reason: "Cannot flash firmware during gameplay or cooldown".into(),
+        }));
+        assert!(shown.contains("during gameplay"));
+        assert!(raw.is_none());
+    }
+
+    #[test]
+    fn dialogs_show_no_debug_text_paths_or_cli_advice() {
+        // What the window draws: App::view, up to the next method
+        let source = include_str!("main.rs");
+        let start = source.find("fn view(&self, _window").unwrap();
+        let end = start + source[start..].find("pub fn log_event(").unwrap();
+        let view = &source[start..end];
+        let banned = [
+            concat!("{", ":?}"),
+            concat!("docs", "/"),
+            concat!("opad", "ctl"),
+            "\u{26a0}",
+            "\u{2713}",
+            "\u{2717}",
+            concat!("PAD", " "),
+            concat!("partition", ")"),
+            concat!("Error", " Details"),
+            // Raw daemon errors appended to a banner
+            concat!("({", "err})"),
+        ];
+        for bad in banned {
+            assert!(!view.contains(bad), "the window shows {bad:?}");
+        }
     }
 
     #[tokio::test]

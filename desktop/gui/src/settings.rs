@@ -232,9 +232,10 @@ fn updates(app: &App) -> Element<'_, Message> {
     if let Some(r) = &u.last_result {
         content = content.push(muted(format!("Last update: {r}")).size(13));
     }
-    if let Some(e) = &u.last_error {
+    // The reason is in Logs: the daemon logs it as it happens
+    if u.last_error.is_some() {
         content = content.push(
-            text(format!("The last check did not work: {e}"))
+            text("The last check for updates did not work. OPad tries again later.")
                 .size(13)
                 .color(theme::YELLOW),
         );
