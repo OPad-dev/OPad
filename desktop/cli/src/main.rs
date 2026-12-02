@@ -743,13 +743,33 @@ async fn run(action: Action) -> Result<()> {
     // the exact situation docs/recovery.md is written for, and it is what
     // scripts/flash_board.sh used to handle by stopping the systemd unit. Every
     // other command is meaningless without the daemon and still fails loudly.
-    let flashing = matches!(
-        action,
-        Action::Flash(_) | Action::Bootloader(_) | Action::Recover(_)
-    );
-    let mut stream = match opad_ipc::connect_and_handshake().await {
+    let flashing = matches!(action, Action::Flash(_) | Action::Bootloader(_));
+    // Recover talks only to the ROM bootloader, a port the daemon never opens,
+    // so it does not look for the daemon at all (D6-07)
+    let recovering = matches!(action, Action::Recover(_));
+    let connected = if recovering {
+        Err(None)
+    } else {
+        opad_ipc::connect_and_handshake().await.map_err(Some)
+    };
+    let mut stream = match connected {
         Ok((s, _)) => Some(s),
-        Err(e) => {
+        Err(None) => None,
+        Err(Some(e)) => {
+            // A daemon of another version (the app was just updated) is
+            // running and holds the pad's port: flashing past it would fail
+            // on the busy port, so say what to do instead (D6-02)
+            if flashing && e.to_string().contains("Handshake rejected") {
+                return Err(Failure {
+                    fault: Fault::ServiceUnavailable,
+                    message: format!(
+                        "opad-daemon is a different version from this opadctl and still \
+                         holds the pad. Restart opad-daemon (or sign out and back in), then \
+                         try again. ({e:#})"
+                    ),
+                }
+                .into());
+            }
             if !flashing {
                 return Err(Failure {
                     fault: Fault::ServiceUnavailable,
@@ -1264,7 +1284,20 @@ async fn run(action: Action) -> Result<()> {
             // there to fall back to (see flash::plan_app_update)
             let mut target_slot = None;
             if !full {
-                let running = running_slot(stream.as_mut()).await;
+                let mut running = running_slot(stream.as_mut()).await;
+                if running.is_none() && stream.is_none() {
+                    // No daemon to ask: ask the pad itself, so the image goes
+                    // beside the running one instead of over it (D6-01)
+                    let app_port = port.clone().or_else(opad_device::find_target_port);
+                    if let Some(app_port) = app_port {
+                        running = tokio::task::spawn_blocking(move || {
+                            opad_device::running_partition(&app_port)
+                        })
+                        .await
+                        .ok()
+                        .flatten();
+                    }
+                }
                 let plan =
                     flash::plan_app_update(&app_image, running.as_deref(), &std::env::temp_dir())?;
                 images = plan.images;

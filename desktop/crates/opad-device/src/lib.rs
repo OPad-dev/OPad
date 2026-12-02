@@ -1658,6 +1658,20 @@ fn probe_port(path: &str) -> bool {
     probe_handshake(&mut port).is_some()
 }
 
+/// The slot the pad on `path` runs from ("ota_0"/"ota_1"), asked with one
+/// Hello the way the discovery probe does. `None` when nothing answers or
+/// the firmware does not report it. For `opadctl flash` without a daemon.
+pub fn running_partition(path: &str) -> Option<String> {
+    let mut port = serialport::new(path, 115200)
+        .timeout(WORKER_READ_TIMEOUT)
+        .open()
+        .ok()?;
+    let _ = port.write_data_terminal_ready(true);
+    let _ = port.write_request_to_send(true);
+    let (ack, _) = probe_handshake(&mut port)?;
+    (!ack.running_partition.is_empty()).then_some(ack.running_partition)
+}
+
 /// The probe's drive of [`Handshake`]: the worker's cadence and framing order
 /// (marked at 0 ms, legacy at 400 ms), ending when a third Hello would be due
 /// (~800 ms), so each framing gets a full [`HELLO_RETRY`] to answer. Returns
