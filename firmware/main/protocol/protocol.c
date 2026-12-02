@@ -1041,6 +1041,12 @@ static void handle_host_message(const opad_HostToDevice *msg)
         // when it ends. A new request replaces one still scanning, whose
         // host-side wait then times out, as it did when the host gave up.
         const opad_DetectPinRequest *req = &msg->payload.detect_pin;
+        if (runtime_get_state() != OPAD_STATE_IDLE) {
+            // Its pin setup runs on the keypad task: never during a map or
+            // its cooldown (a map starting cancels a running one)
+            protocol_send_detect_pin_resp(msg->sequence_number, req->key_id, 0, false);
+            break;
+        }
         uint32_t timeout = req->timeout_ms > 0 ? req->timeout_ms : DETECT_PIN_DEFAULT_MS;
         if (timeout > DETECT_PIN_MAX_MS) {
             timeout = DETECT_PIN_MAX_MS;

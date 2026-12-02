@@ -174,7 +174,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | Mensaje | Dirección | Propósito |
 |---|---|---|
 | `SetConfig` → `ConfigAck` | anfitrión → teclado → anfitrión | `SetConfig` lleva un `ConfigPayload`; `ConfigAck` devuelve `success`, un `message` (el error de validación) y la `current_config` del teclado. La escritura en NVS espera a `IDLE`. Campos, rangos y reglas de «mantener el valor actual»: [Referencia de ajustes del dispositivo](device-settings.md). |
-| `DetectPinRequest` → `DetectPinResponse` | anfitrión → teclado → anfitrión | Escucha durante `timeout_ms` un interruptor en cualquier pin permitido salvo `exclude_gpio` y comunica el GPIO para `key_id` (`0` = ninguno). |
+| `DetectPinRequest` → `DetectPinResponse` | anfitrión → teclado → anfitrión | Escucha durante `timeout_ms` un interruptor en cualquier pin permitido salvo `exclude_gpio` y comunica el GPIO para `key_id` (`0` = ninguno). Fuera de `IDLE` se responde al momento con `success = false`; un mapa que empieza termina igual un escaneo en curso. |
 <!-- src: /protocol/opad.proto#SetConfig, /protocol/opad.proto#ConfigAck, /protocol/opad.proto#DetectPinRequest -->
 
 ### Pantalla

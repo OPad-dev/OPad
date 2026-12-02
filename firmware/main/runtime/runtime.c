@@ -170,6 +170,8 @@ void runtime_notify_gameplay(bool is_playing)
         if (current != OPAD_STATE_PLAYING) {
             atomic_store(&s_state, OPAD_STATE_PLAYING);
             ESP_LOGI(TAG, "State transition: %d -> PLAYING", current);
+            // A pin scan reconfigures GPIOs on the keypad task: not during a map
+            keypad_detect_pin_cancel();
         }
     } else {
         if (current == OPAD_STATE_PLAYING) {

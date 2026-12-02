@@ -174,7 +174,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | Message | Direction | Purpose |
 |---|---|---|
 | `SetConfig` → `ConfigAck` | host → pad → host | `SetConfig` carries a `ConfigPayload`; `ConfigAck` returns `success`, a `message` (the validation error) and the pad's `current_config`. The NVS write waits for `IDLE`. Fields, ranges and "keep current" rules: [Device Settings Reference](device-settings.md). |
-| `DetectPinRequest` → `DetectPinResponse` | host → pad → host | Listens `timeout_ms` for a switch on any allowed pin except `exclude_gpio` and reports the GPIO for `key_id` (`0` = none). |
+| `DetectPinRequest` → `DetectPinResponse` | host → pad → host | Listens `timeout_ms` for a switch on any allowed pin except `exclude_gpio` and reports the GPIO for `key_id` (`0` = none). Answered at once with `success = false` outside `IDLE`; a map starting ends a running scan the same way. |
 <!-- src: /protocol/opad.proto#SetConfig, /protocol/opad.proto#ConfigAck, /protocol/opad.proto#DetectPinRequest -->
 
 ### Screen

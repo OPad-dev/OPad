@@ -44,6 +44,7 @@ static uint32_t s_detect_req_timeout_ms;
 static uint32_t s_detect_req_exclude;
 static uint32_t s_detect_done_id = 0;
 static int s_detect_done_pin = -1;
+static bool s_detect_cancel = false;
 
 // Key line test requests (keypad_line_test), also served by the keypad task.
 // Guarded by s_keypad_spinlock.
@@ -240,8 +241,23 @@ static void detect_scan_step(detect_scan_t *scan)
     uint32_t req_id = s_detect_req_id;
     uint32_t timeout_ms = s_detect_req_timeout_ms;
     uint32_t exclude = s_detect_req_exclude;
+    bool cancel = s_detect_cancel;
+    s_detect_cancel = false;
     keypad_config_t cfg = s_config;
     portEXIT_CRITICAL(&s_keypad_spinlock);
+
+    if (cancel && (scan->active || req_id != scan->id)) {
+        // A map started: end the scan (or the one not started yet) with no pin
+        if (scan->active) {
+            detect_scan_release(scan);
+        }
+        *scan = (detect_scan_t){.id = req_id};
+        portENTER_CRITICAL(&s_keypad_spinlock);
+        s_detect_done_id = req_id;
+        s_detect_done_pin = -1;
+        portEXIT_CRITICAL(&s_keypad_spinlock);
+        return;
+    }
 
     if (req_id != scan->id) {
         // A new request replaces the running scan, which gets no result
@@ -671,6 +687,17 @@ bool keypad_detect_pin_result(uint32_t id, int *out_pin)
         *out_pin = pin;
     }
     return done;
+}
+
+void keypad_detect_pin_cancel(void)
+{
+    if (s_input_task_handle == NULL) {
+        return;
+    }
+    portENTER_CRITICAL(&s_keypad_spinlock);
+    s_detect_cancel = true;
+    portEXIT_CRITICAL(&s_keypad_spinlock);
+    xTaskNotifyGive(s_input_task_handle);
 }
 
 void keypad_set_key3_usage(uint8_t usage, uint8_t game_keys)

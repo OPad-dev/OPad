@@ -53,6 +53,13 @@ uint32_t keypad_detect_pin_start(uint32_t timeout_ms, uint32_t exclude_gpio);
  */
 bool keypad_detect_pin_result(uint32_t id, int *out_pin);
 
+/**
+ * @brief End a pin scan that is running or about to start: it finishes with
+ * no pin (-1), so the host hears success = false. Called when a map starts,
+ * so the scan's pin setup never runs on the keypad task during play.
+ */
+void keypad_detect_pin_cancel(void);
+
 /** Result of keypad_line_test */
 typedef struct {
     bool ran;                                 // false: key input is off (Hall Effect module)
