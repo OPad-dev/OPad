@@ -14,27 +14,14 @@ hardware/3d/
     │   ├── opad_case_top.stl, opad_case_bottom.stl
     │   ├── README.md                       # the new outside; the rest as V3
     │   └── tools/                          # fit check (V3's, run against V4)
-    ├── V3/                                 # The V3 carrier, USB board and three-key MX/HE modules on FFCs; printed and fitted
-    │   ├── opad_params.scad / opad_enclosure.scad
-    │   ├── opad_case_top.stl, opad_case_bottom.stl
-    │   ├── README.md                       # changes from V1.1, cables, assembly, printing
-    │   └── tools/                          # fit check
-    ├── V1.1/                               # Fits the V1 PCBs (carrier on sockets + MX/HE module)
-    │   ├── opad_params.scad              # every dimension
-    │   ├── opad_enclosure.scad           # top case and bottom plate (screwless)
-    │   ├── opad_case_top.stl
-    │   ├── opad_case_bottom.stl
-    │   ├── opad_preview.png
-    │   ├── README.md                       # changes from V1, parts, assembly, printing
-    │   └── tools/check_fit.py              # interference check against the PCBs and the Waveshare
-    └── V1/                                 # Original (20.3° screen deck, hand-wired switches); does not fit the V1 PCBs
-        ├── opad_enclosure.scad
-        ├── opad_case_top.stl
-        ├── opad_case_bottom.stl
-        └── opad_preview.png
+    └── V3/                                 # The V3 carrier, USB board and three-key MX/HE modules on FFCs; printed and fitted
+        ├── opad_params.scad / opad_enclosure.scad
+        ├── opad_case_top.stl, opad_case_bottom.stl
+        ├── README.md                       # changes from V1.1, cables, assembly, printing
+        └── tools/                          # fit check
 ```
 
-Use **V4** with the V3 boards (the ones that ship); see [`custom_case/V4/README.md`](custom_case/V4/README.md). V4 is not printed yet; **V3** has the same inside in the old outside and has been printed and fitted ([`custom_case/V3/README.md`](custom_case/V3/README.md)). **V1.1** is for the old V1 PCBs.
+Use **V4** with the V3 boards (the ones that ship); see [`custom_case/V4/README.md`](custom_case/V4/README.md). V4 is not printed yet; **V3** has the same inside in the old outside and has been printed and fitted ([`custom_case/V3/README.md`](custom_case/V3/README.md)). The cases for the prototype boards, V1 and V1.1, left the tree with them: they are in the git history at commit `aaabc1a` ([`docs/history/2026-11-30-prototype-hardware-removed.md`](../../docs/history/2026-11-30-prototype-hardware-removed.md)).
 
 Third-party models (the Waveshare board model and other keypads) are not stored in this repository, since their licences differ from OPad's. Download them from their authors if you want them as a modelling reference; see section 4.
 

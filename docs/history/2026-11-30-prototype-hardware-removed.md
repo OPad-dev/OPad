@@ -2,8 +2,8 @@
 
 The boards made before V3, and everything that read them, were deleted from
 the tree on 2026-11-30 (owner's decision: none of them left the prototype
-stage, and none will be made again). This records what went and where it
-still is.
+stage, and none will be made again); their cases followed on 2026-12-02.
+This records what went and where it still is.
 
 ## Where it is
 
@@ -24,6 +24,7 @@ git worktree add ../opad-prototypes aaabc1a       # get the whole tree back, bes
 | The board checker's intended netlists for those boards | `hardware/verify/golden/carrier_v1.toml`, `mx_v1.toml`, `he_v1_1.toml`, `he_v2.toml` |
 | Firmware input path of the prototype Hall Effect module (sensors read by the ESP32's own ADC) and its trace capture | `firmware/main/input/he_frame.c`, the ADC1 half of `firmware/main/input/he_backend.c`, `firmware/tools/he_replay.c` |
 | The Hall bench firmware and its host tools | `firmware/main/diag/hall_bench.c`, `firmware/sdkconfig.hallbench`, `scripts/hall_bench.py`, `scripts/he_trace.py` |
+| The cases for those boards: V1 (hand-wired switches, 20.3° screen deck; did not fit the V1 PCBs) and V1.1 (carrier on sockets and a two-key module), with V1.1's fit check. Removed 2026-12-02 | `hardware/3d/custom_case/V1/`, `hardware/3d/custom_case/V1.1/` |
 | Reading keys from the MX prototype module (ID 0.30 V), the board test's reversed-JST-cable probe and spare-line test, and the app's checks for them | `firmware/main/app_main.c`, `firmware/main/diag/board_test.c`, `desktop/crates/opad-model/src/board_test.rs` |
 
 What the V3 tooling took from those folders now lives in
@@ -39,6 +40,7 @@ its keys off and says so on the screen (`firmware/main/input/module_id.h`,
 
 ## Still in the tree
 
-- The cases for those boards, `hardware/3d/custom_case/V1` and `V1.1`.
+- The V3 and V4 cases, which were built on V1.1 and say "as V1.1" where
+  they kept something of it.
 - `docs/specs/` and older `docs/history/` files that describe the prototypes
   name paths that are gone; read them at `aaabc1a`.

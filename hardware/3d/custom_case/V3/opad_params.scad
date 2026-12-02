@@ -4,7 +4,7 @@
 //
 //  For the V3 boards (hardware/pcb/V3): the carrier, the USB board on an 8-way FFC,
 //  and the three-key MX / HE modules on one 14-way FFC.
-//  Built on V1.1 (hardware/3d/custom_case/V1.1); what changed is marked "V3:".
+//  Built on V1.1 (hardware/3d/custom_case/V1.1 at commit aaabc1a); what changed is marked "V3:".
 //
 //  World frame: origin at the front-left bottom corner of the bottom plate,
 //  X to the right, Y toward the screen (rear), Z up. The top case sits on the

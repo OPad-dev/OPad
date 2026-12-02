@@ -8,7 +8,7 @@ The case for the V3 boards (`hardware/pcb/V3`):
 - the USB board, on an 8-way FFC, with its USB-C through the rear wall;
 - the three-key MX or Hall Effect module, on one 14-way FFC.
 
-It is built on [V1.1](../V1.1/README.md). The coordinates and design approach are
+It is built on V1.1, the prototype boards' case, which is no longer in the tree (`git show aaabc1a:hardware/3d/custom_case/V1.1/README.md`). The coordinates and design approach are
 the same; what changed is below. It has been printed and fits the built V3 boards; the latest small changes (the flush screen, assembly upside down into the top case) have not been printed.
 
 ![V3 assembled](opad_render.png)

@@ -5,7 +5,7 @@
 //  For the V3 boards (hardware/pcb/V3): the carrier, the USB board on an 8-way FFC,
 //  and the three-key MX / HE modules on one 14-way FFC.
 //  V4 is the V3 case inside a new faceted exterior ("Stealth", at the end of this
-//  file); everything inside is V3's. V3 was built on V1.1 (hardware/3d/custom_case/V1.1);
+//  file); everything inside is V3's. V3 was built on V1.1 (hardware/3d/custom_case/V1.1 at commit aaabc1a);
 //  what V3 changed is marked "V3:".
 //
 //  World frame: origin at the front-left bottom corner of the bottom plate,
