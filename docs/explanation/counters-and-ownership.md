@@ -14,9 +14,9 @@ Three ideas answer it: counts only go up within a **generation**, merges take th
 [counters.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counters.c) and [key_event.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_event.c) keep one 64-bit lifetime count per key (Key 3 only on a three-key V3 module):
 
 - **Counting is free.** An accepted press increments an atomic in RAM (`key_event_press_accepted`, called from the key path on Core 0). Nothing touches flash.
-- **Saving is rare.** Counts reach NVS in a checkpoint, and `counters_checkpoint()` writes nothing unless the runtime state is `IDLE`, so never during a map or its cooldown. In `IDLE`, the runtime task checkpoints dirty counts once no key has been pressed for 30 s, or at least every 5 minutes while keys keep being pressed (`counters_checkpoint_due` in [counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)), and at once when the host suspends USB, when the host syncs, after a cooldown, and before a restart.
+- **Saving is rare.** Counts reach NVS in a checkpoint, and `counters_checkpoint()` writes nothing unless the runtime state is `IDLE`, so never during a map or its cooldown. In `IDLE`, the runtime task checkpoints dirty counts once no key (Key 3 included) has been pressed for 30 s, and never on a timer while keys keep being pressed, because a flash write stalls the key core (`counters_checkpoint_due` in [counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)), and at once when the host suspends USB, when the host syncs, after a cooldown, and before a restart.
 
-The trade-off: unplugging the pad can lose the presses since the last checkpoint. A PC that synced in between still has them, and the merge below gives them back.
+The trade-off: unplugging the pad, or a power cut, can lose the presses since the last checkpoint, which without a daemon can be a whole session of play. A PC that synced in between still has them, and the merge below gives them back.
 
 ## Merging: generations and maximum
 

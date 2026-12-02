@@ -84,15 +84,39 @@ static void test_key3_lowering_needs_force(void)
 static void test_checkpoint_waits_for_quiet_keys(void)
 {
     const int64_t s = 1000000;
+    const int64_t never[3] = {0, 0, 0};
+    const int64_t k1_10s_ago[3] = {90 * s, 0, 0};
+    const int64_t k1_30s_ago[3] = {90 * s, 0, 0};
     // Nothing changed: never write
-    assert(!counters_checkpoint_due(false, 1000 * s, 0, 0));
-    // Pressed 10 s ago, written 20 s ago: wait
-    assert(!counters_checkpoint_due(true, 100 * s, 90 * s, 80 * s));
+    assert(!counters_checkpoint_due(false, 1000 * s, never, 3));
+    // Pressed 10 s ago: wait
+    assert(!counters_checkpoint_due(true, 100 * s, k1_10s_ago, 3));
     // 30 s of quiet: write
-    assert(counters_checkpoint_due(true, 120 * s, 90 * s, 80 * s));
-    // Keys never quiet, but the last write is 5 min old: write anyway
-    assert(counters_checkpoint_due(true, 400 * s, 399 * s, 100 * s));
+    assert(counters_checkpoint_due(true, 120 * s, k1_30s_ago, 3));
+    // No key pressed since boot counts as quiet, even right after boot
+    assert(counters_checkpoint_due(true, 1 * s, never, 3));
     printf("✓ test_checkpoint_waits_for_quiet_keys passed\n");
+}
+
+// A player who keeps pressing keys never gets a flash write, however long
+// it has been since the last one: no time-based checkpoint (DEC-4)
+static void test_checkpoint_never_while_keys_active(void)
+{
+    const int64_t s = 1000000;
+    const int64_t busy[3] = {3599 * s, 3598 * s, 0};
+    assert(!counters_checkpoint_due(true, 3600 * s, busy, 3));
+    printf("✓ test_checkpoint_never_while_keys_active passed\n");
+}
+
+// Key 3 is a key like the others: pressing only it keeps the pad busy
+static void test_key3_counts_as_activity(void)
+{
+    const int64_t s = 1000000;
+    const int64_t only_k3[3] = {10 * s, 10 * s, 395 * s};
+    assert(!counters_keys_quiet(400 * s, only_k3, 3));
+    assert(!counters_checkpoint_due(true, 400 * s, only_k3, 3));
+    assert(counters_keys_quiet(425 * s, only_k3, 3));
+    printf("✓ test_key3_counts_as_activity passed\n");
 }
 
 int main(void)
@@ -104,6 +128,8 @@ int main(void)
     test_force_bypasses_validation();
     test_key3_lowering_needs_force();
     test_checkpoint_waits_for_quiet_keys();
+    test_checkpoint_never_while_keys_active();
+    test_key3_counts_as_activity();
     printf("All counter sync unit tests passed successfully!\n");
     return 0;
 }

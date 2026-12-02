@@ -46,7 +46,7 @@ Cualquier pulsación aceptada entre `counters_get(&current)` y `rebase_lifetime_
 
 `checkpoint_locked` rechaza las escrituras siempre que `runtime_get_state() != OPAD_STATE_IDLE` y no escribe si la generación y los recuentos en RAM coinciden con `s_last_saved_generation` y `s_last_saved_key*` (salvo con `force`). Se comprueba cada `nvs_set_*` y el `nvs_commit`: ante un error los valores `s_last_saved_*` no cambian, así que los contadores siguen pendientes, y se devuelve el error. La tarea de ejecución espera entonces al siguiente periodo sin pulsaciones para reintentarlo (`s_checkpoint_failed_us` en [/firmware/main/runtime/runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)). En `IDLE`, `runtime_supervisor_task` guarda un checkpoint cuando:
 
-- `counters_checkpoint_due()` ([/firmware/main/counters/counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)) lo indica: ninguna pulsación durante `COUNTERS_CHECKPOINT_QUIET_US` (30 s), o el último checkpoint tiene más de `COUNTERS_CHECKPOINT_MAX_AGE_US` (300 s);
+- `counters_checkpoint_due()` ([/firmware/main/counters/counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)) lo indica: ninguna pulsación en ninguna tecla, Key 3 incluida, durante `COUNTERS_CHECKPOINT_QUIET_US` (30 s) (`counters_keys_quiet()`). No hay checkpoint por tiempo mientras se usan las teclas;
 - lo ha pedido una suspensión USB (`counters_request_checkpoint()` desde `usb_event_handler` en [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c));
 - está a punto de ejecutarse un reinicio pedido por el host.
 

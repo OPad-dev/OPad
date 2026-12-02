@@ -19,7 +19,6 @@ static const char *TAG = "runtime";
 static atomic_int s_state = ATOMIC_VAR_INIT(OPAD_STATE_IDLE);
 static int64_t s_boot_time_us = 0;
 static int64_t s_cooldown_start_us = 0;
-static int64_t s_last_checkpoint_us = 0;
 // A counters checkpoint that failed (NVS full) counts as a press, so the
 // retry waits for the next quiet period instead of running every tick
 static int64_t s_checkpoint_failed_us = 0;
@@ -95,31 +94,29 @@ static void runtime_supervisor_task(void *pvParameters)
                 device_config_flush();
                 flush_layouts();
                 he_cal_flush();
-                s_last_checkpoint_us = now;
             }
         } else if (current == OPAD_STATE_IDLE) {
-            device_config_flush();
-            flush_layouts();
-            he_cal_flush();
-            // Every key, counted or not: no flash write while one is tapped
-            int64_t last_press = 0;
+            // A flash write stalls the key core, and with no daemon the pad
+            // is IDLE all through a map: nothing is written on a timer while
+            // any key is in use, only after COUNTERS_CHECKPOINT_QUIET_US
+            // without a press (DEC-4)
+            int64_t last_press[KEY_ID_COUNT + 1];
             for (int k = 0; k < KEY_ID_COUNT; k++) {
-                int64_t t = key_event_get_last_press_us((keypad_key_id_t)k);
-                if (t > last_press) {
-                    last_press = t;
-                }
+                last_press[k] = key_event_get_last_press_us((keypad_key_id_t)k);
             }
-            if (s_checkpoint_failed_us > last_press) {
-                last_press = s_checkpoint_failed_us;
+            if (counters_keys_quiet(now, last_press, KEY_ID_COUNT)) {
+                device_config_flush();
+                flush_layouts();
+                he_cal_flush();
             }
+            last_press[KEY_ID_COUNT] = s_checkpoint_failed_us;
             // Host suspend (PC sleeping, possibly losing power) writes at once
             bool requested = counters_take_checkpoint_request();
             if (requested ||
-                counters_checkpoint_due(counters_is_dirty(), now, last_press, s_last_checkpoint_us)) {
+                counters_checkpoint_due(counters_is_dirty(), now, last_press, KEY_ID_COUNT + 1)) {
                 if (counters_checkpoint(false) != ESP_OK) {
                     s_checkpoint_failed_us = now;
                 }
-                s_last_checkpoint_us = now;
             }
         }
     }
@@ -128,7 +125,6 @@ static void runtime_supervisor_task(void *pvParameters)
 esp_err_t runtime_init(void)
 {
     s_boot_time_us = esp_timer_get_time();
-    s_last_checkpoint_us = s_boot_time_us;
 
     // Core 1: counter checkpoints write NVS, which must stay away from the key/USB core
     BaseType_t res = xTaskCreatePinnedToCore(

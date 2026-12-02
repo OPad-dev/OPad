@@ -46,7 +46,7 @@ Any press accepted between `counters_get(&current)` and `rebase_lifetime_presses
 
 `checkpoint_locked` refuses writes whenever `runtime_get_state() != OPAD_STATE_IDLE` and skips writing when the generation and RAM counts match `s_last_saved_generation` and `s_last_saved_key*` (unless `force`). Every `nvs_set_*` and the `nvs_commit` are checked: on an error the `s_last_saved_*` values stay as they were, so the counters stay dirty, and the error is returned. The runtime task then waits for the next quiet period before trying again (`s_checkpoint_failed_us` in [/firmware/main/runtime/runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)). In `IDLE`, `runtime_supervisor_task` checkpoints when:
 
-- `counters_checkpoint_due()` ([/firmware/main/counters/counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)) says so: no press for `COUNTERS_CHECKPOINT_QUIET_US` (30 s), or the last checkpoint is older than `COUNTERS_CHECKPOINT_MAX_AGE_US` (300 s);
+- `counters_checkpoint_due()` ([/firmware/main/counters/counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)) says so: no press on any key, Key 3 included, for `COUNTERS_CHECKPOINT_QUIET_US` (30 s) (`counters_keys_quiet()`). There is no time-based checkpoint while keys are in use;
 - a USB suspend requested it (`counters_request_checkpoint()` from `usb_event_handler` in [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c));
 - a host-requested restart is about to run.
 

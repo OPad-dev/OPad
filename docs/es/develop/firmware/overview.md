@@ -86,7 +86,7 @@ stateDiagram-v2
 ```
 
 - `GAMEPLAY_TIMEOUT_US = 3 s`, `COOLDOWN_DURATION_US = 5 s`. `OPAD_STATE_UNKNOWN` y `OPAD_STATE_SYNC` existen en el enum ([/firmware/main/runtime/runtime.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.h)), pero el supervisor solo se mueve entre los tres estados de arriba.
-- En `IDLE`, cada tick llama a `device_config_flush()`, `ui_store_flush_dirty()` y `he_cal_flush()`, y guarda un checkpoint de los contadores cuando `counters_checkpoint_due()` lo indica o cuando lo ha pedido una suspensión USB ([contadores](counters.md)).
+- En `IDLE`, cuando lleva 30 s sin pulsarse ninguna tecla (`counters_keys_quiet()`), un tick llama a `device_config_flush()`, `ui_store_flush_dirty()` y `he_cal_flush()`, y guarda un checkpoint de los contadores cuando `counters_checkpoint_due()` lo indica (la misma regla de reposo), o de inmediato cuando lo ha pedido una suspensión USB ([contadores](counters.md)).
 - En `PLAYING` y `COOLDOWN` no se escribe nada en NVS: cada escritor comprueba `runtime_get_state() != OPAD_STATE_IDLE` y solo se marca como pendiente ([configuración y NVS](config-and-nvs.md)).
 - `runtime_request_restart()` (el Restart de la app) espera a `IDLE` y a una imagen OTA confirmada, escribe todo y después llama a `esp_restart()`.
 

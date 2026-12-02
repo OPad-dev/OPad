@@ -24,12 +24,18 @@ bool counters_validate_sync_acceptance(
     return true;
 }
 
-bool counters_checkpoint_due(bool dirty, int64_t now_us, int64_t last_press_us,
-                             int64_t last_checkpoint_us)
+bool counters_keys_quiet(int64_t now_us, const int64_t *last_press_us, size_t n_keys)
 {
-    if (!dirty) {
-        return false;
+    for (size_t i = 0; i < n_keys; i++) {
+        if (last_press_us[i] > 0 && (now_us - last_press_us[i]) < COUNTERS_CHECKPOINT_QUIET_US) {
+            return false;
+        }
     }
-    return (now_us - last_press_us) >= COUNTERS_CHECKPOINT_QUIET_US ||
-           (now_us - last_checkpoint_us) >= COUNTERS_CHECKPOINT_MAX_AGE_US;
+    return true;
+}
+
+bool counters_checkpoint_due(bool dirty, int64_t now_us, const int64_t *last_press_us,
+                             size_t n_keys)
+{
+    return dirty && counters_keys_quiet(now_us, last_press_us, n_keys);
 }
