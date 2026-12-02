@@ -140,24 +140,49 @@ impl KeysState {
         self.last_frame = None;
     }
 
+    /// Whether a stem still has to move to reach its reading: the Keys page
+    /// asks for display frames only while one does
+    pub fn is_animating(&self) -> bool {
+        (0..KEYS).any(|k| {
+            let target = self.target(k);
+            target != self.held[k]
+                || match (self.drawn[k], target) {
+                    (Some(d), Some(t)) => d != t,
+                    (d, t) => d.is_some() != t.is_some(),
+                }
+        })
+    }
+
+    /// Where key `k`'s held value goes with its current reading
+    fn target(&self, k: usize) -> Option<f32> {
+        match (self.held[k], self.smooth[k].value) {
+            (Some(h), Some(v)) => Some(hold(h, v)),
+            (_, v) => v,
+        }
+    }
+
     /// Ease each drawn stem towards its filtered reading, by real time
     fn advance(&mut self, now: iced::time::Instant) {
-        let dt = self
-            .last_frame
-            .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
+        // The first frame after a rest moves as far as one 60 Hz frame does
+        let dt = self.last_frame.map_or(1.0 / 60.0, |t| {
+            now.saturating_duration_since(t).as_secs_f32()
+        });
         self.last_frame = Some(now);
         // Most of the way in ~3 time constants: fast enough to keep up with
         // a press, slow enough to hide the 20 ms steps between readings
         let follow = 1.0 - (-dt / DRAW_TAU_S).exp();
         for k in 0..KEYS {
-            self.held[k] = match (self.held[k], self.smooth[k].value) {
-                (Some(h), Some(v)) => Some(hold(h, v)),
-                (_, v) => v,
-            };
+            self.held[k] = self.target(k);
             self.drawn[k] = match (self.drawn[k], self.held[k]) {
+                // Close enough to stop: frames end once every stem is there
+                (Some(d), Some(t)) if (t - d).abs() < SETTLED_COUNTS => Some(t),
                 (Some(d), Some(t)) => Some(d + (t - d) * follow),
                 (_, t) => t,
             };
+        }
+        if !self.is_animating() {
+            // The next frame, maybe much later, starts a glide from rest
+            self.last_frame = None;
         }
     }
 
@@ -194,6 +219,10 @@ impl KeysState {
 /// ~450 counts in a few tens of ms.
 /// Time constant of the drawn stem's glide towards the filtered reading
 const DRAW_TAU_S: f32 = 0.025;
+
+/// A stem this close to its reading, in raw counts, is drawn on it and stops
+/// asking for frames (well under a pixel of the stroke)
+const SETTLED_COUNTS: f32 = 0.5;
 
 /// Jitter suppression, in raw counts (~1.3 % of a 450-count stroke): what
 /// the One Euro filter lets through at rest stays inside it, so a still key
@@ -1718,6 +1747,36 @@ mod tests {
             2536.0 - HOLD_COUNTS,
             "a press is followed to within the dead zone"
         );
+    }
+
+    #[test]
+    fn frames_are_needed_only_while_a_stem_moves() {
+        let mut s = KeysState::default();
+        assert!(!s.is_animating(), "nothing to draw");
+        let t0 = iced::time::Instant::now();
+        let frame = std::time::Duration::from_micros(16_667);
+        s.smooth[0].value = Some(2086.0);
+        assert!(s.is_animating(), "a first reading to draw");
+        s.advance(t0);
+        assert!(!s.is_animating(), "drawn where it is");
+        // Noise inside the dead zone moves nothing
+        s.smooth[0].value = Some(2090.0);
+        assert!(!s.is_animating());
+        // A press glides, then settles
+        s.smooth[0].value = Some(2536.0);
+        assert!(s.is_animating());
+        let mut i = 1;
+        while s.is_animating() {
+            s.advance(t0 + frame * i);
+            i += 1;
+            assert!(i < 60, "settles within a second");
+        }
+        assert_eq!(s.drawn[0], s.held[0], "settled exactly on the reading");
+        // Paused (a map): one frame clears the stem, then nothing moves
+        s.take_sample(None, std::time::Instant::now());
+        assert!(s.is_animating());
+        s.advance(t0 + frame * i);
+        assert!(!s.is_animating());
     }
 
     #[test]

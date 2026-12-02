@@ -329,6 +329,8 @@ pub struct App {
     pub page: Page,
     window: Option<window::Id>,
     pub maximized: bool,
+    /// The window is open but minimised: the Keys page's live view stops
+    minimized: bool,
     tray: Option<tray::TrayHandle>,
     tray_available: Option<bool>,
     /// The window was closed while the tray was still being probed: it is
@@ -694,6 +696,10 @@ pub enum Message {
     Window(chrome::WindowAction),
     Resized,
     Maximized(bool),
+    /// The window gained (true) or lost focus
+    Focused(bool),
+    /// Whether the window is minimised; `None` where the platform cannot tell
+    Minimized(Option<bool>),
 }
 
 impl App {
@@ -719,6 +725,7 @@ impl App {
             page: Page::Dashboard,
             window: None,
             maximized: false,
+            minimized: false,
             tray: None,
             tray_available: None,
             exit_if_no_tray: false,
@@ -875,6 +882,7 @@ impl App {
             ..Default::default()
         });
         self.window = Some(id);
+        self.minimized = false;
         open.map(Message::WindowOpened)
     }
 
@@ -919,10 +927,21 @@ impl App {
             };
             watches.push(watch(logs, WATCH_LOGS_MS));
         }
-        if page == Page::Keys && !self.calibrating {
+        if self.live_view_shown() {
             watches.push(watch(IpcRequest::GetHeLive, WATCH_HE_LIVE_MS));
         }
         watches
+    }
+
+    /// The Keys page's live switch view is on screen
+    fn live_view_shown(&self) -> bool {
+        self.window.is_some() && !self.minimized && self.page == Page::Keys && !self.calibrating
+    }
+
+    /// Display frames are asked for only while a drawn stem still moves:
+    /// each one rebuilds the whole window
+    fn wants_frames(&self) -> bool {
+        self.live_view_shown() && self.keys.is_animating()
     }
 
     /// The message a watched answer becomes: the one the same answer to a
@@ -2332,6 +2351,7 @@ impl App {
                     None => self.exit_if_no_tray = true,
                 }
                 self.window = None;
+                self.minimized = false;
                 return window::close(id);
             }
             Message::TrayTimeout => {
@@ -2364,7 +2384,10 @@ impl App {
                 return match action {
                     chrome::WindowAction::Drag => window::drag(id),
                     chrome::WindowAction::ToggleMaximize => window::toggle_maximize(id),
-                    chrome::WindowAction::Minimize => window::minimize(id, true),
+                    chrome::WindowAction::Minimize => {
+                        self.minimized = true;
+                        window::minimize(id, true)
+                    }
                     chrome::WindowAction::Close => self.update(Message::CloseRequested(id)),
                     chrome::WindowAction::Resize(direction) if !self.maximized => {
                         window::drag_resize(id, direction)
@@ -2378,6 +2401,15 @@ impl App {
                 }
             }
             Message::Maximized(maximized) => self.maximized = maximized,
+            Message::Focused(true) => self.minimized = false,
+            // Minimised by the taskbar or a shortcut, not the title bar
+            Message::Focused(false) => {
+                if let Some(id) = self.window {
+                    return window::is_minimized(id).map(Message::Minimized);
+                }
+            }
+            Message::Minimized(Some(minimized)) => self.minimized = minimized,
+            Message::Minimized(None) => {}
             Message::Tray(event) => match event {
                 tray::TrayEvent::Started(handle) => {
                     self.tray = Some(handle);
@@ -2437,6 +2469,11 @@ impl App {
         let mut subscriptions = vec![
             window::close_requests().map(Message::CloseRequested),
             window::resize_events().map(|_| Message::Resized),
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Window(window::Event::Focused) => Some(Message::Focused(true)),
+                iced::Event::Window(window::Event::Unfocused) => Some(Message::Focused(false)),
+                _ => None,
+            }),
             Subscription::run(tray::stream).map(Message::Tray),
             Subscription::run(single_instance::show_requests).map(Message::ShowRequested),
         ];
@@ -2510,17 +2547,19 @@ impl App {
                     .map(|e| Message::Diagnostics(diagnostics::DiagnosticsMessage::He(e))),
             );
         }
-        if self.window.is_some() && self.page == Page::Keys && !self.calibrating {
+        if self.live_view_shown() {
             // The live switch view: the pad sends ~50 samples/s, and the
-            // stems are redrawn every display frame so they glide
+            // stems are redrawn every display frame while they glide
             if !live {
                 subscriptions.push(
                     iced::time::every(Duration::from_millis(20))
                         .map(|_| Message::Keys(keys::KeysMessage::PollLive)),
                 );
             }
-            subscriptions
-                .push(window::frames().map(|at| Message::Keys(keys::KeysMessage::Frame(at))));
+            if self.wants_frames() {
+                subscriptions
+                    .push(window::frames().map(|at| Message::Keys(keys::KeysMessage::Frame(at))));
+            }
         }
         if self.window.is_some() && self.page == Page::Keys && self.calibrating {
             subscriptions.push(
@@ -4869,6 +4908,43 @@ mod tests {
         app.adopt_status_config(true, None, again);
         assert_eq!(app.brightness, 70);
         assert!(!app.pad_dirty());
+    }
+
+    #[tokio::test]
+    async fn the_keys_page_asks_for_frames_only_while_a_stem_moves() {
+        let (mut app, _) = App::new(true, None);
+        let id = window::Id::unique();
+        app.window = Some(id);
+        app.page = Page::Keys;
+        assert!(app.live_view_shown());
+        assert!(!app.wants_frames(), "nothing moving: no frames");
+
+        // A reading arrives: the stems glide to it
+        let _ = app.update(Message::Keys(keys::KeysMessage::Live(Box::new(Ok(
+            IpcResponse::HeLive {
+                supported: true,
+                sample: Some(opad_model::HeLiveSample {
+                    key1_raw: 2086,
+                    ..Default::default()
+                }),
+            },
+        )))));
+        assert!(app.wants_frames());
+
+        // Minimised: no frames, and no live readings asked for
+        let _ = app.update(Message::Window(chrome::WindowAction::Minimize));
+        assert!(!app.live_view_shown());
+        assert!(!app.wants_frames());
+        assert!(!watched_names(&app).contains(&"GetHeLive".to_string()));
+        // A platform that cannot tell keeps what is known
+        let _ = app.update(Message::Minimized(None));
+        assert!(!app.live_view_shown());
+        let _ = app.update(Message::Focused(true));
+        assert!(app.wants_frames());
+
+        // Calibrating shows no live stems
+        app.calibrating = true;
+        assert!(!app.wants_frames());
     }
 
     /// The daemon's status with `pad` connected (or none) holding `config`
