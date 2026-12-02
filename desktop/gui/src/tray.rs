@@ -274,7 +274,7 @@ async fn check_status_notifier_watcher() -> bool {
 /// the retries: often at first (a login autostart can beat the AppIndicator
 /// extension or SNI host by a few seconds), then rarely, for a host
 /// installed or enabled later in the session.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", windows, test))]
 fn tray_retry_delay(since_start: std::time::Duration) -> std::time::Duration {
     if since_start < std::time::Duration::from_secs(60) {
         std::time::Duration::from_secs(5)
@@ -545,19 +545,32 @@ pub fn stream() -> impl futures_util::Stream<Item = TrayEvent> {
         20,
         |mut output: iced::futures::channel::mpsc::Sender<TrayEvent>| async move {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
-            match windows::start_tray_thread(tx) {
-                Ok(handle) => {
-                    let _ = output
-                        .send(TrayEvent::Started(TrayHandle { inner: handle }))
-                        .await;
-                    while let Some(action) = rx.recv().await {
-                        let _ = output.send(TrayEvent::Action(action)).await;
+            let started = std::time::Instant::now();
+            let mut reported_unavailable = false;
+            // Retried like Linux: the Run entry starts the app early in
+            // sign-in, possibly before the notification area is ready (D5-08).
+            // Unavailable is reported the first time only, and Started
+            // whenever the tray comes up.
+            let handle = loop {
+                match windows::start_tray_thread(tx.clone()) {
+                    Ok(handle) => break handle,
+                    Err(e) if !reported_unavailable => {
+                        tracing::warn!("System tray unavailable: {e}; retrying");
+                        let _ = output.send(TrayEvent::Unavailable).await;
+                        reported_unavailable = true;
                     }
+                    Err(e) => tracing::debug!("System tray unavailable: {e}; retrying"),
                 }
-                Err(e) => {
-                    tracing::warn!("System tray unavailable: {e}");
-                    let _ = output.send(TrayEvent::Unavailable).await;
-                }
+                tokio::time::sleep(tray_retry_delay(started.elapsed())).await;
+            };
+            if reported_unavailable {
+                tracing::info!("The notification area is ready; the tray icon is up");
+            }
+            let _ = output
+                .send(TrayEvent::Started(TrayHandle { inner: handle }))
+                .await;
+            while let Some(action) = rx.recv().await {
+                let _ = output.send(TrayEvent::Action(action)).await;
             }
         },
     )
