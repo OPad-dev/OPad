@@ -107,14 +107,16 @@ fn differ(edit: &[HeKeyConfig; KEYS], keys: usize) -> bool {
 }
 
 impl KeysState {
-    /// Follow the pad's saved settings unless there are unsaved edits
-    pub fn adopt(&mut self, config: &DeviceConfig) {
+    /// Follow the pad's saved settings unless there are unsaved edits.
+    /// `keys` is how many the pad reads: firmware reports key 3's settings
+    /// on a two-key pad too, and they must not make it open unlinked (D5-03).
+    pub fn adopt(&mut self, config: &DeviceConfig, keys: usize) {
         if self.dirty {
             return;
         }
         let pad = pad_settings(config);
         if self.edit.is_none() {
-            self.separate = pad[0] != pad[1] || (config.key3_he.is_some() && pad[2] != pad[0]);
+            self.separate = differ(&pad, keys);
         }
         self.edit = Some(pad);
     }
@@ -212,11 +214,6 @@ impl KeysState {
     }
 }
 
-/// One Euro filter (Casiez, Roussel & Vogel, CHI 2012), as pen tablets use:
-/// the cutoff rises with speed, so a still key loses its sensor noise while
-/// a fast press is followed with almost no lag. Tuned in raw counts: rest
-/// noise is ~5-6 counts sd (decision record, V1.1 bench), a fast press moves
-/// ~450 counts in a few tens of ms.
 /// Time constant of the drawn stem's glide towards the filtered reading
 const DRAW_TAU_S: f32 = 0.025;
 
@@ -242,6 +239,11 @@ fn hold(held: f32, value: f32) -> f32 {
     }
 }
 
+/// One Euro filter (Casiez, Roussel & Vogel, CHI 2012), as pen tablets use:
+/// the cutoff rises with speed, so a still key loses its sensor noise while
+/// a fast press is followed with almost no lag. Tuned in raw counts: rest
+/// noise is ~5-6 counts sd (decision record, V1.1 bench), a fast press moves
+/// ~450 counts in a few tens of ms.
 #[derive(Debug, Default, Clone, Copy)]
 struct OneEuro {
     value: Option<f32>,
@@ -1557,10 +1559,59 @@ mod tests {
         assert_eq!(s.edit.unwrap()[2].actuation, 300);
     }
 
+    /// Linked keys share one floor: the highest minimum over every key in
+    /// use, key 3 included (D5-02)
+    #[tokio::test]
+    async fn the_linked_floor_counts_key_3() {
+        let (mut app, _) = crate::App::new(true, None);
+        app.device_info = Some(opad_model::DeviceInfo {
+            key_count: 3,
+            ..Default::default()
+        });
+        app.he_calibration = Some(opad_model::HeCalibrationStatus {
+            key1_calibrated: true,
+            key2_calibrated: true,
+            key3_calibrated: true,
+            key1_rest: 1000,
+            key1_full: 3000,
+            key2_rest: 1000,
+            key2_full: 3000,
+            // A much shorter span: its minimum is the highest
+            key3_rest: 1000,
+            key3_full: 1300,
+            noise_floor_rest: 40,
+            noise_floor_movement: 40,
+            ..Default::default()
+        });
+        let c = HeKeyConfig::default();
+        let k3 = min_actuation(&app, 2, &c);
+        assert!(k3 > min_actuation(&app, 0, &c).max(min_actuation(&app, 1, &c)));
+        assert_eq!(slider_min(&app, false, 0, &c), k3);
+        assert_eq!(slider_min(&app, true, 0, &c), min_actuation(&app, 0, &c));
+    }
+
+    /// A two-key pad whose firmware reports a key 3 with other settings
+    /// still opens linked after a linked save, as Revert decides (D5-03)
+    #[test]
+    fn a_two_key_pad_ignores_key_3_when_choosing_linked() {
+        let mut p = pad(300, 300);
+        p[2].actuation = 500;
+        let config = DeviceConfig {
+            key3_he: Some(p[2]),
+            ..config(p)
+        };
+        let mut s = KeysState::default();
+        s.adopt(&config, 2);
+        assert!(!s.separate);
+        let mut s = KeysState::default();
+        s.adopt(&config, 3);
+        assert!(s.separate, "three keys in use: key 3 differs");
+    }
+
     #[test]
     fn linked_edits_change_both_keys() {
         let mut s = KeysState::default();
-        s.adopt(&config(pad(500, 500)));
+        s.adopt(&config(pad(500, 500)), 2);
         assert!(!s.separate, "equal keys start linked");
         s.edit_settings(KeysMessage::Set(0, Field::Actuation, 300), pad(500, 500), 2);
         let e = s.edit.unwrap();
@@ -1571,7 +1622,7 @@ mod tests {
     #[test]
     fn separate_edits_change_one_key_and_relinking_copies_key_1() {
         let mut s = KeysState::default();
-        s.adopt(&config(pad(500, 400)));
+        s.adopt(&config(pad(500, 400)), 2);
         assert!(s.separate, "different keys start separate");
         s.edit_settings(KeysMessage::Set(1, Field::Actuation, 250), pad(500, 400), 2);
         let e = s.edit.unwrap();
@@ -1584,9 +1635,9 @@ mod tests {
     #[test]
     fn unsaved_edits_survive_status_polls_and_revert_restores_the_pad() {
         let mut s = KeysState::default();
-        s.adopt(&config(pad(500, 500)));
+        s.adopt(&config(pad(500, 500)), 2);
         s.edit_settings(KeysMessage::Set(0, Field::Actuation, 200), pad(500, 500), 2);
-        s.adopt(&config(pad(500, 500)));
+        s.adopt(&config(pad(500, 500)), 2);
         assert_eq!(
             s.edit.unwrap()[0].actuation,
             200,
@@ -1600,14 +1651,14 @@ mod tests {
     #[test]
     fn settings_stay_unsaved_until_the_pad_confirms_them() {
         let mut s = KeysState::default();
-        s.adopt(&config(pad(500, 500)));
+        s.adopt(&config(pad(500, 500)), 2);
         s.edit_settings(KeysMessage::Set(0, Field::Actuation, 200), pad(500, 500), 2);
 
         // Refused, or the daemon went away: the edit and Save are still there
         s.saving = s.edit;
         s.save_finished(false);
         assert!(s.dirty);
-        s.adopt(&config(pad(500, 500)));
+        s.adopt(&config(pad(500, 500)), 2);
         assert_eq!(s.edit.unwrap()[0].actuation, 200);
 
         // Confirmed: nothing left to save
@@ -1807,7 +1858,7 @@ mod tests {
     fn rapid_trigger_and_continuous_modes() {
         let mut s = KeysState::default();
         let p = pad(500, 500);
-        s.adopt(&config(p));
+        s.adopt(&config(p), 2);
         // Continuous does nothing while rapid trigger is off
         s.edit_settings(KeysMessage::Continuous(0, true), p, 2);
         assert_eq!(s.edit.unwrap()[0].rt_mode, HeRtMode::Off);

@@ -2372,7 +2372,7 @@ impl App {
                         self.config = config.clone();
                         if untouched {
                             self.adopt_config(config);
-                            self.keys.adopt(config);
+                            self.keys.adopt(config, keys::key_count(self));
                         }
                     } else {
                         self.keys.save_finished(false);
@@ -3835,7 +3835,7 @@ impl App {
             self.config_pad = pad;
             self.adopt_config(&config);
         }
-        self.keys.adopt(&config);
+        self.keys.adopt(&config, keys::key_count(self));
         self.config = config;
     }
 
