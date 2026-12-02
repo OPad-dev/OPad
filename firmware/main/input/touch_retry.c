@@ -125,6 +125,25 @@ static void IRAM_ATTR touch_int_isr(void *arg)
     }
 }
 
+// The INT edge only wakes the idle task. While a finger is down the task
+// polls, so INT is turned off: its pulses at the controller's report rate
+// would otherwise run the GPIO ISR on core 0, where the shared ISR service
+// lives with the key edges (F4-04). Back on after the release, with the
+// notifications from before cleared; an INT already low then (a new touch
+// that came first) wakes the task at once instead of waiting for an edge.
+static void touch_int_while(bool down)
+{
+    if (down) {
+        gpio_intr_disable(BOARD_TOUCH_INT_GPIO);
+        return;
+    }
+    ulTaskNotifyTake(pdTRUE, 0);
+    gpio_intr_enable(BOARD_TOUCH_INT_GPIO);
+    if (gpio_get_level(BOARD_TOUCH_INT_GPIO) == 0) {
+        xTaskNotifyGive(xTaskGetCurrentTaskHandle());
+    }
+}
+
 // One sample: the active-low INT level or a non-zero touch count means down,
 // a zero count up, and a failed read with INT high unknown.
 #ifdef CONFIG_OPAD_HE_DEBUG
@@ -435,10 +454,12 @@ static void touch_retry_task(void *arg)
         }
         touch_actions_t actions;
         touch_fsm_step(&fsm, &s, esp_timer_get_time(), touch_mode_now(), cal_gate, &actions);
-        s_touch_pressed = touch_fsm_is_down(&fsm);
+        bool down = touch_fsm_is_down(&fsm);
+        s_touch_pressed = down;
         run_actions(&actions, &fsm);
-        // An INT edge seen during the press leaves a notification pending;
-        // it costs one confirming read on the next loop and nothing more.
+        if (s_int_wakeup && down != was_down) {
+            touch_int_while(down);
+        }
     }
 }
 
@@ -544,7 +565,9 @@ esp_err_t touch_retry_init(void)
     // Try disabling auto-sleep upfront
     cst816_disable_auto_sleep();
 
-    // 5. Pinned to Core 1 so it never interferes with Core 0 keypad ISR / TinyUSB
+    // 5. The task is pinned to core 1, away from the keypad task and TinyUSB.
+    // The INT interrupt itself runs on core 0 (the shared GPIO ISR service),
+    // so it is only enabled while no finger is down (touch_int_while).
     BaseType_t res = xTaskCreatePinnedToCore(
         touch_retry_task,
         "touch_retry",

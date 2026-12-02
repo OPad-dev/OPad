@@ -18,7 +18,7 @@ The touchscreen is OPad's fourth button ([/AGENTS.md](https://github.com/OPad-de
 ## Idle on the Interrupt, Poll Only While Down
 
 1. **No finger**: the task blocks in `ulTaskNotifyTake()`, woken by the INT ISR (`touch_int_isr`, `vTaskNotifyGiveFromISR`). No CPU and no I2C traffic. A 1 s timeout (`TOUCH_IDLE_CHECK_MS`) is only a safety net for a silent INT line; if the ISR could not be installed the task falls back to polling every 10 ms.
-2. **Finger down**: one confirming read, then a read every `TOUCH_POLL_MS = 10` ms to follow the finger and see the release.
+2. **Finger down**: one confirming read, then a read every `TOUCH_POLL_MS = 10` ms to follow the finger and see the release. The INT interrupt is off meanwhile (`touch_int_while`): it runs on core 0, where the shared GPIO ISR service also serves the key edges, and the task does not need it while polling. After the release it is turned back on with stale notifications cleared, and an INT already low then wakes the task at once.
 3. **Release**: `TOUCH_RELEASE_READS = 2` empty reads in a row (~20 ms), so one noisy read never ends a hold. A failed read counts for neither: the touch stays as it was, and only after `TOUCH_UNKNOWN_MAX_US = 500000` with no read that worked is the finger taken as lifted, so a dead bus cannot leave Quick Retry held.
 
 The press, hold and release rules are a pure state machine, `touch_fsm_step()` in [/firmware/main/input/touch_fsm.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.c), host-tested in `firmware/test/host/test_touch_fsm.c`. `touch_retry_task` does the reads and runs the actions it returns.
