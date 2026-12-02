@@ -338,6 +338,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 channel: status.channel,
                 checking: status.checking,
                 last_result: status.last_result,
+                check_seq: status.check_seq,
             }
         }
 
@@ -351,7 +352,11 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 return IpcResponse::Error("The update worker is not running".to_string());
             };
             match updates.request_check() {
-                Ok(()) => IpcResponse::UpdateCheckStarted,
+                Ok(true) => IpcResponse::UpdateCheckStarted,
+                Ok(false) => IpcResponse::OperationDeferred {
+                    reason: "Updates were checked under a minute ago; see `opadctl update status`"
+                        .to_string(),
+                },
                 Err(e) => IpcResponse::Error(e),
             }
         }

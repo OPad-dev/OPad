@@ -548,6 +548,9 @@ pub enum IpcResponse {
         /// How the last install went, as a sentence, kept across restarts
         #[serde(default)]
         last_result: Option<String>,
+        /// Finished checks so far: `update check` waits for it to move
+        #[serde(default)]
+        check_seq: u64,
     },
     /// Answer to CheckForUpdates: the check runs in the background
     UpdateCheckStarted,

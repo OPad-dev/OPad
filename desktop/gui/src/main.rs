@@ -2138,6 +2138,7 @@ impl App {
                     channel,
                     checking,
                     last_result,
+                    ..
                 }) = res
                 {
                     // An answer that is not "still checking" ends the fast polling
@@ -4696,6 +4697,7 @@ mod tests {
             channel: "beta".to_string(),
             checking: false,
             last_result: None,
+            check_seq: 0,
         };
         assert!(matches!(
             app.watched(update()),

@@ -72,6 +72,19 @@ fn fault_of(error: &anyhow::Error) -> Fault {
 /// Why a command that needs the pad was refused. Without a pad that is the
 /// reason whatever words the service used, so the service is asked instead
 /// of its message being read.
+/// A reply other than the one asked for: a refusal keeps its exit code
+/// (rejected 4, no pad 5) instead of reading as success or a plain failure
+/// (D6-05)
+async fn not_ok(stream: &mut IpcStream, resp: IpcResponse) -> anyhow::Error {
+    match resp {
+        IpcResponse::OperationRejected { reason } | IpcResponse::OperationDeferred { reason } => {
+            rejected(reason)
+        }
+        IpcResponse::Error(e) => refusal(stream, Fault::Failed, e).await,
+        other => anyhow::anyhow!("Unexpected response from daemon: {other:?}"),
+    }
+}
+
 async fn refusal(stream: &mut IpcStream, fault: Fault, message: String) -> anyhow::Error {
     let no_pad = matches!(
         send_request(stream, &IpcRequest::GetStatus).await,
@@ -791,7 +804,11 @@ async fn run(action: Action) -> Result<()> {
 
     match action {
         Action::Status => {
-            let resp = send_request(daemon(&mut stream)?, &IpcRequest::GetStatus).await?;
+            let conn = daemon(&mut stream)?;
+            let resp = send_request(conn, &IpcRequest::GetStatus).await?;
+            if !matches!(resp, IpcResponse::Status { .. }) {
+                return Err(not_ok(conn, resp).await);
+            }
             if json_mode() {
                 emit(unwrapped(&resp));
                 return Ok(());
@@ -1051,14 +1068,13 @@ async fn run(action: Action) -> Result<()> {
                     );
                     emit(serde_json::json!({ "ok": true, "counters": counters }));
                 }
-                IpcResponse::OperationRejected { reason } => return Err(rejected(reason)),
-                IpcResponse::Error(e) => bail!("{}", e),
-                other => bail!("Unexpected response from daemon: {:?}", other),
+                other => return Err(not_ok(daemon(&mut stream)?, other).await),
             }
         }
 
         Action::Export(ExportArgs { file }) => {
-            let resp = send_request(daemon(&mut stream)?, &IpcRequest::ExportBackup).await?;
+            let conn = daemon(&mut stream)?;
+            let resp = send_request(conn, &IpcRequest::ExportBackup).await?;
             if let IpcResponse::BackupExported(backup) = resp {
                 let json_data = serde_json::to_string_pretty(&backup)?;
                 std::fs::write(&file, json_data)
@@ -1066,7 +1082,7 @@ async fn run(action: Action) -> Result<()> {
                 say!("✓ Backup exported to {}", file.display());
                 emit(serde_json::json!({ "ok": true, "file": file }));
             } else {
-                bail!("Unexpected response from daemon: {:?}", resp);
+                return Err(not_ok(conn, resp).await);
             }
         }
 
@@ -1375,7 +1391,10 @@ async fn run(action: Action) -> Result<()> {
                         ),
                     }
                 }
-                Some(_) => {}
+                Some(other) => bail!(
+                    "Firmware was written, but the daemon answered the verification with \
+                     {other:?}. See docs/recovery.md."
+                ),
             }
         }
 
@@ -1505,11 +1524,12 @@ async fn run(action: Action) -> Result<()> {
             let conn = daemon(&mut stream)?;
             if reset {
                 match send_request(conn, &IpcRequest::ResetLatencyStats).await? {
-                    IpcResponse::Error(e) => return Err(refusal(conn, Fault::Failed, e).await),
-                    _ => {
+                    // The daemon's ack for it (its own ack is still to come)
+                    IpcResponse::HandshakeAck { .. } => {
                         say!("✓ Latency statistics reset");
                         emit(serde_json::json!({ "ok": true }));
                     }
+                    other => return Err(not_ok(conn, other).await),
                 }
             } else {
                 match send_request(conn, &IpcRequest::GetStatus).await? {
@@ -1705,7 +1725,7 @@ async fn set_update_channel(conn: &mut IpcStream, channel: String) -> Result<()>
 /// `update check`: ask for a check of the feed and wait until it has an answer
 async fn check_for_updates(conn: &mut IpcStream) -> Result<()> {
     let before = match send_request(conn, &IpcRequest::GetUpdateStatus).await? {
-        IpcResponse::UpdateStatus { last_check, .. } => last_check,
+        IpcResponse::UpdateStatus { check_seq, .. } => check_seq,
         IpcResponse::Error(e) => bail!("{}", e),
         other => bail!("Unexpected response from daemon: {:?}", other),
     };
@@ -1715,19 +1735,19 @@ async fn check_for_updates(conn: &mut IpcStream) -> Result<()> {
         IpcResponse::Error(e) => bail!("{}", e),
         other => bail!("Unexpected response from daemon: {:?}", other),
     }
-    // The check runs in the daemon's update worker: done once it
-    // is not running and has a newer answer or an error
+    // The check runs in the daemon's update worker: done once it is not
+    // running and a check finished after it was asked for (D6-04). An old
+    // error or an unchanged time no longer decide it.
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
         if let IpcResponse::UpdateStatus {
-            last_check,
-            last_error,
             checking,
+            check_seq,
             ..
         } = send_request(conn, &IpcRequest::GetUpdateStatus).await?
         {
-            if !checking && (last_check != before || last_error.is_some()) {
+            if !checking && check_seq > before {
                 return Ok(());
             }
         }

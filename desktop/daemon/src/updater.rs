@@ -159,6 +159,9 @@ pub struct UpdateStatus {
     pub checking: bool,
     /// How the last install went, as a sentence
     pub last_result: Option<String>,
+    /// Counts finished checks, so a client can wait for the one it asked for
+    /// (D6-04)
+    pub check_seq: u64,
 }
 
 pub type SharedUpdateStatus = Arc<Mutex<UpdateStatus>>;
@@ -192,6 +195,8 @@ pub struct UpdateService {
     /// The tosu the daemon runs: the one the updater stops for an update,
     /// and the one `SetTosuPath` picks
     tosu: TosuSupervisor,
+    /// When the last *Check now* was accepted
+    last_manual: Arc<Mutex<Option<Instant>>>,
 }
 
 impl UpdateService {
@@ -212,8 +217,18 @@ impl UpdateService {
         self.send(UpdateCommand::Install(component))
     }
 
-    pub fn request_check(&self) -> Result<(), String> {
-        self.send(UpdateCommand::Check)
+    /// Starts a *Check now*: `Ok(false)` when one was accepted under a
+    /// minute ago, which is answered from here rather than dropped by the
+    /// worker after the caller was told it started (D6-04)
+    pub fn request_check(&self) -> Result<bool, String> {
+        {
+            let mut last = self.last_manual.lock();
+            if last.is_some_and(|t| t.elapsed() < MANUAL_CHECK_MIN) {
+                return Ok(false);
+            }
+            *last = Some(Instant::now());
+        }
+        self.send(UpdateCommand::Check).map(|()| true)
     }
 
     /// Call after writing a new [`CHANNEL_KEY`]
@@ -372,6 +387,7 @@ pub fn spawn_update_worker(
         manifest: shared_manifest.clone(),
         commands,
         tosu: tosu_supervisor.clone(),
+        last_manual: Arc::new(Mutex::new(None)),
     };
 
     recover_interrupted(&storage, &status);
@@ -397,7 +413,6 @@ pub fn spawn_update_worker(
         let mut auto_failed: Option<AutoFailure> = read_json(&storage, APP_AUTO_FAILED_KEY);
 
         tokio::time::sleep(Duration::from_secs(90)).await;
-        let mut last_manual: Option<Instant> = None;
 
         // An interval, not a sleep inside the loop: `tick()` fires immediately
         // the first time, so the first check happens at the 90 s mark above.
@@ -407,14 +422,8 @@ pub fn spawn_update_worker(
             let force = tokio::select! {
                 _ = ticker.tick() => false,
                 Some(command) = command_rx.recv() => match command {
-                    UpdateCommand::Check => {
-                        if last_manual.is_some_and(|t| t.elapsed() < MANUAL_CHECK_MIN) {
-                            debug!("Check now ignored: the last one was under a minute ago");
-                            continue;
-                        }
-                        last_manual = Some(Instant::now());
-                        true
-                    }
+                    // Rate-limited where it is asked for (request_check)
+                    UpdateCommand::Check => true,
                     UpdateCommand::ChannelChanged => {
                         let channel = read_channel(&storage);
                         info!("Update channel is now {}", channel);
@@ -465,7 +474,11 @@ pub fn spawn_update_worker(
                 force,
             )
             .await;
-            status.lock().checking = false;
+            {
+                let mut s = status.lock();
+                s.checking = false;
+                s.check_seq += 1;
+            }
             match checked {
                 Ok(Some(m)) => {
                     shared_manifest.lock().replace(m.clone());
