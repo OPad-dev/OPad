@@ -4777,6 +4777,8 @@ async fn a_reset_during_a_sync_is_not_undone_by_it() {
         })
     };
     tokio::time::sleep(Duration::from_millis(200)).await;
+    // From here on the pad answers: the reset waits for its own ack (D2-02)
+    *device.sync_response.lock() = Some(Ok(()));
     let _ = device.event_tx.send(DeviceEvent::CounterSyncResult {
         seq: 1,
         success: true,
@@ -5329,4 +5331,167 @@ async fn a_takeover_deferred_by_a_map_runs_when_the_map_ends() {
     // Once, not on every tick
     let actions = controller.on_event(RuntimeEvent::Tick(later), later);
     assert!(!actions.contains(&RuntimeAction::TakeOverIfPadIsAhead));
+}
+
+/// A connected, idle daemon state for pad `id` with stored counters
+fn idle_pad_state(
+    id: &str,
+    connected: bool,
+) -> (Arc<Mutex<DaemonState>>, Arc<Mutex<Option<Storage>>>) {
+    let dev = pad_info(id);
+    let storage = Storage::open_in_memory().unwrap();
+    storage
+        .save_device_state(&dev, &counters(id, 3, 500, 600))
+        .unwrap();
+    storage.save_key3_lifetime(id, 70).unwrap();
+    let mut state = RuntimeController::new(
+        DeviceConfig::default(),
+        Some(dev),
+        counters(id, 3, 500, 600),
+        HashMap::new(),
+        None,
+        vec![id.to_string()],
+        Instant::now(),
+    )
+    .state;
+    state.device_connected = connected;
+    (
+        Arc::new(Mutex::new(state)),
+        Arc::new(Mutex::new(Some(storage))),
+    )
+}
+
+async fn ipc(
+    req: IpcRequest,
+    state: &Arc<Mutex<DaemonState>>,
+    storage: &Arc<Mutex<Option<Storage>>>,
+    device: &MockDeviceLink,
+) -> IpcResponse {
+    let pending_ops = Arc::new(Mutex::new(PendingOperations::default()));
+    handle_ipc_request(
+        req,
+        state,
+        storage,
+        device,
+        &LogHub::new(),
+        &pending_ops,
+        None,
+    )
+    .await
+}
+
+// D2-02: a counter reset the pad did not take is not reported as done, and
+// nothing is changed, Key 3 included (it does not heal at the next sync).
+#[tokio::test]
+async fn a_counter_reset_the_pad_did_not_take_changes_nothing() {
+    let id = "OPAD-NOACK";
+    let (state, storage) = idle_pad_state(id, true);
+    let device = MockDeviceLink::new(true);
+    *device.sync_response.lock() = Some(Err("busy".to_string()));
+
+    let resp = ipc(
+        IpcRequest::ResetCounters { confirm: true },
+        &state,
+        &storage,
+        &device,
+    )
+    .await;
+    assert!(
+        !matches!(resp, IpcResponse::CountersReset { .. }),
+        "{resp:?}"
+    );
+    assert_eq!(state.lock().counters.lifetime_key1, 500);
+    let s = storage.lock();
+    let s = s.as_ref().unwrap();
+    assert_eq!(s.load_key3_lifetime(id).unwrap(), Some(70));
+    assert_eq!(s.load_device_state(id).unwrap().unwrap().lifetime_key1, 500);
+}
+
+// D2-01: a backup's pad settings cannot be imported with the pad away: its
+// own copy would replace them on the next connect.
+#[tokio::test]
+async fn importing_pad_settings_without_the_pad_is_refused() {
+    let id = "OPAD-AWAY";
+    let (state, storage) = idle_pad_state(id, false);
+    let device = MockDeviceLink::new(false);
+    let changed = DeviceConfig {
+        debounce_us: DeviceConfig::default().debounce_us + 1000,
+        ..DeviceConfig::default()
+    };
+    let backup = JsonBackup::new(&pad_info(id), &counters(id, 3, 500, 600), &changed);
+    let resp = ipc(
+        IpcRequest::ImportBackup {
+            backup,
+            confirm: true,
+        },
+        &state,
+        &storage,
+        &device,
+    )
+    .await;
+    assert!(
+        matches!(resp, IpcResponse::OperationRejected { .. }),
+        "{resp:?}"
+    );
+    assert_eq!(
+        state.lock().config.debounce_us,
+        DeviceConfig::default().debounce_us
+    );
+}
+
+// D2-04: a restore that cannot be done keeps the prompt, so the user is asked
+// again instead of the new pad silently counting as a fresh one.
+#[tokio::test]
+async fn a_failed_restore_keeps_the_replacement_prompt() {
+    let (state, storage) = idle_pad_state("OPAD-NEW", true);
+    state.lock().pending_replacement = Some("OPAD-NEVER-STORED".to_string());
+    let device = MockDeviceLink::new(true);
+    let resp = ipc(
+        IpcRequest::ResolveReplacement { restore: true },
+        &state,
+        &storage,
+        &device,
+    )
+    .await;
+    assert!(
+        !matches!(resp, IpcResponse::CountersReset { .. }),
+        "{resp:?}"
+    );
+    assert_eq!(
+        state.lock().pending_replacement.as_deref(),
+        Some("OPAD-NEVER-STORED")
+    );
+}
+
+// D2-11: a pad reconnecting mid-map has its config saved once writes are
+// allowed again, not dropped by the write guard.
+#[tokio::test]
+async fn a_config_adopted_mid_map_is_saved_after_the_map() {
+    let now = Instant::now();
+    let mut controller = RuntimeController::new(
+        DeviceConfig::default(),
+        Some(pad_info("OPAD-REPLUG")),
+        counters("OPAD-REPLUG", 3, 10, 10),
+        HashMap::new(),
+        None,
+        vec!["OPAD-REPLUG".to_string()],
+        now,
+    );
+    controller.state.mode = RuntimeMode::Playing;
+    let pad_cfg = DeviceConfig {
+        debounce_us: DeviceConfig::default().debounce_us + 1000,
+        ..DeviceConfig::default()
+    };
+    controller.on_event(
+        RuntimeEvent::DeviceCounters(counters("OPAD-REPLUG", 3, 10, 10)),
+        now,
+    );
+    let actions = controller.on_event(
+        RuntimeEvent::DeviceConnected(pad_info("OPAD-REPLUG"), Some(pad_cfg.clone())),
+        now,
+    );
+    assert!(!actions
+        .iter()
+        .any(|a| matches!(a, RuntimeAction::SaveDeviceConfig(_))));
+    assert_eq!(controller.pending_ops.pending_saved_config, Some(pad_cfg));
 }

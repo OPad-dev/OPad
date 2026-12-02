@@ -581,13 +581,22 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 };
             }
 
-            let (updated, info) = {
-                let mut st = state.lock();
-                st.counters.counter_generation = st.counters.counter_generation.saturating_add(1);
-                st.counters.lifetime_key1 = 0;
-                st.counters.lifetime_key2 = 0;
-                (st.counters.clone(), st.device_info.clone())
+            let (updated, info, connected) = {
+                let st = state.lock();
+                let mut updated = st.counters.clone();
+                updated.counter_generation = updated.counter_generation.saturating_add(1);
+                updated.lifetime_key1 = 0;
+                updated.lifetime_key2 = 0;
+                (updated, st.device_info.clone(), st.device_connected)
             };
+            // Key 3 too: the reset reaches the pad as a sync to zeros. Nothing
+            // changes here unless the pad took it (D2-02).
+            if connected {
+                if let Some(failed) = push_counters_to_pad(device, &updated, Some(0)).await {
+                    return failed;
+                }
+            }
+            state.lock().counters = updated.clone();
             // Saved with the state lock released
             if let Some(info) = &info {
                 if let Some(s) = storage.lock().as_ref() {
@@ -597,10 +606,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             }
             let target = info.map(|i| i.device_id);
 
-            if state.lock().device_connected {
-                // Key 3 too: the reset reaches the pad as a sync to zeros
-                let _ = device.send_counter_sync_key3(&updated, true, Some(0)).await;
-            } else {
+            if !connected {
                 // Honoured by the next sync with this pad (perform_sync)
                 pending_ops.lock().pending_device_push =
                     Some(PendingCounterReset { device_id: target });
@@ -684,12 +690,13 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 .lock()
                 .as_ref()
                 .and_then(|s| s.load_key3_lifetime(&info.device_id).ok().flatten());
+            if let Some(failed) = push_counters_to_pad(device, &target, pc_key3).await {
+                return failed;
+            }
             if let Some(s) = storage.lock().as_ref() {
                 let _ = s.save_device_state(&info, &target);
                 let _ = s.touch_device_last_seen(&info.device_id);
             }
-
-            let _ = device.send_counter_sync_key3(&target, true, pc_key3).await;
             {
                 let mut st = state.lock();
                 st.counters = target.clone();
@@ -766,6 +773,9 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             };
 
             let pad_key3 = state.lock().key3.map(|k| k.lifetime);
+            if let Some(failed) = push_counters_to_pad(device, &target, None).await {
+                return failed;
+            }
             if let Some(s) = storage.lock().as_ref() {
                 let _ = s.save_device_state(&info, &target);
                 let _ = s.touch_device_last_seen(&info.device_id);
@@ -773,8 +783,6 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                     let _ = s.save_key3_lifetime(&info.device_id, k3);
                 }
             }
-
-            let _ = device.send_counter_sync(&target, true).await;
             {
                 let mut st = state.lock();
                 st.counters = target.clone();
@@ -891,11 +899,14 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 return IpcResponse::Error(format!("Could not record ownership on the pad: {}", e));
             }
 
+            if let Some(failed) = push_counters_to_pad(device, &target, None).await {
+                state.lock().pending_takeover = Some(pending);
+                return failed;
+            }
             if let Some(s) = storage.lock().as_ref() {
                 let _ = s.save_device_state(&info, &target);
                 let _ = s.touch_device_last_seen(&info.device_id);
             }
-            let _ = device.send_counter_sync(&target, true).await;
             // The pad is ours now, so the config we suppressed while it was
             // foreign goes out (§W3-3)...
             // ...and so do the custom layouts, held back on connect under the
@@ -945,71 +956,87 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 };
             }
 
-            let (old_device_id_opt, current_info_opt, current_counters) = {
-                let mut st = state.lock();
+            // Peek, check, and take the prompt only once it is resolved: a
+            // refusal keeps it, so the user is asked again (D2-04)
+            let (old_device_id_opt, current_info_opt, current_counters, connected, guarded) = {
+                let st = state.lock();
                 (
-                    st.pending_replacement.take(),
+                    st.pending_replacement.clone(),
                     st.device_info.clone(),
                     st.counters.clone(),
+                    st.device_connected,
+                    st.foreign_pad || st.pending_takeover.is_some(),
                 )
             };
 
-            let Some(current_info) = current_info_opt else {
+            let Some(current_info) = current_info_opt.filter(|_| connected) else {
                 return IpcResponse::OperationRejected {
                     reason: "No device currently connected to resolve replacement for".to_string(),
                 };
             };
+            if guarded {
+                return IpcResponse::OperationRejected {
+                    reason: "This pad belongs to another installation: resolve that first"
+                        .to_string(),
+                };
+            }
 
             if restore {
-                if let Some(old_id) = old_device_id_opt {
-                    let old_state = {
-                        let s_guard = storage.lock();
-                        s_guard
-                            .as_ref()
-                            .and_then(|s| s.load_device_state(&old_id).unwrap_or(None))
+                let old_state = old_device_id_opt.as_ref().and_then(|old_id| {
+                    let s_guard = storage.lock();
+                    s_guard
+                        .as_ref()
+                        .and_then(|s| s.load_device_state(old_id).unwrap_or(None))
+                        .map(|c| (old_id.clone(), c))
+                });
+                let Some((old_id, old_c)) = old_state else {
+                    return IpcResponse::OperationRejected {
+                        reason: "No previous device state found to restore from".to_string(),
                     };
-                    if let Some(old_c) = old_state {
-                        let new_gen = std::cmp::max(
-                            old_c.counter_generation,
-                            current_counters.counter_generation,
-                        )
-                        .saturating_add(1);
-                        let restored = CounterState {
-                            device_id: current_info.device_id.clone(),
-                            counter_generation: new_gen,
-                            lifetime_key1: old_c.lifetime_key1,
-                            lifetime_key2: old_c.lifetime_key2,
-                            map_key1: 0,
-                            map_key2: 0,
-                        };
-                        let old_key3 = storage
-                            .lock()
-                            .as_ref()
-                            .and_then(|s| s.load_key3_lifetime(&old_id).ok().flatten());
-                        if let Some(s) = storage.lock().as_ref() {
-                            let _ = s.save_device_state(&current_info, &restored);
-                            let _ = s.touch_device_last_seen(&current_info.device_id);
-                            if let Some(k3) = old_key3 {
-                                let _ = s.save_key3_lifetime(&current_info.device_id, k3);
-                            }
-                        }
-                        let _ = device
-                            .send_counter_sync_key3(&restored, true, old_key3)
-                            .await;
-                        state.lock().counters = restored.clone();
-                        info!("Restored lifetime counters from previous pad");
-                        return IpcResponse::CountersReset { counters: restored };
+                };
+                let new_gen = std::cmp::max(
+                    old_c.counter_generation,
+                    current_counters.counter_generation,
+                )
+                .saturating_add(1);
+                let restored = CounterState {
+                    device_id: current_info.device_id.clone(),
+                    counter_generation: new_gen,
+                    lifetime_key1: old_c.lifetime_key1,
+                    lifetime_key2: old_c.lifetime_key2,
+                    map_key1: 0,
+                    map_key2: 0,
+                };
+                let old_key3 = storage
+                    .lock()
+                    .as_ref()
+                    .and_then(|s| s.load_key3_lifetime(&old_id).ok().flatten());
+                if let Some(failed) = push_counters_to_pad(device, &restored, old_key3).await {
+                    return failed;
+                }
+                if let Some(s) = storage.lock().as_ref() {
+                    let _ = s.save_device_state(&current_info, &restored);
+                    let _ = s.touch_device_last_seen(&current_info.device_id);
+                    if let Some(k3) = old_key3 {
+                        let _ = s.save_key3_lifetime(&current_info.device_id, k3);
                     }
                 }
-                IpcResponse::OperationRejected {
-                    reason: "No previous device state found to restore from".to_string(),
+                {
+                    let mut st = state.lock();
+                    st.pending_replacement = None;
+                    st.counters = restored.clone();
+                    st.pc_counters = Some(restored.clone());
+                    st.esp_counters = Some(restored.clone());
                 }
+                info!("Restored lifetime counters from previous pad");
+                IpcResponse::CountersReset { counters: restored }
             } else {
                 // Treat as new pad: register it in SQLite
                 if let Some(s) = storage.lock().as_ref() {
                     let _ = s.save_device_state(&current_info, &current_counters);
                     let _ = s.touch_device_last_seen(&current_info.device_id);
                 }
+                state.lock().pending_replacement = None;
                 info!("Adopted new pad as separate device");
                 IpcResponse::CountersReset {
                     counters: current_counters,
@@ -1173,6 +1200,29 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 map_key2: 0,
             };
 
+            // Like UpdateConfig: the pad's settings live on the pad, and its
+            // copy would replace the imported ones on the next connect (D2-01).
+            // Connected, the pad takes the settings and the counters before
+            // anything here is written (D2-02).
+            if !state.lock().device_connected {
+                if pad_settings_differ(&kept, &new_config) {
+                    return IpcResponse::OperationRejected {
+                        reason: "The pad is not connected. Its settings are stored on the pad, \
+                                 so connect it to import this backup."
+                            .to_string(),
+                    };
+                }
+            } else {
+                if let Some(failed) = push_config_to_pad(device, &new_config).await {
+                    return failed;
+                }
+                if let Some(failed) =
+                    push_counters_to_pad(device, &new_counters, backup.stats.lifetime_key3).await
+                {
+                    return failed;
+                }
+            }
+
             // Read before the storage lock is taken, never under it
             let connected_firmware = state
                 .lock()
@@ -1213,10 +1263,6 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 st.counters = new_counters.clone();
             }
 
-            let _ = device.send_config(&new_config).await;
-            let _ = device
-                .send_counter_sync_key3(&new_counters, true, backup.stats.lifetime_key3)
-                .await;
             info!("JSON Backup imported and applied");
 
             IpcResponse::BackupImported {
@@ -1580,6 +1626,60 @@ fn pad_settings_differ(current: &DeviceConfig, new: &DeviceConfig) -> bool {
     on_pad.tosu_endpoint = current.tosu_endpoint.clone();
     on_pad.result_animations = current.result_animations;
     on_pad != *current
+}
+
+/// Sends counters the pad must take as they are (force_restore) and waits
+/// for its CounterSyncResult. `Some` is the answer for the client when the pad
+/// was not reached, did not confirm, or refused; `None` means the pad has
+/// them. Callers change nothing before this succeeds (D2-02).
+async fn push_counters_to_pad<D: DeviceLink>(
+    device: &D,
+    counters: &CounterState,
+    lifetime_key3: Option<u64>,
+) -> Option<IpcResponse> {
+    let mut events = device.subscribe();
+    let seq = match device
+        .send_counter_sync_key3(counters, true, lifetime_key3)
+        .await
+    {
+        Ok(seq) => seq,
+        Err(e) => {
+            return Some(IpcResponse::Error(format!(
+                "The pad did not take the counters ({e}). Nothing was changed; try again."
+            )))
+        }
+    };
+    let wait = async {
+        loop {
+            match events.recv().await {
+                Ok(DeviceEvent::CounterSyncResult {
+                    seq: r_seq,
+                    success,
+                    message,
+                    ..
+                }) if r_seq == seq => {
+                    return (!success).then(|| IpcResponse::OperationRejected {
+                        reason: format!(
+                            "The pad refused the counters ({message}). Nothing was changed."
+                        ),
+                    });
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => {
+                    return Some(IpcResponse::Error("Device event stream closed".to_string()))
+                }
+            }
+        }
+    };
+    tokio::time::timeout(CONFIG_ACK_TIMEOUT, wait)
+        .await
+        .unwrap_or_else(|_| {
+            Some(IpcResponse::Error(
+                "The pad did not confirm the counters within 3 s. Nothing was changed; \
+                 check its USB cable and try again."
+                    .to_string(),
+            ))
+        })
 }
 
 /// Sends a config to the pad and waits for its ConfigAck. `Some` is the

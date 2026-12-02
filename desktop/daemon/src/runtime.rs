@@ -235,6 +235,9 @@ pub struct PendingOperations {
     pub pending_layouts: Vec<(Screen, Option<Layout>)>,
     pub pending_device_push: Option<PendingCounterReset>,
     pub pending_last_seen: Option<String>,
+    /// A pad's own config adopted on connect while writes were blocked: saved
+    /// by the next sync, not sent back to the pad (D2-11)
+    pub pending_saved_config: Option<DeviceConfig>,
 }
 
 #[derive(Debug, Clone)]
@@ -837,7 +840,12 @@ impl RuntimeController {
                     // The pad does not keep these: they stay this PC's
                     adopted.result_animations = self.state.config.result_animations;
                     self.state.config = adopted.clone();
-                    actions.push(RuntimeAction::SaveDeviceConfig(adopted));
+                    if self.state.mode == RuntimeMode::Idle {
+                        actions.push(RuntimeAction::SaveDeviceConfig(adopted));
+                    } else {
+                        // Writes are blocked mid-map: the next sync saves it
+                        self.pending_ops.pending_saved_config = Some(adopted);
+                    }
                 }
 
                 self.state.device_info = Some(info.clone());
@@ -1547,6 +1555,9 @@ pub fn apply_event(
     // perform_sync drains the shared queue, so hand over what the controller deferred
     if let Some(id) = controller.pending_ops.pending_last_seen.take() {
         pending_ops.lock().pending_last_seen = Some(id);
+    }
+    if let Some(cfg) = controller.pending_ops.pending_saved_config.take() {
+        pending_ops.lock().pending_saved_config = Some(cfg);
     }
     actions
 }

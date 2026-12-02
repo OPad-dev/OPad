@@ -562,18 +562,29 @@ pub async fn perform_sync<D: DeviceLink>(
     }
 
     // Drain pending operations (§P1-3)
-    let (pending_cfg, pending_layouts, pending_seen) = {
+    let (saved_cfg, pending_cfg, pending_layouts, pending_seen) = {
         let mut p = pending_ops.lock();
         // Only the reset this sync delivered: one queued meanwhile stays
         if pending_reset.is_some() && p.pending_device_push == pending_reset {
             p.pending_device_push = None;
         }
         (
+            p.pending_saved_config.take(),
             p.pending_config.take(),
             std::mem::take(&mut p.pending_layouts),
             p.pending_last_seen.take(),
         )
     };
+
+    // The pad's own config, adopted while a map blocked writes (D2-11). A
+    // change the user queued meanwhile (pending_cfg) is newer and goes after.
+    if let Some(cfg) = saved_cfg {
+        if let Some(s) = storage.lock().as_ref() {
+            if let Err(e) = s.save_config(&cfg) {
+                warn!("Failed to persist device configuration from pad: {}", e);
+            }
+        }
+    }
 
     if let Some(cfg) = pending_cfg {
         {
@@ -612,7 +623,9 @@ pub async fn perform_sync<D: DeviceLink>(
 
     {
         let mut st = state.lock();
-        st.counters = reconciled.clone();
+        // Counters the pad reported while this sync ran are newer than the
+        // snapshot it reconciled: merge, never step back (D2-07)
+        st.counters = reconcile_counters(&reconciled, &st.counters);
         st.pc_counters = Some(reconciled.clone());
         st.esp_counters = Some(reconciled.clone());
         st.last_sync_time = Some(now_str);
