@@ -1058,6 +1058,16 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// Whether a dialog is up. They share the screen, and `view` shows only
+    /// the first one set, so a new one opens only when none is (D4-10).
+    fn dialog_open(&self) -> bool {
+        self.leave_prompt.is_some()
+            || self.reset_modal.is_some()
+            || self.import_modal.is_some()
+            || self.recovery_modal.is_some()
+            || self.firmware_modal.is_some()
+    }
+
     fn update_tray(&self) {
         if let Some(handle) = &self.tray {
             tray::update(
@@ -1320,6 +1330,13 @@ impl App {
                     is_counter_rollback,
                     warnings,
                 }) => {
+                    if self.dialog_open() {
+                        self.notify(
+                            Tone::Bad,
+                            "The backup was checked while another dialog was open. Import it again.",
+                        );
+                        return Task::none();
+                    }
                     self.import_modal = Some(ImportModalState {
                         current,
                         incoming,
@@ -1376,7 +1393,7 @@ impl App {
                 }
                 _ => {}
             },
-            Message::PromptRestoreDeviceFromPc => {
+            Message::PromptRestoreDeviceFromPc if !self.dialog_open() => {
                 self.recovery_modal = Some(RecoveryAction::RestoreDeviceFromPc);
             }
             Message::ConfirmRestoreDeviceFromPc => {
@@ -1386,7 +1403,7 @@ impl App {
                     Message::RecoveryCompleted,
                 );
             }
-            Message::PromptImportPcFromDevice => {
+            Message::PromptImportPcFromDevice if !self.dialog_open() => {
                 self.recovery_modal = Some(RecoveryAction::ImportPcFromDevice);
             }
             Message::ConfirmImportPcFromDevice => {
@@ -1419,7 +1436,7 @@ impl App {
                     self.firmware_offer = Some(offer);
                 }
             }
-            Message::PromptFirmwareConsent => {
+            Message::PromptFirmwareConsent if !self.dialog_open() => {
                 if let Some(offer) = &self.firmware_offer {
                     if let (Some(consent_text), Some(available)) =
                         (&offer.consent_text, &offer.available)
@@ -2104,9 +2121,14 @@ impl App {
             Message::Sync => {
                 return act(Action::Sync, IpcRequest::ForceSync);
             }
-            Message::PromptResetCounters => {
+            Message::PromptResetCounters if !self.dialog_open() => {
                 self.reset_modal = Some(String::new());
             }
+            // Another dialog is up (D4-10)
+            Message::PromptResetCounters
+            | Message::PromptRestoreDeviceFromPc
+            | Message::PromptImportPcFromDevice
+            | Message::PromptFirmwareConsent => {}
             Message::ResetModalInput(input) => {
                 self.reset_modal = Some(input);
             }
@@ -4766,6 +4788,44 @@ mod tests {
             .unwrap();
         assert!(!take_restart_marker_at(&path), "a restart that never came");
         assert!(!path.exists());
+    }
+
+    /// One dialog at a time: a backup preview that comes back while the pad
+    /// is being flashed does not cover the flashing dialog (D4-10)
+    #[tokio::test]
+    async fn a_late_answer_does_not_open_a_dialog_over_another() {
+        let (mut app, _) = App::new(true, None);
+        app.firmware_modal = Some(FirmwareModalState::Flashing {
+            from_version: "1".into(),
+            to_version: "2".into(),
+        });
+        let preview = || {
+            Message::ImportPreviewReady(Ok(IpcResponse::ImportPreview {
+                current: None,
+                incoming: opad_model::JsonBackup::new(
+                    &DeviceInfo::default(),
+                    &CounterState::default(),
+                    &DeviceConfig::default(),
+                ),
+                device_id_matches: true,
+                is_counter_rollback: false,
+                warnings: Vec::new(),
+            }))
+        };
+        let _ = app.update(preview());
+        assert!(app.import_modal.is_none());
+        let _ = app.update(Message::PromptResetCounters);
+        let _ = app.update(Message::PromptRestoreDeviceFromPc);
+        assert!(app.reset_modal.is_none() && app.recovery_modal.is_none());
+        assert!(matches!(
+            app.firmware_modal,
+            Some(FirmwareModalState::Flashing { .. })
+        ));
+
+        // With nothing else open, the preview opens as before
+        app.firmware_modal = None;
+        let _ = app.update(preview());
+        assert!(app.import_modal.is_some());
     }
 
     /// The reset and recovery dialogs list Key 3 on a three-key pad, and
