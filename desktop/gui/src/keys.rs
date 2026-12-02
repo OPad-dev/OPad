@@ -1027,7 +1027,9 @@ fn key_feel(app: &App) -> Element<'_, Message> {
     content.into()
 }
 
-/// Which header pin each hand-wired switch is on
+/// Which header pin each hand-wired switch is on. The options lead with the
+/// GPIO, as the board prints it beside the pin; the P1/P2 position after it
+/// is the schematic's and easy to count wrong (AGENTS.md §6).
 fn wiring(app: &App) -> Element<'_, Message> {
     // Only supported header pins, minus the one the other key uses
     let pin_select = |label: &'static str,
@@ -1071,8 +1073,8 @@ fn wiring(app: &App) -> Element<'_, Message> {
         ]
         .spacing(24),
         help(
-            "The header pin each switch is wired to, its other leg to GND. Auto-detect finds \
-             it when you press the switch."
+            "The GPIO printed on the board beside each switch's wire (its other leg to GND); \
+             Auto-detect finds it when you press the switch."
         ),
     ]
     .spacing(10)

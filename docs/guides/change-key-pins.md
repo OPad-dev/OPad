@@ -38,7 +38,7 @@ A pad that older firmware left on GPIO8 shows it as `GPIO8 (unsupported)`. It ke
 
 1. Open the OPad app and go to **Keys**.
 2. In **Wiring**, find **KEY 1 PIN** and **KEY 2 PIN**. For each, either: <!-- src: /desktop/gui/src/keys.rs#wiring -->
-   - **pick the pin** from the list, for example `GPIO15 (P2 pin 7)`; or
+   - **pick the pin** from the list, for example `GPIO15 (P2 pin 7)`. Go by the GPIO number, which the board prints beside each pin; the header position after it is the schematic's, and easy to count wrong; or
    - click **Auto-Detect** (it changes to **Detecting... (click to cancel)**) and press the switch wired for that key. The pad watches every allowed, unused pin and picks the one that stays low for 15 ms. <!-- src: /firmware/main/input/keypad.c#DETECT_CONFIRM_US -->
 3. Click **Save to pad** in the bar at the bottom.
 

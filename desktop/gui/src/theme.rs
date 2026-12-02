@@ -196,11 +196,20 @@ pub fn danger(_theme: &Theme, status: button::Status) -> button::Style {
         button::Status::Hovered | button::Status::Pressed => Some(Color { a: 0.15, ..RED }.into()),
         _ => None,
     };
+    // Disabled: still red, so it does not pass for a neutral button, but faded
+    let disabled = status == button::Status::Disabled;
     base(
         fill,
-        RED,
+        if disabled {
+            Color { a: 0.45, ..RED }
+        } else {
+            RED
+        },
         Border {
-            color: Color { a: 0.6, ..RED },
+            color: Color {
+                a: if disabled { 0.3 } else { 0.6 },
+                ..RED
+            },
             width: 1.0,
             radius: 10.0.into(),
         },

@@ -344,6 +344,8 @@ pub struct App {
     /// What the tray was last given: a status that shows the same is not
     /// pushed again (each push is a task and, on Linux, a D-Bus update)
     tray_shown: Option<tray::TrayStatus>,
+    /// The window's height, so the log list can take what the page leaves
+    pub window_height: f32,
     tray_available: Option<bool>,
     /// The window was closed while the tray was still being probed: it is
     /// hidden for now, and the app exits if the probe finds no tray
@@ -520,6 +522,9 @@ enum FeedState {
     /// new one is made once the daemon answers again
     Lost,
 }
+
+/// The window's height when it opens
+const WINDOW_HEIGHT: f32 = 860.0;
 
 /// How a notice reads at a glance, and how long it stays
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -701,7 +706,8 @@ pub enum Message {
     TrayTimeout,
     ShowRequested(Option<String>),
     Window(chrome::WindowAction),
-    Resized,
+    /// The window's new size
+    Resized(Size),
     Maximized(bool),
     /// The window gained (true) or lost focus
     Focused(bool),
@@ -719,6 +725,7 @@ impl App {
             minimized: false,
             tray: None,
             tray_shown: None,
+            window_height: WINDOW_HEIGHT,
             tray_available: None,
             exit_if_no_tray: false,
             start_hidden,
@@ -851,7 +858,7 @@ impl App {
             return window::gain_focus(id);
         }
         let (id, open) = window::open(window::Settings {
-            size: Size::new(1360.0, 860.0),
+            size: Size::new(1360.0, WINDOW_HEIGHT),
             min_size: Some(Size::new(1100.0, 700.0)),
             position: window::Position::Centered,
             exit_on_close_request: false,
@@ -2353,7 +2360,8 @@ impl App {
                     chrome::WindowAction::Resize(_) => Task::none(),
                 };
             }
-            Message::Resized => {
+            Message::Resized(size) => {
+                self.window_height = size.height;
                 if let Some(id) = self.window {
                     return window::is_maximized(id).map(Message::Maximized);
                 }
@@ -2428,7 +2436,7 @@ impl App {
         let live = self.feed == FeedState::Live;
         let mut subscriptions = vec![
             window::close_requests().map(Message::CloseRequested),
-            window::resize_events().map(|_| Message::Resized),
+            window::resize_events().map(|(_, size)| Message::Resized(size)),
             iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Window(window::Event::Focused) => Some(Message::Focused(true)),
                 iced::Event::Window(window::Event::Unfocused) => Some(Message::Focused(false)),
@@ -2944,16 +2952,14 @@ impl App {
                             .style(theme::secondary)
                             .on_press(Message::CancelResetModal),
                         Space::new().width(Length::Fill),
-                        if input_text == "RESET" {
-                            button(text("Reset counters").size(14))
-                                .padding([10, 20])
-                                .style(theme::danger)
-                                .on_press(Message::ConfirmResetCounters)
-                        } else {
-                            button(text("Reset counters").size(14))
-                                .padding([10, 20])
-                                .style(theme::secondary)
-                        }
+                        // Red from the start, faded until RESET is typed,
+                        // so it never looks like Cancel
+                        button(text("Reset counters").size(14))
+                            .padding([10, 20])
+                            .style(theme::danger)
+                            .on_press_maybe(
+                                (input_text == "RESET").then_some(Message::ConfirmResetCounters)
+                            )
                     ]
                 ]
                 .spacing(8)
@@ -3036,15 +3042,15 @@ impl App {
             let mut table = column![
                 row![
                     text("Field")
-                        .size(12)
+                        .size(13)
                         .color(theme::MUTED)
                         .width(Length::FillPortion(2)),
                     text("Current")
-                        .size(12)
+                        .size(13)
                         .color(theme::MUTED)
                         .width(Length::FillPortion(3)),
                     text("Incoming")
-                        .size(12)
+                        .size(13)
                         .color(theme::MUTED)
                         .width(Length::FillPortion(3)),
                 ],
@@ -3179,7 +3185,7 @@ impl App {
                 let mut warn_col = column![theme::caption("Warnings")].spacing(4);
                 for w in &modal.warnings {
                     warn_col =
-                        warn_col.push(text(format!("• {}", w)).size(12).color(theme::YELLOW));
+                        warn_col.push(text(format!("• {}", w)).size(13).color(theme::YELLOW));
                 }
                 modal_col = modal_col.push(warn_col);
             }
@@ -3264,11 +3270,11 @@ impl App {
             let mut counts = column![row![
                 text("").width(Length::FillPortion(2)),
                 text("On this PC")
-                    .size(12)
+                    .size(13)
                     .color(theme::MUTED)
                     .width(Length::FillPortion(3)),
                 text("On the pad")
-                    .size(12)
+                    .size(13)
                     .color(theme::MUTED)
                     .width(Length::FillPortion(3)),
             ]]
@@ -4291,7 +4297,8 @@ fn notices_layer(notices: &[Notice]) -> Element<'_, Message> {
         .height(Length::Fill)
         .align_x(Alignment::End)
         .padding(iced::Padding {
-            top: 52.0,
+            // Just under the title bar
+            top: chrome::TITLE_BAR_HEIGHT + 12.0,
             right: 22.0,
             ..iced::Padding::ZERO
         })

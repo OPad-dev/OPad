@@ -578,6 +578,12 @@ fn filter_btn<'a>(label: &'a str, selected: bool, msg: Message) -> Element<'a, M
 }
 
 /// Troubleshooting's Logs tab: what the service, this app, tosu and the pad wrote
+/// The log list's height in a window this tall: 460 px in the window as it
+/// opens, never under 300
+fn log_list_height(window_height: f32) -> f32 {
+    (window_height - 400.0).max(300.0)
+}
+
 pub fn logs(app: &App) -> Element<'_, Message> {
     use opad_model::{LogLevel, LogSource};
 
@@ -701,7 +707,10 @@ pub fn logs(app: &App) -> Element<'_, Message> {
     column![
         filter_row,
         action_row,
-        card(scrollable(lines).height(Length::Fixed(460.0))),
+        // What the window leaves below the title, tabs, filters and buttons,
+        // so a taller window shows more lines (the page itself scrolls, so
+        // the list cannot just fill)
+        card(scrollable(lines).height(Length::Fixed(log_list_height(app.window_height)))),
     ]
     .spacing(12)
     .into()
@@ -992,4 +1001,16 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
 
     content = content.push(body);
     scrolling(content).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::log_list_height;
+
+    #[test]
+    fn the_log_list_grows_with_the_window() {
+        assert_eq!(log_list_height(860.0), 460.0);
+        assert_eq!(log_list_height(1200.0), 800.0);
+        assert_eq!(log_list_height(500.0), 300.0);
+    }
 }

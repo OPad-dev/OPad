@@ -165,8 +165,9 @@ Result animations, and the Diagnostics card in `desktop/gui/src/pages.rs`.
 
 ### 13. Readable text size
 
-Text people read is at least 13 px; small labels at least 12 px. Today much of
-the help text is `.size(11)` or `.size(12)` in grey.
+Text people read is at least 13 px; small labels at least 12 px. The dialogs'
+text, warnings and table headings are 13 px (`desktop/gui/src/main.rs`);
+help text elsewhere still has `.size(11)` and `.size(12)` in grey.
 
 ### 14. Consistent wording
 
@@ -208,6 +209,9 @@ repository lines stay below it.
 ### 20. Accessibility basics
 
 - Every control can be reached with Tab and shows where the focus is.
+  Still open: buttons in the iced version the app uses
+  (`desktop/gui/Cargo.toml`) take no keyboard focus and draw no focus ring,
+  so this waits on iced or on a focus layer of the app's own.
 - Colour is never the only signal: the yellow counter mismatch also gets a word
   or icon.
 - Text keeps a contrast of at least 4.5:1 against its background.

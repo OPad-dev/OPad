@@ -38,7 +38,7 @@ Un teclado que un firmware antiguo dejó en GPIO8 lo muestra como `GPIO8 (unsupp
 
 1. Abre la app de OPad y ve a **Keys**.
 2. En **Wiring**, busca **KEY 1 PIN** y **KEY 2 PIN**. Para cada uno, haz una de estas dos cosas: <!-- src: /desktop/gui/src/keys.rs#wiring -->
-   - **elige el pin** de la lista, por ejemplo `GPIO15 (P2 pin 7)`; o
+   - **elige el pin** de la lista, por ejemplo `GPIO15 (P2 pin 7)`. Guíate por el número de GPIO, que la placa lleva impreso junto a cada pin; la posición del cabezal que le sigue es la del esquemático, y es fácil contarla mal; o
    - haz clic en **Auto-Detect** (cambia a **Detecting... (click to cancel)**) y pulsa el interruptor cableado para esa tecla. El teclado vigila todos los pines permitidos y libres y elige el que se mantiene a nivel bajo durante 15 ms. <!-- src: /firmware/main/input/keypad.c#DETECT_CONFIRM_US -->
 3. Haz clic en **Save to pad** en la barra de abajo.
 
