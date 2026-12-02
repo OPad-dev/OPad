@@ -3903,7 +3903,6 @@ dependencies = [
  "opad-ui-preview",
  "opad-update",
  "rfd",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",
@@ -3957,7 +3956,6 @@ name = "opad-protocol"
 version = "1.0.0-rc.10"
 dependencies = [
  "bytes",
- "opad-model",
  "prost",
  "prost-build",
  "protox",
@@ -3983,10 +3981,8 @@ dependencies = [
  "dirs 5.0.1",
  "futures-util",
  "opad-model",
- "serde",
  "serde_json",
  "tempfile",
- "thiserror 1.0.69",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -4019,7 +4015,6 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -4035,7 +4030,6 @@ dependencies = [
  "opad-tosu",
  "serde",
  "serde_json",
- "serialport",
  "tempfile",
  "tokio",
 ]

@@ -18,7 +18,6 @@ opad-layout = { path = "../crates/opad-layout" }
 opad-ui-preview = { path = "../crates/opad-ui-preview" }
 tokio.workspace = true
 tracing.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 opad-model = { path = "../crates/opad-model" }

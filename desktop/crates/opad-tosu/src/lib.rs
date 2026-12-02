@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio::sync::{broadcast, watch};
 use tokio_tungstenite::connect_async;
@@ -16,14 +15,6 @@ use tracing::{debug, info, warn};
 
 /// tosu's v2 WebSocket; the legacy `/ws` endpoint uses the gosumemory schema instead
 pub const DEFAULT_TOSU_ENDPOINT: &str = "ws://127.0.0.1:24050/websocket/v2";
-
-#[derive(Debug, Error)]
-pub enum TosuError {
-    #[error("WebSocket connection error: {0}")]
-    WebSocket(#[from] tokio_tungstenite::tungstenite::Error),
-    #[error("JSON decode error: {0}")]
-    Json(#[from] serde_json::Error),
-}
 
 pub struct TosuManager {
     endpoint: String,

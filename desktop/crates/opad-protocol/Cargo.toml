@@ -10,7 +10,6 @@ authors.workspace = true
 prost.workspace = true
 bytes.workspace = true
 thiserror.workspace = true
-opad-model = { path = "../opad-model" }
 
 [build-dependencies]
 prost-build.workspace = true

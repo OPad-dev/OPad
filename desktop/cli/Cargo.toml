@@ -22,4 +22,3 @@ opad-protocol = { path = "../crates/opad-protocol" }
 opad-ipc = { path = "../crates/opad-ipc" }
 opad-device = { path = "../crates/opad-device" }
 opad-tosu = { path = "../crates/opad-tosu" }
-serialport.workspace = true
