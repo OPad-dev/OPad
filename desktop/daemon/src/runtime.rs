@@ -402,6 +402,9 @@ pub struct RuntimeController {
     last_keys: Option<(u32, u32)>,
     /// tosu's fail flag on the previous frame: an attempt ends on the edge
     last_failed: bool,
+    /// The map on screen is someone else's play (replay, spectating,
+    /// Autoplay): the daemon is Playing, but the pad is not in a map (D8-05)
+    watching_other: bool,
     /// Ended attempts waiting for IDLE to be saved
     tap_unsaved: Vec<AttemptStats>,
     /// The history last put into `data_sync`, to notice a new one
@@ -509,6 +512,7 @@ impl RuntimeController {
             tap_attempt: None,
             last_keys: None,
             last_failed: false,
+            watching_other: false,
             tap_unsaved: Vec::new(),
             tap_published_history: None,
             last_tap_history_refresh: now,
@@ -749,6 +753,12 @@ impl RuntimeController {
         self.state.install_id = install_id;
     }
 
+    /// Whether the pad is told it is in a map: the player's own, not a
+    /// replay or spectated play (D8-05)
+    fn pad_in_map(&self) -> bool {
+        self.state.mode == RuntimeMode::Playing && !self.watching_other
+    }
+
     fn pc_is_ahead_of_pad(&self) -> bool {
         pc_is_ahead(self.state.pc_counters.as_ref(), &self.state.counters)
     }
@@ -937,7 +947,7 @@ impl RuntimeController {
                 }
                 actions.push(RuntimeAction::SendHostStatus {
                     tosu_connected: self.state.tosu_connected,
-                    is_playing: self.state.mode == RuntimeMode::Playing,
+                    is_playing: self.pad_in_map(),
                     play_id: self.play_id,
                     osu_active: self.state.osu_active,
                 });
@@ -1170,6 +1180,7 @@ impl RuntimeController {
                     if other_player {
                         self.watch_replay();
                     }
+                    self.watching_other = other_player;
 
                     if current_mode != RuntimeMode::Playing {
                         self.state.mode = RuntimeMode::Playing;
@@ -1185,7 +1196,8 @@ impl RuntimeController {
                     if new_attempt && self.state.device_connected {
                         actions.push(RuntimeAction::SendHostStatus {
                             tosu_connected: true,
-                            is_playing: true,
+                            // Quick Retry is for the player's own map only
+                            is_playing: !other_player,
                             play_id: self.play_id,
                             osu_active: self.state.osu_active,
                         });
@@ -1199,6 +1211,7 @@ impl RuntimeController {
                 } else if current_mode == RuntimeMode::Playing {
                     self.finish_tap_attempt();
                     self.last_live_ms = None;
+                    self.watching_other = false;
                     self.state.mode = RuntimeMode::Cooldown;
                     self.cooldown_deadline = Some(now + COOLDOWN_DURATION);
                     actions.push(RuntimeAction::SetStorageWritesAllowed(false));
@@ -1299,7 +1312,7 @@ impl RuntimeController {
                 if self.state.device_connected {
                     actions.push(RuntimeAction::SendHostStatus {
                         tosu_connected: self.state.tosu_connected,
-                        is_playing: self.state.mode == RuntimeMode::Playing,
+                        is_playing: self.pad_in_map(),
                         play_id: self.play_id,
                         osu_active: active,
                     });
@@ -1352,7 +1365,7 @@ impl RuntimeController {
                     self.last_host_status = now;
                     actions.push(RuntimeAction::SendHostStatus {
                         tosu_connected: self.state.tosu_connected,
-                        is_playing,
+                        is_playing: is_playing && !self.watching_other,
                         play_id: self.play_id,
                         osu_active: self.state.osu_active,
                     });

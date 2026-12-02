@@ -229,6 +229,17 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     };
+    // The play's mods by acronym. tosu sends the acronyms as an array next
+    // to the joined name, and lazer's are not all two letters ("SV2"), so the
+    // name is only split when the array is missing (D8-06)
+    let mod_on = |acronym: &str| match root.pointer("/play/mods/array").and_then(|v| v.as_array()) {
+        Some(mods) => mods.iter().any(|m| {
+            m.pointer("/acronym")
+                .and_then(|a| a.as_str())
+                .is_some_and(|a| a.eq_ignore_ascii_case(acronym))
+        }),
+        None => has_mod(text("/play/mods/name").as_deref().unwrap_or(""), acronym),
+    };
     let as_num = |v: Option<f64>| v.map_or(SourceValue::Clear, SourceValue::Number);
     let as_text = |v: Option<String>| v.map_or(SourceValue::Clear, SourceValue::Text);
 
@@ -361,7 +372,7 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
             .pointer("/play/failed")
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
-            && !has_mod(text("/play/mods/name").as_deref().unwrap_or(""), "NF"),
+            && !mod_on("NF"),
         // A replay or spectating shows the other player's name in the play,
         // and the logged-in player's in the profile. Autoplay and Cinema press
         // the keys themselves and Relax taps for the player: none of those
@@ -370,9 +381,7 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
         other_player: match (text("/play/playerName"), text("/profile/name")) {
             (Some(player), Some(me)) => !player.trim().eq_ignore_ascii_case(me.trim()),
             _ => false,
-        } || ["AT", "CN", "RX"]
-            .iter()
-            .any(|m| has_mod(text("/play/mods/name").as_deref().unwrap_or(""), m)),
+        } || ["AT", "CN", "RX"].iter().any(|m| mod_on(m)),
         // tosu's results screen has its own rank; the play's is the fallback
         results_grade: (text("/state/name").as_deref() == Some("resultScreen"))
             .then(|| text("/resultsScreen/rank").or_else(|| text("/play/rank/current")))
@@ -974,11 +983,9 @@ fn launch_tosu(
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let log_file = Arc::new(std::sync::Mutex::new(
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log_path)
-                .ok(),
+            // Started over at each launch, as the other launch paths do, so
+            // a daemon running for months does not grow it without end (D8-03)
+            std::fs::File::create(log_path).ok(),
         ));
 
         if let Some(p) = stdout {
@@ -1235,6 +1242,20 @@ mod tests {
         assert!(!parse_tosu_v2_json(&frame("paella ")).unwrap().other_player);
         // No name (lazer before the play loads, or offline): assume it is yours
         assert!(!parse_tosu_v2_json(&frame("")).unwrap().other_player);
+    }
+
+    /// D8-06: lazer acronyms are not all two letters ("SV2", "10K"); with the
+    /// array tosu sends, NoFail after SV2 is still NoFail
+    #[test]
+    fn mods_are_read_from_the_acronym_array() {
+        let frame = r#"{ "state": { "number": 2, "name": "play" },
+            "play": { "failed": true, "mods": { "name": "SV2NF",
+                "array": [ { "acronym": "SV2" }, { "acronym": "NF" } ] } } }"#;
+        assert!(!parse_tosu_v2_json(frame).unwrap().failed);
+        let relax = r#"{ "state": { "number": 2, "name": "play" },
+            "play": { "mods": { "name": "10KRX",
+                "array": [ { "acronym": "10K" }, { "acronym": "RX" } ] } } }"#;
+        assert!(parse_tosu_v2_json(relax).unwrap().other_player);
     }
 
     #[test]

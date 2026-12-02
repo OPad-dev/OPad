@@ -89,8 +89,14 @@ async fn main() -> Result<()> {
             let mut layouts = HashMap::new();
             for screen in Screen::ALL {
                 if let Ok(Some(json)) = s.load_layout(screen.to_wire()) {
-                    if let Ok(layout) = Layout::from_json(&json) {
-                        layouts.insert(*screen, layout);
+                    match Layout::from_json(&json) {
+                        Ok(layout) => {
+                            layouts.insert(*screen, layout);
+                        }
+                        // A layout from a newer app, say: kept in the
+                        // database, and said so rather than dropped silently
+                        // (D8-04)
+                        Err(e) => warn!("Custom layout for {screen:?} could not be read: {e}"),
                     }
                 }
             }
@@ -191,7 +197,7 @@ async fn main() -> Result<()> {
         opad_model::paths::tosu_log_path().context("Cannot resolve where to keep the tosu log")?;
 
     if tosu_log_path.is_file() {
-        if let Ok(content) = std::fs::read_to_string(&tosu_log_path) {
+        if let Ok(content) = read_tail(&tosu_log_path, 64 * 1024) {
             let lines: Vec<&str> = content.lines().collect();
             let start = lines.len().saturating_sub(150);
             for line in &lines[start..] {
@@ -870,8 +876,36 @@ fn classify_tosu_line(line: &str) -> opad_model::LogLevel {
     }
 }
 
+/// The last `max` bytes of a file as text, from the first whole line in them:
+/// a long log is not read whole just to keep its end (D8-03)
+fn read_tail(path: &std::path::Path, max: u64) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let start = len.saturating_sub(max);
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    Ok(match (start > 0, text.find('\n')) {
+        (true, Some(i)) => text[i + 1..].to_string(),
+        _ => text,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn read_tail_keeps_only_whole_lines_from_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tosu.log");
+        let text: String = (0..1000).map(|i| format!("line {i}\n")).collect();
+        std::fs::write(&path, &text).unwrap();
+        let tail = super::read_tail(&path, 100).unwrap();
+        assert!(tail.len() <= 100 && tail.starts_with("line ") && tail.ends_with("line 999\n"));
+        assert_eq!(super::read_tail(&path, 1 << 20).unwrap(), text);
+    }
+
     use super::*;
 
     #[test]

@@ -21,7 +21,14 @@ pub enum StorageError {
     Migration(String),
     #[error("Storage writes blocked during active gameplay/cooldown")]
     WritesBlocked,
+    /// A newer OPad wrote this database (schema version). It is left alone
+    /// rather than read as this version's and overwritten with defaults.
+    #[error("The database was written by a newer version of OPad (schema v{0}); update OPad")]
+    NewerSchema(i64),
 }
+
+/// The last migration this app applies (`migrate`)
+pub const LATEST_SCHEMA_VERSION: i64 = 19;
 
 pub struct Storage {
     conn: Connection,
@@ -93,6 +100,12 @@ impl Storage {
             .flatten();
 
         let v = current_version.unwrap_or(0);
+        if v > LATEST_SCHEMA_VERSION {
+            tracing::warn!(
+                "opad.db has schema v{v}, newer than this app's v{LATEST_SCHEMA_VERSION}"
+            );
+            return Err(StorageError::NewerSchema(v));
+        }
         if v < 1 {
             self.apply_v1()?;
         }
@@ -844,6 +857,25 @@ pub fn reconcile_counters(pc: &CounterState, esp: &CounterState) -> CounterState
 
 #[cfg(test)]
 mod tests {
+    /// D8-04: a database from a newer OPad is not used as if it were this
+    /// one's: opening it fails, so nothing "repairs" it with defaults
+    #[test]
+    fn a_database_from_a_newer_app_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("opad.db");
+        drop(super::Storage::open(&path).unwrap());
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (999, 'later')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            super::Storage::open(&path),
+            Err(super::StorageError::NewerSchema(999))
+        ));
+    }
     use super::*;
 
     #[test]

@@ -5509,3 +5509,49 @@ fn a_burst_of_sync_triggers_runs_at_most_one_more_sync() {
     assert!(!gate.finished());
     assert!(gate.request(), "idle again: the next trigger starts a sync");
 }
+
+// D8-05: a replay or spectated play keeps the daemon's write guard (Playing)
+// but does not put the pad in a map: no Quick Retry while watching.
+#[tokio::test]
+async fn watching_a_replay_does_not_put_the_pad_in_a_map() {
+    let now = Instant::now();
+    let mut controller = RuntimeController::new(
+        DeviceConfig::default(),
+        Some(pad_info("OPAD-W")),
+        counters("OPAD-W", 1, 0, 0),
+        HashMap::new(),
+        None,
+        vec!["OPAD-W".to_string()],
+        now,
+    );
+    controller.state.device_connected = true;
+    let actions = controller.on_event(
+        RuntimeEvent::TosuTelemetry {
+            beatmap: Default::default(),
+            failed: false,
+            clock: None,
+            other_player: true,
+            results_grade: None,
+            is_playing: true,
+            live_time_ms: 1000.0,
+            title: "Map".to_string(),
+            values: Vec::new(),
+        },
+        now,
+    );
+    assert_eq!(controller.state.mode, RuntimeMode::Playing);
+    assert!(actions.iter().any(|a| matches!(
+        a,
+        RuntimeAction::SendHostStatus {
+            is_playing: false,
+            ..
+        }
+    )));
+    assert!(!actions.iter().any(|a| matches!(
+        a,
+        RuntimeAction::SendHostStatus {
+            is_playing: true,
+            ..
+        }
+    )));
+}
