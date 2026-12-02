@@ -47,10 +47,25 @@ pub fn is_key_down(vk: i32) -> bool {
     }
 }
 
+/// A beep is playing: one more during it is dropped, so a chatter storm
+/// does not start a thread and a player per bounce (D5-06)
+static BEEPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Claims `playing` for a new beep; false while one still plays
+fn start_beep(playing: &std::sync::atomic::AtomicBool) -> bool {
+    !playing.swap(true, std::sync::atomic::Ordering::AcqRel)
+}
+
 #[cfg(windows)]
 pub fn play_chatter_beep() {
-    std::thread::spawn(|| unsafe {
-        Beep(1760, 40);
+    if !start_beep(&BEEPING) {
+        return;
+    }
+    std::thread::spawn(|| {
+        unsafe {
+            Beep(1760, 40);
+        }
+        BEEPING.store(false, std::sync::atomic::Ordering::Release);
     });
 }
 
@@ -84,43 +99,76 @@ fn chatter_beep_wav() -> Vec<u8> {
     wav
 }
 
+#[cfg(target_os = "linux")]
+const BEEP_WAV_NAME: &str = "chatter-beep.wav";
+
+/// Writes the beep's WAV into `dir` (the app's state directory) and returns
+/// its path. Written to a new file and renamed over the name, so a symlink
+/// planted there is replaced rather than written through (D5-06).
+#[cfg(target_os = "linux")]
+fn write_beep_wav(dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(BEEP_WAV_NAME);
+    let temp = dir.join(format!("{BEEP_WAV_NAME}.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&temp);
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut f| f.write_all(&chatter_beep_wav()))
+        .and_then(|()| std::fs::rename(&temp, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written.map(|()| path)
+}
+
 /// Plays the beep through the desktop's own player (PipeWire, PulseAudio or
 /// ALSA's aplay, whichever exists) rather than linking an audio library: a
 /// linked libasound made opad-gui refuse to start on systems without it, the
 /// AppImage included, for the sake of a diagnostic beep.
 #[cfg(target_os = "linux")]
 pub fn play_chatter_beep() {
+    if !start_beep(&BEEPING) {
+        return;
+    }
     std::thread::spawn(|| {
-        static WAV: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-        let wav = WAV.get_or_init(|| {
-            let dir = std::env::var_os("XDG_RUNTIME_DIR")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir);
-            let path = dir.join("opad-chatter-beep.wav");
-            std::fs::write(&path, chatter_beep_wav()).ok().map(|_| path)
-        });
-        if let Some(path) = wav {
-            for player in ["pw-play", "paplay", "aplay"] {
-                let mut cmd = std::process::Command::new(player);
-                if player == "aplay" {
-                    cmd.arg("-q");
-                }
-                let spawned = cmd
-                    .arg(path)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn();
-                if let Ok(mut child) = spawned {
-                    let _ = child.wait();
-                    return;
-                }
+        play_beep_now();
+        BEEPING.store(false, std::sync::atomic::Ordering::Release);
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn play_beep_now() {
+    static WAV: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let wav = WAV.get_or_init(|| {
+        let dir = opad_model::paths::state_dir().ok()?;
+        write_beep_wav(&dir)
+            .map_err(|e| tracing::warn!("Could not write the chatter beep: {e}"))
+            .ok()
+    });
+    if let Some(path) = wav {
+        for player in ["pw-play", "paplay", "aplay"] {
+            let mut cmd = std::process::Command::new(player);
+            if player == "aplay" {
+                cmd.arg("-q");
+            }
+            let spawned = cmd
+                .arg(path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            if let Ok(mut child) = spawned {
+                let _ = child.wait();
+                return;
             }
         }
-        // No player: the terminal bell, if there is a terminal
-        print!("\x07");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-    });
+    }
+    // No player: the terminal bell, if there is a terminal
+    print!("\x07");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -1952,6 +2000,41 @@ mod beep_tests {
 mod tests {
     use super::*;
     use evdev::KeyCode;
+
+    /// The beep's WAV goes into the app's own directory, and a symlink left
+    /// at its name is replaced, not written through (D5-06)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_beep_never_writes_through_a_planted_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        let state = dir.path().join("state");
+        std::fs::create_dir(&state).unwrap();
+        std::os::unix::fs::symlink(&victim, state.join(BEEP_WAV_NAME)).unwrap();
+
+        let path = write_beep_wav(&state).unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(!std::fs::symlink_metadata(&path).unwrap().is_symlink());
+        assert!(std::fs::read(&path).unwrap().starts_with(b"RIFF"));
+        // A second write (the next run) replaces it again
+        assert_eq!(write_beep_wav(&state).unwrap(), path);
+        assert_eq!(
+            std::fs::read_dir(&state).unwrap().count(),
+            1,
+            "no temp left"
+        );
+    }
+
+    /// One beep at a time: a chatter storm does not start a player per bounce
+    #[test]
+    fn a_beep_is_dropped_while_one_plays() {
+        let playing = std::sync::atomic::AtomicBool::new(false);
+        assert!(start_beep(&playing));
+        assert!(!start_beep(&playing));
+        playing.store(false, std::sync::atomic::Ordering::Release);
+        assert!(start_beep(&playing));
+    }
 
     /// Each log line carries its severity from where it is made: the MX
     /// monitor's findings are coloured like chatter, not like a press (D5-05)
