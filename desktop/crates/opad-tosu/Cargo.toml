@@ -18,4 +18,5 @@ opad-model = { path = "../opad-model" }
 dirs.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"

@@ -71,29 +71,10 @@ impl TosuManager {
             loop {
                 debug!("Connecting to tosu WebSocket at {}", self.endpoint);
                 match connect_async(&self.endpoint).await {
-                    Ok((mut stream, _)) => {
+                    Ok((stream, _)) => {
                         info!("Connected to tosu WebSocket at {}", self.endpoint);
                         self.connected_tx.send_replace(true);
-                        while let Some(msg_result) = stream.next().await {
-                            match msg_result {
-                                Ok(msg) => {
-                                    if msg.is_text() {
-                                        if let Ok(text) = msg.to_text() {
-                                            if let Some(telemetry) = parse_tosu_v2_json(text) {
-                                                let _ = self.telemetry_tx.send(telemetry);
-                                            }
-                                        }
-                                    } else if msg.is_close() {
-                                        warn!("tosu WebSocket received close frame");
-                                        break;
-                                    }
-                                }
-                                Err(e) => {
-                                    warn!("Error reading tosu WebSocket frame: {}", e);
-                                    break;
-                                }
-                            }
-                        }
+                        pump_v2_frames(stream, &self.telemetry_tx, OSU_GONE_AFTER).await;
                         info!("tosu WebSocket disconnected");
                         self.connected_tx.send_replace(false);
                     }
@@ -109,6 +90,66 @@ impl TosuManager {
                 tokio::time::sleep(Duration::from_millis(2500)).await;
             }
         });
+    }
+}
+
+/// How long tosu may stay connected without sending a state frame before osu!
+/// counts as gone. tosu sends one every 150 ms (`POLL_RATE`) while osu! runs,
+/// and nothing at all once osu! exits, with the socket still open (D8-01).
+const OSU_GONE_AFTER: Duration = Duration::from_secs(3);
+
+/// What the runtime is told when osu! goes away: not playing, osu! down. It
+/// ends a map osu! was closed or crashed in, exactly like a menu frame would.
+fn osu_gone_telemetry() -> GameplayTelemetry {
+    GameplayTelemetry {
+        is_playing: false,
+        values: vec![(src::STATUS_OSU, SourceValue::Number(0.0))],
+        ..GameplayTelemetry::default()
+    }
+}
+
+/// Passes tosu's v2 state frames on until the socket closes. A stream that
+/// goes quiet for `gone_after` sends [`osu_gone_telemetry`] once; the next
+/// real frame takes over again.
+async fn pump_v2_frames<S, E>(
+    mut stream: S,
+    telemetry_tx: &broadcast::Sender<GameplayTelemetry>,
+    gone_after: Duration,
+) where
+    S: futures_util::Stream<Item = Result<tokio_tungstenite::tungstenite::Message, E>> + Unpin,
+    E: std::fmt::Display,
+{
+    let mut last_frame = tokio::time::Instant::now();
+    let mut gone = false;
+    loop {
+        let msg = tokio::select! {
+            msg = stream.next() => msg,
+            _ = tokio::time::sleep_until(last_frame + gone_after), if !gone => {
+                info!("tosu sent nothing for {gone_after:?}: osu! is gone");
+                gone = true;
+                let _ = telemetry_tx.send(osu_gone_telemetry());
+                continue;
+            }
+        };
+        match msg {
+            Some(Ok(msg)) if msg.is_close() => {
+                warn!("tosu WebSocket received close frame");
+                break;
+            }
+            Some(Ok(msg)) => {
+                let Ok(text) = msg.to_text() else { continue };
+                if let Some(telemetry) = parse_tosu_v2_json(text) {
+                    last_frame = tokio::time::Instant::now();
+                    gone = false;
+                    let _ = telemetry_tx.send(telemetry);
+                }
+            }
+            Some(Err(e)) => {
+                warn!("Error reading tosu WebSocket frame: {}", e);
+                break;
+            }
+            None => break,
+        }
     }
 }
 
@@ -1271,6 +1312,47 @@ mod tests {
             endpoint_socket_addr(DEFAULT_TOSU_ENDPOINT),
             "127.0.0.1:24050"
         );
+    }
+
+    /// D8-01: osu! closing mid-map leaves tosu connected and silent. Three
+    /// seconds without a state frame must end the map; a frame after that
+    /// takes over again.
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_tosu_means_osu_is_gone() {
+        use tokio_tungstenite::tungstenite::Message;
+        let (msg_tx, msg_rx) = tokio::sync::mpsc::unbounded_channel::<Result<Message, String>>();
+        let stream = Box::pin(futures_util::stream::unfold(msg_rx, |mut rx| async {
+            rx.recv().await.map(|m| (m, rx))
+        }));
+        let (tx, mut rx) = broadcast::channel(8);
+        let pump = tokio::spawn(async move {
+            pump_v2_frames(stream, &tx, Duration::from_secs(3)).await;
+        });
+        let playing = r#"{"state":{"number":2},"beatmap":{"title":"x"}}"#;
+
+        msg_tx.send(Ok(Message::text(playing))).unwrap();
+        assert!(rx.recv().await.unwrap().is_playing);
+        // Something that is not a state frame does not count as osu! alive
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        msg_tx
+            .send(Ok(Message::text(r#"{"error":"not_ready"}"#)))
+            .unwrap();
+        let gone = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("osu! never counted as gone")
+            .unwrap();
+        assert!(!gone.is_playing);
+        assert!(gone
+            .values
+            .contains(&(src::STATUS_OSU, SourceValue::Number(0.0))));
+        // Sent once, not every three seconds
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert!(rx.try_recv().is_err());
+
+        msg_tx.send(Ok(Message::text(playing))).unwrap();
+        assert!(rx.recv().await.unwrap().is_playing);
+        drop(msg_tx);
+        pump.await.unwrap();
     }
 
     /// D8-02: pinning claims and writes only the directories it is given,
