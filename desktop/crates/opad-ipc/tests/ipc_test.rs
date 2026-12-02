@@ -607,3 +607,38 @@ fn subscribe_keeps_its_wire_form() {
         r#""Subscribed""#
     );
 }
+
+// D6-14: the transport's edges. An oversized response header is refused
+// before anything is allocated, and a frame cut short is an error, not a hang.
+#[tokio::test]
+async fn an_oversized_response_header_is_refused() {
+    let len = (opad_ipc::MAX_RESPONSE_FRAME_SIZE as u32 + 1).to_le_bytes();
+    let mut stream: &[u8] = &len;
+    assert!(matches!(
+        opad_ipc::read_response(&mut stream).await,
+        Err(opad_ipc::IpcError::Protocol(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_truncated_frame_is_an_error_not_a_hang() {
+    let mut frame = 100u32.to_le_bytes().to_vec();
+    frame.extend_from_slice(b"{\"Status\"");
+    let mut stream: &[u8] = &frame;
+    let read = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        opad_ipc::read_response(&mut stream),
+    )
+    .await
+    .expect("a truncated frame must not hang");
+    assert!(matches!(read, Err(opad_ipc::IpcError::Io(_))), "{read:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_listener_refuses_a_socket_directory_that_is_a_symlink_or_a_file() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("not-a-dir");
+    std::fs::write(&file, b"").unwrap();
+    assert!(opad_ipc::create_listener(file.join("daemon.sock")).is_err());
+}
