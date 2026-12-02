@@ -1516,8 +1516,7 @@ async fn run(action: Action) -> Result<()> {
             let conn = daemon(&mut stream)?;
             if reset {
                 match send_request(conn, &IpcRequest::ResetLatencyStats).await? {
-                    // The daemon's ack for it (its own ack is still to come)
-                    IpcResponse::HandshakeAck { .. } => {
+                    IpcResponse::LatencyStatsReset => {
                         say!("✓ Latency statistics reset");
                         emit(serde_json::json!({ "ok": true }));
                     }

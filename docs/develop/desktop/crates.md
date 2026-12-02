@@ -45,7 +45,7 @@ The desktop workspace ([/desktop/Cargo.toml](https://github.com/OPad-dev/OPad/bl
 - **Flashing** ([/desktop/crates/opad-device/src/flash.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-device/src/flash.rs)), wrapping pinned `espflash` **4.6.0**:
   - `enter_bootloader` tries `BOOT_TRIGGERS` (the `BOOTLOADER` command, then the 1200-baud touch) and waits for `303a:1001`;
   - `plan_app_update` + `otadata_image` write the new image to the slot not running (`APP_PARTITION_OFFSET = 0x20000` or `OTA_1_OFFSET = 0x220000`) and point `otadata` (`OTADATA_OFFSET = 0xf000`) at it as a new image, so the bootloader rolls back if it never confirms;
-  - `write_images`, `flash`, `recover` (full image set to a pad that does not enumerate as OPad, [Recovery](../../recovery.md)), `wait_for_port`, `wait_until_openable`;
+  - `write_images`, `flash`, `recover` (full image set to a pad that does not enumerate as OPad, [Recovery](../../recovery.md)), `wait_for_port`, `wait_until_openable`. `write_images` asks the espflash it found for its version and warns, without stopping, when it is not `ESPFLASH_VERSION` (a test keeps that constant equal to the Makefile's); only a source build without the bundled copy finds another;
   - `reset_to_app` leaves download mode with an RTC watchdog reset through its own `WRITE_REG` (espflash's `--after watchdog-reset` is a no-op on the S3);
   - `check_esp32s3_image` / `check_esp32s3_image_file` reject an image for another chip.
 

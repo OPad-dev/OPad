@@ -1,21 +1,39 @@
+//! The Linux side of starting the daemon and the tray at login, and of
+//! starting and restarting the daemon. `platform_windows` does the same jobs
+//! under the same names, and main.rs calls whichever is built as `platform`.
+//! Linux also installs the udev rule from an AppImage.
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn get_user_systemd_dir() -> Result<PathBuf, String> {
+/// `$XDG_CONFIG_HOME`, or `~/.config` without it
+fn config_home() -> Result<PathBuf, String> {
     if let Ok(config_home) = std::env::var("XDG_CONFIG_HOME") {
         if !config_home.trim().is_empty() {
-            return Ok(PathBuf::from(config_home).join("systemd").join("user"));
+            return Ok(PathBuf::from(config_home));
         }
     }
     if let Ok(home) = std::env::var("HOME") {
         if !home.trim().is_empty() {
-            return Ok(PathBuf::from(home)
-                .join(".config")
-                .join("systemd")
-                .join("user"));
+            return Ok(PathBuf::from(home).join(".config"));
         }
     }
     Err("Neither $XDG_CONFIG_HOME nor $HOME environment variable is set".to_string())
+}
+
+/// An `ExecStart=` command line: the path quoted, with what systemd would
+/// expand inside quotes escaped (`%` specifiers, `\`, `"`)
+fn exec_start(bin: &Path, args: &[&str]) -> String {
+    let path = bin
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%");
+    std::iter::once(format!("\"{path}\""))
+        .chain(args.iter().map(|a| a.to_string()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The unit shipped in packaging/, so the GUI and install.sh manage the same service
@@ -49,8 +67,10 @@ pub fn service_installed() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-pub fn install_systemd_user_service(daemon_bin: &Path) -> Result<(), String> {
-    let service_dir = get_user_systemd_dir()?;
+/// Installs the daemon's user service, enabled so it starts at login, and
+/// starts it now
+pub fn install_daemon_autostart(daemon_bin: &Path) -> Result<(), String> {
+    let service_dir = config_home()?.join("systemd").join("user");
     std::fs::create_dir_all(&service_dir).map_err(|e| {
         format!(
             "Failed to create directory {}: {}",
@@ -60,12 +80,12 @@ pub fn install_systemd_user_service(daemon_bin: &Path) -> Result<(), String> {
     })?;
 
     // Point ExecStart at the binary next to this GUI, or the running AppImage
-    let exec_start = if let Ok(appimage) = std::env::var("APPIMAGE") {
-        format!("\"{}\" daemon", appimage)
+    let exec_start = if let Some(appimage) = std::env::var_os("APPIMAGE") {
+        exec_start(Path::new(&appimage), &["daemon"])
     } else {
         let abs_bin =
             std::fs::canonicalize(daemon_bin).unwrap_or_else(|_| daemon_bin.to_path_buf());
-        format!("\"{}\"", abs_bin.display())
+        exec_start(&abs_bin, &[])
     };
     let unit_content: String = PACKAGED_UNIT
         .lines()
@@ -84,6 +104,12 @@ pub fn install_systemd_user_service(daemon_bin: &Path) -> Result<(), String> {
 
     systemctl_user(&["daemon-reload"])?;
     systemctl_user(&["enable", "--now", SERVICE_NAME])
+}
+
+/// The user service restarts the daemon itself (systemd's SIGTERM is handled
+/// like an exit request), so it need not be asked to exit first
+pub fn restarts_daemon_itself() -> bool {
+    service_installed()
 }
 
 /// Restarts the daemon so the binary on disk (a newer version, after an
@@ -128,19 +154,7 @@ pub fn start_daemon(daemon_bin: &Path) -> Result<(), String> {
         return systemctl_user(&["start", SERVICE_NAME]);
     }
 
-    let log_dir = opad_model::paths::state_dir()
-        .map_err(|e| format!("Failed to resolve state directory: {}", e))?;
-    std::fs::create_dir_all(&log_dir)
-        .map_err(|e| format!("Failed to create {}: {}", log_dir.display(), e))?;
-    let log_path = log_dir.join("daemon.log");
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)
-        .map_err(|e| format!("Failed to open {}: {}", log_path.display(), e))?;
-    let log_err = log
-        .try_clone()
-        .map_err(|e| format!("Failed to open {}: {}", log_path.display(), e))?;
+    let (log, log_err) = crate::open_daemon_log()?;
 
     use std::os::unix::process::CommandExt;
     let mut cmd = if let Ok(appimage) = std::env::var("APPIMAGE") {
@@ -160,18 +174,8 @@ pub fn start_daemon(daemon_bin: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn get_user_autostart_dir() -> Result<PathBuf, String> {
-    if let Ok(config_home) = std::env::var("XDG_CONFIG_HOME") {
-        if !config_home.trim().is_empty() {
-            return Ok(PathBuf::from(config_home).join("autostart"));
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        if !home.trim().is_empty() {
-            return Ok(PathBuf::from(home).join(".config").join("autostart"));
-        }
-    }
-    Err("Neither $XDG_CONFIG_HOME nor $HOME environment variable is set".to_string())
+fn autostart_dir() -> Result<PathBuf, String> {
+    Ok(config_home()?.join("autostart"))
 }
 
 /// Installed by the .deb/.rpm and `make install`: starts the tray for every user
@@ -220,13 +224,13 @@ fn set_autostart_in(
 }
 
 pub fn is_gui_autostart_enabled() -> bool {
-    get_user_autostart_dir()
+    autostart_dir()
         .map(|dir| autostart_enabled_in(&dir.join(AUTOSTART_FILE), Path::new(SYSTEM_AUTOSTART)))
         .unwrap_or(false)
 }
 
 pub fn set_gui_autostart_enabled(enabled: bool) -> Result<(), String> {
-    let dir = get_user_autostart_dir()?;
+    let dir = autostart_dir()?;
     // The AppImage's own path: its mount point changes on every run
     let exe = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
@@ -335,5 +339,25 @@ mod restart_tests {
             ["-x", "-U", "1000", "opad-daemon"].map(String::from)
         );
         assert!(super::current_uid().is_some());
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    /// systemd reads `%` as a specifier and expands it, so a path holding one
+    /// (an AppImage saved under such a name) must carry it doubled
+    #[test]
+    fn exec_start_quotes_the_path_and_escapes_what_systemd_expands() {
+        assert_eq!(
+            exec_start(Path::new("/opt/OPad 100%.AppImage"), &["daemon"]),
+            "\"/opt/OPad 100%%.AppImage\" daemon"
+        );
+        assert_eq!(
+            exec_start(Path::new("/usr/bin/opad-daemon"), &[]),
+            "\"/usr/bin/opad-daemon\""
+        );
+        assert_eq!(exec_start(Path::new(r#"/a"b\c"#), &[]), r#""/a\"b\\c""#);
     }
 }

@@ -3878,6 +3878,7 @@ dependencies = [
  "opad-layout",
  "opad-model",
  "opad-protocol",
+ "parking_lot",
  "serialport",
  "sha2",
  "thiserror 1.0.69",

@@ -47,14 +47,16 @@ Toda conexión empieza con `Handshake` (`connect_and_handshake`). El daemon no a
 { "HandshakeAck": { "daemon_version": "1.0.0-rc.6", "daemon_protocol": 1, "device_connected": true } }
 ```
 
-Responde `HandshakeRejected { daemon_protocol, reason }` y cierra la conexión cuando:
+Responde `HandshakeRejected { daemon_protocol, reason, daemon_version }` y cierra la conexión cuando:
 
 - `client_protocol` no es `1`; o
 - `client_version` difiere de la versión del daemon. La GUI, el daemon y la CLI se publican juntos, así que esto significa que la aplicación se actualizó en disco mientras el daemon antiguo sigue en marcha; el motivo indica al usuario que reinicie `opad-daemon`.
-<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+
+`daemon_version` es la versión del propio daemon, para que un cliente de otra versión sepa qué lado es más antiguo sin leer `reason`; `opad_ipc::connect_and_handshake` lo convierte en `IpcError::VersionMismatch { client, daemon }`. Un daemon anterior al campo no lo envía, y un cliente anterior lo ignora, así que `reason` conserva la redacción `Version mismatch: this client is X but the running daemon is Y.` que leen esos clientes.
+<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request, /desktop/crates/opad-ipc/src/lib.rs#handshake_at, /desktop/gui/src/main.rs#version_mismatch -->
 
 Toda petición salvo `Shutdown` llega tras un handshake correcto, así que un cliente solo habla con un daemon de su misma versión. Por eso las peticiones añadidas después de publicar IPC v1 llegaron sin subir la versión, y los clientes no tienen respaldo para un daemon que no conozca una: una conexión que se cierra en vez de responder es un error.
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest -->
+<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request, /desktop/crates/opad-ipc/src/lib.rs#subscribe -->
 
 ## Peticiones
 
@@ -69,7 +71,7 @@ Cualquier petición puede recibir también `Error(String)`. `OperationRejected {
 | `UpdateConfig(DeviceConfig)` | `ConfigUpdated { config, deferred_persist }` | Puede ser `OperationDeferred` u `OperationRejected`. |
 | `ForceSync` | `SyncCompleted { success, counters }` | |
 | `ResetCounters { confirm }` | `CountersReset { counters }` | Se rechaza sin `confirm: true`. |
-| `ResetLatencyStats` | `HandshakeAck { .. }` | El daemon responde con un `HandshakeAck` en lugar de una variante propia. |
+| `ResetLatencyStats` | `LatencyStatsReset` | Se borran las medidas de velocidad de las teclas del pad y del daemon. |
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 
 ### Propiedad y recuperación de contadores

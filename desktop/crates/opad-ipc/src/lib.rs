@@ -39,6 +39,13 @@ pub enum IpcError {
     /// would be read as the answer to the next request.
     #[error("opad-daemon did not answer within {} s", .0.as_secs())]
     TimedOut(Duration),
+    /// The daemon runs another version of OPad than this client: an update
+    /// replaced the files and one of the two has not restarted yet
+    #[error(
+        "Version mismatch: this client is {client} but the running daemon is {daemon}. \
+         The app was updated; restart opad-daemon to finish."
+    )]
+    VersionMismatch { client: String, daemon: String },
 }
 
 /// How long connecting and the handshake may take together
@@ -425,6 +432,11 @@ pub enum IpcResponse {
     HandshakeRejected {
         daemon_protocol: u32,
         reason: String,
+        /// The daemon's own version, so a client of another version knows
+        /// which side is older without reading `reason`. Absent from a daemon
+        /// that predates it; ignored by a client that does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        daemon_version: Option<String>,
     },
     Status {
         mode: RuntimeMode,
@@ -513,6 +525,8 @@ pub enum IpcResponse {
     },
     /// Answer to ResumeDevice: the daemon is looking for the pad again
     DeviceResumed,
+    /// Answer to ResetLatencyStats: the pad and the daemon cleared them
+    LatencyStatsReset,
     /// Answer to FlashOverUsb: the pad is back, and this is what it runs
     FlashOverUsbFinished {
         firmware_version: String,
@@ -652,8 +666,16 @@ async fn handshake_at(path: &Path) -> Result<(IpcStream, IpcResponse), IpcError>
     match &resp {
         IpcResponse::HandshakeAck { .. } => Ok((stream, resp)),
         IpcResponse::HandshakeRejected {
+            daemon_version: Some(daemon),
+            ..
+        } if daemon != env!("CARGO_PKG_VERSION") => Err(IpcError::VersionMismatch {
+            client: env!("CARGO_PKG_VERSION").to_string(),
+            daemon: daemon.clone(),
+        }),
+        IpcResponse::HandshakeRejected {
             daemon_protocol,
             reason,
+            ..
         } => Err(IpcError::Protocol(format!(
             "Handshake rejected (daemon protocol v{}, client v{}): {}",
             daemon_protocol, IPC_PROTOCOL_VERSION, reason

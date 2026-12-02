@@ -8,6 +8,7 @@ authors.workspace = true
 
 [dependencies]
 tokio.workspace = true
+parking_lot = "0.12"
 serialport.workspace = true
 bytes.workspace = true
 tracing.workspace = true

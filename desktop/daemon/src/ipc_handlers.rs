@@ -127,6 +127,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                         "IPC protocol version mismatch: client is {}, daemon is {}",
                         client_protocol, IPC_PROTOCOL_VERSION
                     ),
+                    daemon_version: Some(env!("CARGO_PKG_VERSION").to_string()),
                 };
             }
             // §U-2: after an in-place app update the files on disk are new
@@ -135,8 +136,12 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             // always ship together, so differing versions mean exactly this.
             let daemon_version = env!("CARGO_PKG_VERSION");
             if client_version != daemon_version {
+                // `reason` keeps its wording: an app of the previous release
+                // finds the versions in it (daemon_tests pins it). Remove that
+                // promise one release after `daemon_version` shipped.
                 return IpcResponse::HandshakeRejected {
                     daemon_protocol: IPC_PROTOCOL_VERSION,
+                    daemon_version: Some(daemon_version.to_string()),
                     reason: format!(
                         "Version mismatch: this client is {} but the running daemon is {}. \
                          The app was updated; restart opad-daemon to finish.",
@@ -462,11 +467,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             }
             state.lock().latency = None;
             info!("Latency statistics reset");
-            IpcResponse::HandshakeAck {
-                daemon_version: env!("CARGO_PKG_VERSION").to_string(),
-                daemon_protocol: IPC_PROTOCOL_VERSION,
-                device_connected: state.lock().device_connected,
-            }
+            IpcResponse::LatencyStatsReset
         }
 
         IpcRequest::UpdateConfig(new_config) => {

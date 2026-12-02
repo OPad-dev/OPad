@@ -378,6 +378,42 @@ fn port_present(path: &str) -> bool {
         .unwrap_or(true)
 }
 
+/// The espflash version the command lines below are written for: the
+/// Makefile's ESPFLASH_VERSION, which the packages bundle (a test keeps the
+/// two equal). A different version once silently stopped resetting the S3.
+pub const ESPFLASH_VERSION: &str = "4.6.0";
+
+/// The version in `espflash --version`'s answer ("espflash 4.6.0")
+fn espflash_version(answer: &str) -> Option<&str> {
+    answer
+        .trim()
+        .strip_prefix("espflash ")
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+/// Says loudly when the espflash about to run is not the pinned one: only a
+/// source build without the bundled copy finds another. Not refused: the pad
+/// is already in download mode here, and the same espflash is what recovers it.
+fn warn_if_unexpected_espflash(cmd: &Path, progress: &(dyn Fn(&str) + Sync)) {
+    let answer = std::process::Command::new(cmd)
+        .arg("--version")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let found = espflash_version(&answer);
+    if found != Some(ESPFLASH_VERSION) {
+        let msg = format!(
+            "Warning: {} is espflash {}, not the {ESPFLASH_VERSION} OPad is tested with; \
+             run `make espflash` or install the packaged OPad if flashing misbehaves",
+            cmd.display(),
+            found.unwrap_or("of an unknown version")
+        );
+        tracing::warn!("{msg}");
+        progress(&msg);
+    }
+}
+
 /// The espflash OPad ships (pinned in the Makefile's ESPFLASH_VERSION) before
 /// any other: next to the binary on Windows, `<prefix>/lib/opad/bin` beside
 /// `<prefix>/bin` on Linux (.deb, .rpm, make install and the AppImage's usr/).
@@ -415,6 +451,7 @@ pub fn write_images(
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<(), FlashError> {
     let espflash_cmd = resolve_espflash();
+    warn_if_unexpected_espflash(&espflash_cmd, progress);
     for (offset, path) in images {
         progress(&format!(
             "Writing {} at {:#x} on {}...",
@@ -935,6 +972,27 @@ pub fn check_esp32s3_image_file(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The version the flasher expects is the one the Makefile downloads
+    /// and the packages bundle
+    #[test]
+    fn the_expected_espflash_is_the_makefiles() {
+        let makefile =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Makefile"))
+                .unwrap();
+        assert!(
+            makefile.contains(&format!("ESPFLASH_VERSION ?= {ESPFLASH_VERSION}\n")),
+            "Makefile and flash.rs pin different espflash versions"
+        );
+    }
+
+    #[test]
+    fn espflash_version_is_read_from_its_own_answer() {
+        assert_eq!(espflash_version("espflash 4.6.0\n"), Some("4.6.0"));
+        assert_eq!(espflash_version("espflash 3.3.0"), Some("3.3.0"));
+        assert_eq!(espflash_version("error: unknown"), None);
+        assert_eq!(espflash_version(""), None);
+    }
 
     fn entry(img: &[u8], sector: usize) -> (u32, u32, u32) {
         let e = &img[sector * OTADATA_SECTOR..];

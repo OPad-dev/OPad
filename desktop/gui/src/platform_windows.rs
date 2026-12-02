@@ -14,7 +14,6 @@
 //! one; the same mistake is available here, so the exact strings live in
 //! [`daemon_autostart_command`] and [`gui_autostart_command`] and nowhere else.
 
-use opad_model::paths;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
@@ -82,7 +81,7 @@ fn absolute(bin: &Path) -> PathBuf {
 
 /// Registers the daemon to start at login, and starts it now.
 ///
-/// The counterpart of `install_systemd_user_service`: one call gives the user a
+/// The counterpart of the Linux user service: one call gives the user a
 /// daemon that is running and will keep coming back.
 pub fn install_daemon_autostart(daemon_bin: &Path) -> Result<(), String> {
     let bin = absolute(daemon_bin);
@@ -93,6 +92,11 @@ pub fn install_daemon_autostart(daemon_bin: &Path) -> Result<(), String> {
 /// True when the daemon is registered to start at login
 pub fn daemon_autostart_installed() -> bool {
     read_value(DAEMON_VALUE).is_some()
+}
+
+/// Nothing here restarts the daemon by itself: it is asked to exit first
+pub fn restarts_daemon_itself() -> bool {
+    false
 }
 
 /// Restarts the daemon so the binary on disk (a newer version, after an
@@ -124,20 +128,7 @@ pub fn restart_daemon(daemon_bin: &Path, kill: bool) -> Result<(), String> {
 /// from its IPC poll, which is the check §W1-1 asks for — process enumeration
 /// would find a daemon belonging to another user's session.
 pub fn start_daemon(daemon_bin: &Path) -> Result<(), String> {
-    let log_path =
-        paths::daemon_log_path().map_err(|e| format!("Cannot resolve the daemon log path: {e}"))?;
-    if let Some(dir) = log_path.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
-    }
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)
-        .map_err(|e| format!("Failed to open {}: {}", log_path.display(), e))?;
-    let log_err = log
-        .try_clone()
-        .map_err(|e| format!("Failed to open {}: {}", log_path.display(), e))?;
+    let (log, log_err) = crate::open_daemon_log()?;
 
     use std::os::windows::process::CommandExt;
     Command::new(daemon_bin)

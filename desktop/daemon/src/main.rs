@@ -376,6 +376,9 @@ async fn main() -> Result<()> {
 
     // Main Runtime Coordinator loop (§11: IDLE <-> PLAYING <-> COOLDOWN <-> SYNC)
     let mut tick = tokio::time::interval(Duration::from_millis(50));
+    // After a suspend (or any stall) the ticks missed are skipped, not fired
+    // back to back; the clock-jump check below notices the gap itself
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut last_db_retry = Instant::now();
     let mut last_instant = Instant::now();
     let mut last_system_time = std::time::SystemTime::now();

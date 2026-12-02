@@ -1426,6 +1426,7 @@ async fn test_ipc_handshake_mismatch_and_protocol_version() {
         IpcResponse::HandshakeRejected {
             daemon_protocol,
             reason,
+            ..
         } => {
             assert_eq!(daemon_protocol, IPC_PROTOCOL_VERSION);
             assert!(reason.contains("mismatch"));
@@ -1451,11 +1452,26 @@ async fn test_ipc_handshake_mismatch_and_protocol_version() {
     .await;
 
     match resp {
-        IpcResponse::HandshakeRejected { reason, .. } => {
+        IpcResponse::HandshakeRejected {
+            reason,
+            daemon_version,
+            ..
+        } => {
             assert!(reason.contains("9.9.9"), "{reason}");
             assert!(
                 reason.contains("restart"),
                 "the message must say what to do: {reason}"
+            );
+            // The version, typed, for this release's clients...
+            assert_eq!(daemon_version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+            // ...and the sentence an app of the previous release parses to
+            // restart whichever side is older. Pinned for one more release.
+            assert!(
+                reason.starts_with(&format!(
+                    "Version mismatch: this client is 9.9.9 but the running daemon is {}.",
+                    env!("CARGO_PKG_VERSION")
+                )),
+                "{reason}"
             );
         }
         other => panic!("Expected HandshakeRejected, got {:?}", other),
@@ -2536,6 +2552,24 @@ fn firmware_update_fixture(mode: RuntimeMode, connected: bool) -> IpcFixture {
         LogHub::new(),
         Arc::new(Mutex::new(PendingOperations::default())),
     )
+}
+
+/// Its own answer, not a reused HandshakeAck the clients had to take for it
+#[tokio::test]
+async fn resetting_latency_stats_is_answered_as_such() {
+    let (state, storage, device, log_hub, pending_ops) =
+        firmware_update_fixture(RuntimeMode::Idle, true);
+    let r = handle_ipc_request(
+        IpcRequest::ResetLatencyStats,
+        &state,
+        &storage,
+        &device,
+        &log_hub,
+        &pending_ops,
+        None,
+    )
+    .await;
+    assert!(matches!(r, IpcResponse::LatencyStatsReset), "{r:?}");
 }
 
 #[tokio::test]

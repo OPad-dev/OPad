@@ -264,6 +264,7 @@ async fn test_ipc_handshake_protocol_mismatch() {
                             IpcResponse::HandshakeRejected {
                                 daemon_protocol: IPC_PROTOCOL_VERSION,
                                 reason: "Protocol version mismatch".to_string(),
+                                daemon_version: Some("1.0.0".to_string()),
                             }
                         } else {
                             IpcResponse::HandshakeAck {
@@ -807,4 +808,42 @@ fn shutdown_keeps_its_wire_form() {
         serde_json::to_string(&IpcResponse::ShuttingDown).unwrap(),
         "\"ShuttingDown\""
     );
+}
+
+/// A daemon of another version: `connect_and_handshake` says which, typed,
+/// from the answer's `daemon_version`; a daemon from before that field is
+/// left to the sentence in `reason`
+#[tokio::test]
+async fn a_rejected_version_is_reported_typed() {
+    for (name, answer) in [
+        (
+            "typed",
+            r#"{"HandshakeRejected":{"daemon_protocol":1,"reason":"Version mismatch: x","daemon_version":"0.9.0"}}"#,
+        ),
+        (
+            "sentence",
+            r#"{"HandshakeRejected":{"daemon_protocol":1,"reason":"Version mismatch: this client is a but the running daemon is 0.9.0. Restart."}}"#,
+        ),
+    ] {
+        let socket_path = test_addr(name);
+        let listener = create_listener(&socket_path).expect("create_listener");
+        tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap();
+            let _ = read_request(&mut stream).await.unwrap();
+            let resp: IpcResponse = serde_json::from_str(answer).unwrap();
+            send_response(&mut stream, &resp).await.unwrap();
+        });
+        let got = opad_ipc::connect_and_handshake_at(&socket_path).await;
+        match (name, got) {
+            ("typed", Err(opad_ipc::IpcError::VersionMismatch { client, daemon })) => {
+                assert_eq!(client, env!("CARGO_PKG_VERSION"));
+                assert_eq!(daemon, "0.9.0");
+            }
+            ("sentence", Err(opad_ipc::IpcError::Protocol(e))) => {
+                assert!(e.contains("the running daemon is 0.9.0"), "{e}")
+            }
+            (_, other) => panic!("{name}: {:?}", other.map(|(_, r)| r)),
+        }
+        cleanup_addr(&socket_path);
+    }
 }

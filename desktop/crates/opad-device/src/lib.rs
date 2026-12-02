@@ -10,11 +10,12 @@ use opad_model::{CounterState, DeviceConfig, DeviceInfo, SwipeAction};
 pub use opad_protocol::proto;
 use opad_protocol::proto::{host_to_device, DeviceToHost, HostToDevice};
 use opad_protocol::{decode_device_message_framed, encode_host_message_as, Framing};
+use parking_lot::Mutex;
 use serialport::SerialPortType;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::sync::{broadcast, mpsc};
@@ -438,8 +439,14 @@ impl DeviceManager {
         let he_live = Arc::new(HeLiveState::default());
         let he_live_clone = he_live.clone();
 
-        // Spawn background worker managing the serial port lifecycle
-        tokio::task::spawn_blocking(move || {
+        // The worker managing the serial port lifecycle, on a named thread of
+        // its own rather than one of tokio's blocking-pool threads it would
+        // hold forever. A panic in it is caught: the pad is reported gone and
+        // the worker starts over, instead of a frozen pad nobody notices.
+        let supervisor_conn = is_connected.clone();
+        let supervisor_open = is_port_open.clone();
+        let supervisor_events = event_tx.clone();
+        let mut worker = move || {
             let mut read_buf = BytesMut::with_capacity(8192);
             // Last open failure, so a port that keeps refusing is reported once
             // rather than on every retry. Cleared when the pad goes away.
@@ -687,8 +694,7 @@ impl DeviceManager {
                                                     "Connected to OPad {} on {}",
                                                     ack.device_id, port_path
                                                 );
-                                                *last_port_clone.lock().unwrap() =
-                                                    Some(port_path.clone());
+                                                *last_port_clone.lock() = Some(port_path.clone());
                                             }
                                         } else if !handshake
                                             .accepts_frames(is_conn_clone.load(Ordering::SeqCst))
@@ -702,7 +708,7 @@ impl DeviceManager {
                                             live,
                                         )) = &msg.payload
                                         {
-                                            *he_live_clone.latest.lock().unwrap() =
+                                            *he_live_clone.latest.lock() =
                                                 Some((he_live_sample_from(live), Instant::now()));
                                             continue;
                                         }
@@ -750,8 +756,8 @@ impl DeviceManager {
                 he_calibration_clone.store(false, Ordering::SeqCst);
                 ota_chunk_max_clone.store(0, Ordering::SeqCst);
                 he_live_clone.supported.store(false, Ordering::SeqCst);
-                *he_live_clone.latest.lock().unwrap() = None;
-                *he_live_clone.requested_at.lock().unwrap() = None;
+                *he_live_clone.latest.lock() = None;
+                *he_live_clone.requested_at.lock() = None;
 
                 // Drain any pending commands on disconnect so they are never replayed to a new connection
                 while cmd_rx.try_recv().is_ok() {}
@@ -761,7 +767,28 @@ impl DeviceManager {
                 }
                 std::thread::sleep(RECONNECT_SETTLE_INTERVAL);
             }
-        });
+        };
+        std::thread::Builder::new()
+            .name("opad-serial".into())
+            .spawn(move || loop {
+                // The worker never returns; only a panic ends it
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut worker));
+                let Err(panic) = outcome else {
+                    continue;
+                };
+                let what = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
+                tracing::error!("The serial worker stopped ({what}); starting it again");
+                supervisor_open.store(false, Ordering::SeqCst);
+                if supervisor_conn.swap(false, Ordering::SeqCst) {
+                    let _ = supervisor_events.send(DeviceEvent::Disconnected);
+                }
+                std::thread::sleep(RECONNECT_SETTLE_INTERVAL);
+            })
+            .expect("cannot start the serial worker thread");
 
         (
             Self {
@@ -862,7 +889,7 @@ impl DeviceManager {
     /// Kept across pause/disconnect so a flasher can find the pad even where
     /// the port carries no identifying strings (tier-2 discovery).
     pub fn port(&self) -> Option<String> {
-        self.last_port.lock().unwrap().clone()
+        self.last_port.lock().clone()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<DeviceEvent> {
@@ -1122,7 +1149,7 @@ impl DeviceManager {
             return None;
         }
         let due = {
-            let mut at = self.he_live.requested_at.lock().unwrap();
+            let mut at = self.he_live.requested_at.lock();
             let due = at.is_none_or(|t| t.elapsed() >= HE_LIVE_KEEPALIVE);
             if due {
                 *at = Some(Instant::now());
@@ -1137,7 +1164,7 @@ impl DeviceManager {
             // A lost request only delays the stream until the next one
             let _ = self.send_msg(msg);
         }
-        let latest = self.he_live.latest.lock().unwrap();
+        let latest = self.he_live.latest.lock();
         latest
             .as_ref()
             .filter(|(_, at)| at.elapsed() <= HE_LIVE_FRESH)
@@ -1876,8 +1903,10 @@ fn hello_message() -> HostToDevice {
     HostToDevice {
         sequence_number: 1,
         payload: Some(host_to_device::Payload::Hello(proto::Hello {
-            protocol_version: 1,
-            client_version: "1.0.0".to_string(),
+            protocol_version: opad_protocol::DEVICE_PROTOCOL_VERSION,
+            // opad.options: client_version max_size:32. Firmware reads
+            // neither field today; a future one can go by them
+            client_version: fit_nanopb_string(env!("CARGO_PKG_VERSION"), 32),
             he_calibration: true,
             // Answered with HelloAck.frame_crc by firmware that reads them
             frame_crc: true,
@@ -2043,6 +2072,18 @@ mod tests {
         PORT_SCAN_INTERVAL, PROBE_HELLOS, PROBE_RETRY_KNOWN_VID, RECONNECT_SETTLE_INTERVAL,
     };
     use opad_protocol::Framing;
+
+    #[test]
+    fn hello_names_this_app_and_its_protocol() {
+        let Some(host_to_device::Payload::Hello(hello)) = hello_message().payload else {
+            panic!("not a Hello");
+        };
+        assert_eq!(
+            hello.protocol_version,
+            opad_protocol::DEVICE_PROTOCOL_VERSION
+        );
+        assert_eq!(hello.client_version, env!("CARGO_PKG_VERSION"));
+    }
     use serialport::SerialPortType;
     use std::time::{Duration, Instant};
 

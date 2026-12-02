@@ -15,6 +15,11 @@ mod pages;
 mod platform_linux;
 #[cfg(windows)]
 mod platform_windows;
+// The same jobs under the same names on each platform (D5-33)
+#[cfg(target_os = "linux")]
+use platform_linux as platform;
+#[cfg(windows)]
+use platform_windows as platform;
 mod screen;
 mod settings;
 mod single_instance;
@@ -759,10 +764,7 @@ impl App {
             brightness: 100,
             sleep_seconds: 600,
             gameplay_display_hz: 10,
-            #[cfg(target_os = "linux")]
-            autostart_tray: platform_linux::is_gui_autostart_enabled(),
-            #[cfg(windows)]
-            autostart_tray: platform_windows::is_gui_autostart_enabled(),
+            autostart_tray: platform::is_gui_autostart_enabled(),
             detecting_pin: None,
             config_loaded: false,
             pad_sent: None,
@@ -1607,22 +1609,11 @@ impl App {
                 }
             },
             Message::InstallSystemdService => {
-                #[cfg(target_os = "linux")]
-                {
-                    let bin = find_daemon_executable();
-                    return Task::perform(
-                        async move { platform_linux::install_systemd_user_service(&bin) },
-                        Message::SystemdServiceInstalled,
-                    );
-                }
-                #[cfg(windows)]
-                {
-                    let bin = find_daemon_executable();
-                    return Task::perform(
-                        async move { platform_windows::install_daemon_autostart(&bin) },
-                        Message::SystemdServiceInstalled,
-                    );
-                }
+                let bin = find_daemon_executable();
+                return Task::perform(
+                    async move { platform::install_daemon_autostart(&bin) },
+                    Message::SystemdServiceInstalled,
+                );
             }
             Message::SystemdServiceInstalled(res) => match res {
                 Ok(()) => {
@@ -1814,17 +1805,8 @@ impl App {
             }
             Message::ToggleAutostartTray(enabled) => {
                 self.autostart_tray = enabled;
-                #[cfg(target_os = "linux")]
-                {
-                    if let Err(e) = platform_linux::set_gui_autostart_enabled(enabled) {
-                        self.fail("Starting at login could not be changed.", e);
-                    }
-                }
-                #[cfg(windows)]
-                {
-                    if let Err(e) = platform_windows::set_gui_autostart_enabled(enabled) {
-                        self.fail("Starting at login could not be changed.", e);
-                    }
+                if let Err(e) = platform::set_gui_autostart_enabled(enabled) {
+                    self.fail("Starting at login could not be changed.", e);
                 }
             }
             Message::SelectSettingsTab(tab) => {
@@ -3918,7 +3900,10 @@ fn find_sibling_executable(stem: &str) -> std::path::PathBuf {
 }
 
 /// `(this client's version, the daemon's)` from a handshake the daemon refused
-/// because they differ (opad-daemon ipc_handlers.rs)
+/// because they differ. The text is this app's own `IpcError::VersionMismatch`
+/// (opad-ipc, from the answer's `daemon_version`), or, from a daemon of the
+/// release before that field, its own `reason` in the same words
+/// (opad-daemon ipc_handlers.rs).
 fn version_mismatch(error: &str) -> Option<(String, String)> {
     let rest = error.split("Version mismatch: this client is ").nth(1)?;
     let (client, rest) = rest.split_once(" but the running daemon is ")?;
@@ -4013,24 +3998,35 @@ fn kill_needed(outcome: opad_ipc::ShutdownOutcome) -> Result<bool, String> {
 /// killed only if it did not take that request (D5-04).
 async fn restart_daemon_process() -> Result<(), String> {
     let exe = find_daemon_executable();
-    // Under the user service systemd sends SIGTERM, handled the same way
-    #[cfg(target_os = "linux")]
-    let kill = if platform_linux::service_installed() {
+    let kill = if platform::restarts_daemon_itself() {
         false
     } else {
         kill_needed(opad_ipc::request_shutdown(DAEMON_EXIT_WAIT).await)?
     };
-    #[cfg(target_os = "linux")]
-    tokio::task::spawn_blocking(move || platform_linux::restart_daemon(&exe, kill))
-        .await
-        .map_err(|e| format!("Failed to restart opad-daemon: {}", e))??;
-    #[cfg(windows)]
-    let kill = kill_needed(opad_ipc::request_shutdown(DAEMON_EXIT_WAIT).await)?;
-    #[cfg(windows)]
-    tokio::task::spawn_blocking(move || platform_windows::restart_daemon(&exe, kill))
+    tokio::task::spawn_blocking(move || platform::restart_daemon(&exe, kill))
         .await
         .map_err(|e| format!("Failed to restart opad-daemon: {}", e))??;
     Ok(())
+}
+
+/// The daemon log, opened twice for appending (its stdout and stderr), for a
+/// daemon the app starts itself
+pub(crate) fn open_daemon_log() -> Result<(std::fs::File, std::fs::File), String> {
+    let log_path = opad_model::paths::daemon_log_path()
+        .map_err(|e| format!("Cannot resolve the daemon log path: {e}"))?;
+    if let Some(dir) = log_path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
+    }
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|e| format!("Failed to open {}: {}", log_path.display(), e))?;
+    let log_err = log
+        .try_clone()
+        .map_err(|e| format!("Failed to open {}: {}", log_path.display(), e))?;
+    Ok((log, log_err))
 }
 
 fn find_daemon_executable() -> std::path::PathBuf {
@@ -4039,12 +4035,7 @@ fn find_daemon_executable() -> std::path::PathBuf {
 
 async fn start_daemon_process() -> Result<(), String> {
     let exe = find_daemon_executable();
-    #[cfg(target_os = "linux")]
-    tokio::task::spawn_blocking(move || platform_linux::start_daemon(&exe))
-        .await
-        .map_err(|e| format!("Failed to start opad-daemon: {}", e))??;
-    #[cfg(windows)]
-    tokio::task::spawn_blocking(move || platform_windows::start_daemon(&exe))
+    tokio::task::spawn_blocking(move || platform::start_daemon(&exe))
         .await
         .map_err(|e| format!("Failed to start opad-daemon: {}", e))??;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -4339,7 +4330,7 @@ fn action_notice(
         (Action::CheckUpdates, Ok(IpcResponse::UpdateCheckStarted)) => {
             Some((Tone::Info, "Checking for updates…".to_string(), None))
         }
-        (Action::ResetLatency, Ok(IpcResponse::HandshakeAck { .. })) => {
+        (Action::ResetLatency, Ok(IpcResponse::LatencyStatsReset)) => {
             done("Key speed measurements reset.")
         }
         (_, Ok(other)) => Some((
@@ -5516,6 +5507,22 @@ mod version_fix_tests {
         assert_eq!(
             version_mismatch("daemon unreachable: connection refused"),
             None
+        );
+    }
+
+    /// The typed error, as `ipc::request` shows it
+    #[test]
+    fn the_typed_refusal_names_both_versions() {
+        let e = format!(
+            "daemon unreachable: {}",
+            opad_ipc::IpcError::VersionMismatch {
+                client: "1.0.0-rc.9".into(),
+                daemon: "1.0.0-rc.8".into(),
+            }
+        );
+        assert_eq!(
+            version_mismatch(&e),
+            Some(("1.0.0-rc.9".to_string(), "1.0.0-rc.8".to_string()))
         );
     }
 }

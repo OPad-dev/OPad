@@ -47,11 +47,13 @@ Every connection starts with `Handshake` (`connect_and_handshake`). The daemon s
 { "HandshakeAck": { "daemon_version": "1.0.0-rc.6", "daemon_protocol": 1, "device_connected": true } }
 ```
 
-It answers `HandshakeRejected { daemon_protocol, reason }` and closes the connection when:
+It answers `HandshakeRejected { daemon_protocol, reason, daemon_version }` and closes the connection when:
 
 - `client_protocol` is not `1`; or
 - `client_version` differs from the daemon's version. The GUI, daemon and CLI ship together, so this means the app was updated on disk while the old daemon still runs; the reason tells the user to restart `opad-daemon`.
-<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+
+`daemon_version` is the daemon's own version, so a client of another version knows which side is older without reading `reason`; `opad_ipc::connect_and_handshake` turns it into `IpcError::VersionMismatch { client, daemon }`. A daemon from before the field leaves it out, and a client from before it ignores it, so `reason` keeps the wording `Version mismatch: this client is X but the running daemon is Y.` that those clients read.
+<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request, /desktop/crates/opad-ipc/src/lib.rs#handshake_at, /desktop/gui/src/main.rs#version_mismatch -->
 
 Every request except `Shutdown` comes after a successful handshake, so a client only ever talks to a daemon of its own version. Requests added after IPC v1 shipped came without a version bump for that reason, and clients have no fallback for a daemon that does not know one: a connection that closes instead of answering is an error.
 <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request, /desktop/crates/opad-ipc/src/lib.rs#subscribe -->
@@ -69,7 +71,7 @@ Every request can also be answered with `Error(String)`. `OperationRejected { re
 | `UpdateConfig(DeviceConfig)` | `ConfigUpdated { config, deferred_persist }` | Can be `OperationDeferred` or `OperationRejected`. |
 | `ForceSync` | `SyncCompleted { success, counters }` | |
 | `ResetCounters { confirm }` | `CountersReset { counters }` | Refused without `confirm: true`. |
-| `ResetLatencyStats` | `HandshakeAck { .. }` | The daemon answers with a `HandshakeAck` rather than a dedicated variant. |
+| `ResetLatencyStats` | `LatencyStatsReset` | The pad's and the daemon's key-speed measurements are cleared. |
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 
 ### Ownership and counter recovery
