@@ -219,7 +219,13 @@ fn normalize_endpoint(endpoint: &str) -> String {
     }
 }
 
-/// Parses a tosu v2 WebSocket payload defensively (§15)
+/// Parses a tosu v2 WebSocket payload defensively (§15).
+///
+/// Tolerant on purpose, against a tosu newer or older than the pinned
+/// v4.26.2: a missing field becomes `Clear` (or the default), unknown ones are
+/// ignored, and only a frame without `/state/number` is refused. The JSON
+/// pointers below are everything OPad reads from tosu, so a tosu bump checks
+/// each of them still exists.
 pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
     let root: serde_json::Value = serde_json::from_str(json_str).ok()?;
     // Reject payloads that are not v2 state frames
@@ -232,6 +238,17 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     };
+    let as_num = |v: Option<f64>| v.map_or(SourceValue::Clear, SourceValue::Number);
+    let as_text = |v: Option<String>| v.map_or(SourceValue::Clear, SourceValue::Text);
+
+    // Read once, used in several places below
+    let title = text("/beatmap/title");
+    let artist = text("/beatmap/artist");
+    let difficulty = text("/beatmap/version");
+    let mods_name = text("/play/mods/name");
+    let state_name = text("/state/name");
+    let player = text("/play/playerName");
+    let profile_name = text("/profile/name");
     // The play's mods by acronym. tosu sends the acronyms as an array next
     // to the joined name, and lazer's are not all two letters ("SV2"), so the
     // name is only split when the array is missing (D8-06)
@@ -241,30 +258,49 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
                 .and_then(|a| a.as_str())
                 .is_some_and(|a| a.eq_ignore_ascii_case(acronym))
         }),
-        None => has_mod(text("/play/mods/name").as_deref().unwrap_or(""), acronym),
+        None => has_mod(mods_name.as_deref().unwrap_or(""), acronym),
     };
-    let as_num = |v: Option<f64>| v.map_or(SourceValue::Clear, SourceValue::Number);
-    let as_text = |v: Option<String>| v.map_or(SourceValue::Clear, SourceValue::Text);
 
     let live = num("/beatmap/time/live");
-    let first = num("/beatmap/time/firstObject");
-    let last = num("/beatmap/time/lastObject");
+    let clock = match (
+        live,
+        num("/beatmap/time/firstObject"),
+        num("/beatmap/time/lastObject"),
+    ) {
+        (Some(live_ms), Some(first_object_ms), Some(last_object_ms))
+            if last_object_ms > first_object_ms =>
+        {
+            Some(SongClock {
+                live_ms,
+                first_object_ms,
+                last_object_ms,
+                // DT 1.5, HT 0.75, or a custom rate; 1 when tosu omits it
+                rate: num("/play/mods/rate")
+                    .filter(|r| r.is_finite() && *r > 0.0)
+                    .unwrap_or(1.0),
+            })
+        }
+        _ => None,
+    };
     // Progress between the first and last hit object, matching osu!'s own progress bar
-    let (elapsed, remaining, length, progress) = match (live, first, last) {
-        (Some(live), Some(first), Some(last)) if last > first => (
-            Some((live - first).max(0.0)),
-            Some((last - live).max(0.0)),
-            Some(last - first),
-            Some(((live - first) / (last - first)).clamp(0.0, 1.0)),
-        ),
-        _ => (None, None, None, None),
+    let (elapsed, remaining, length, progress) = match &clock {
+        Some(c) => {
+            let (live, first, last) = (c.live_ms, c.first_object_ms, c.last_object_ms);
+            (
+                Some((live - first).max(0.0)),
+                Some((last - live).max(0.0)),
+                Some(last - first),
+                Some(((live - first) / (last - first)).clamp(0.0, 1.0)),
+            )
+        }
+        None => (None, None, None, None),
     };
 
     let values = vec![
-        (src::MAP_TITLE, as_text(text("/beatmap/title"))),
-        (src::MAP_ARTIST, as_text(text("/beatmap/artist"))),
+        (src::MAP_TITLE, as_text(title.clone())),
+        (src::MAP_ARTIST, as_text(artist.clone())),
         (src::MAP_MAPPER, as_text(text("/beatmap/mapper"))),
-        (src::MAP_DIFFICULTY, as_text(text("/beatmap/version"))),
+        (src::MAP_DIFFICULTY, as_text(difficulty.clone())),
         (src::MAP_STATUS, as_text(text("/beatmap/status/name"))),
         (src::MAP_STARS, as_num(num("/beatmap/stats/stars/total"))),
         (
@@ -314,8 +350,8 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
             src::PLAY_HEALTH,
             as_num(num("/play/healthBar/normal").map(|h| (h / 100.0).clamp(0.0, 1.0))),
         ),
-        (src::PLAY_MODS, as_text(text("/play/mods/name"))),
-        (src::PLAY_PLAYER, as_text(text("/play/playerName"))),
+        (src::PLAY_MODS, as_text(mods_name.clone())),
+        (src::PLAY_PLAYER, as_text(player.clone())),
         (
             src::PLAY_FAILED,
             as_num(
@@ -324,7 +360,7 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
                     .map(f64::from),
             ),
         ),
-        (src::PROFILE_NAME, as_text(text("/profile/name"))),
+        (src::PROFILE_NAME, as_text(profile_name.clone())),
         (
             src::PROFILE_RANK,
             as_num(num("/profile/globalRank").filter(|r| *r > 0.0)),
@@ -344,28 +380,28 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
         (src::SESSION_PLAYCOUNT, as_num(num("/session/playCount"))),
         (
             src::GAME_STATE,
-            as_text(text("/state/name").map(|s| friendly_state(&s))),
+            as_text(state_name.as_deref().map(friendly_state)),
         ),
         (src::STATUS_OSU, SourceValue::Number(1.0)),
     ];
 
     let beatmap = BeatmapRef {
-        title: text("/beatmap/title").unwrap_or_default(),
-        artist: text("/beatmap/artist").unwrap_or_default(),
-        difficulty: text("/beatmap/version").unwrap_or_default(),
+        title: title.clone().unwrap_or_default(),
+        artist: artist.unwrap_or_default(),
+        difficulty: difficulty.unwrap_or_default(),
         beatmap_id: root
             .pointer("/beatmap/id")
             .and_then(|v| v.as_i64())
             .filter(|id| *id > 0),
         checksum: text("/beatmap/checksum"),
         ruleset: text("/play/mode/name").or_else(|| text("/beatmap/mode/name")),
-        mods: text("/play/mods/name"),
+        mods: mods_name.clone(),
     };
 
     Some(GameplayTelemetry {
         // tosu state 2 = play
         is_playing: state_num == 2,
-        title: text("/beatmap/title").unwrap_or_default(),
+        title: title.unwrap_or_default(),
         live_time_ms: live.unwrap_or(0.0),
         values,
         beatmap,
@@ -381,30 +417,15 @@ pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
         // the keys themselves and Relax taps for the player: none of those
         // presses are the player's either. (Autopilot leaves the tapping to
         // the player, so it counts.)
-        other_player: match (text("/play/playerName"), text("/profile/name")) {
+        other_player: match (&player, &profile_name) {
             (Some(player), Some(me)) => !player.trim().eq_ignore_ascii_case(me.trim()),
             _ => false,
         } || ["AT", "CN", "RX"].iter().any(|m| mod_on(m)),
         // tosu's results screen has its own rank; the play's is the fallback
-        results_grade: (text("/state/name").as_deref() == Some("resultScreen"))
+        results_grade: (state_name.as_deref() == Some("resultScreen"))
             .then(|| text("/resultsScreen/rank").or_else(|| text("/play/rank/current")))
             .flatten(),
-        clock: match (live, first, last) {
-            (Some(live_ms), Some(first_object_ms), Some(last_object_ms))
-                if last_object_ms > first_object_ms =>
-            {
-                Some(SongClock {
-                    live_ms,
-                    first_object_ms,
-                    last_object_ms,
-                    // DT 1.5, HT 0.75, or a custom rate; 1 when tosu omits it
-                    rate: num("/play/mods/rate")
-                        .filter(|r| r.is_finite() && *r > 0.0)
-                        .unwrap_or(1.0),
-                })
-            }
-            _ => None,
-        },
+        clock,
     })
 }
 
@@ -1274,6 +1295,13 @@ mod tests {
             .find(|(s, _)| *s == source)
             .expect("source present")
             .1
+    }
+
+    /// tosu answers this before osu! is read: not a state frame, so nothing
+    #[test]
+    fn a_not_ready_frame_is_no_telemetry() {
+        assert!(parse_tosu_v2_json(r#"{"error":"not_ready"}"#).is_none());
+        assert!(parse_tosu_v2_json("not json").is_none());
     }
 
     #[test]

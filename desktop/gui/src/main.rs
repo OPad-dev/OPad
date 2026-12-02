@@ -341,6 +341,9 @@ pub struct App {
     /// The window is open but minimised: the Keys page's live view stops
     minimized: bool,
     tray: Option<tray::TrayHandle>,
+    /// What the tray was last given: a status that shows the same is not
+    /// pushed again (each push is a task and, on Linux, a D-Bus update)
+    tray_shown: Option<tray::TrayStatus>,
     tray_available: Option<bool>,
     /// The window was closed while the tray was still being probed: it is
     /// hidden for now, and the app exits if the probe finds no tray
@@ -715,6 +718,7 @@ impl App {
             maximized: false,
             minimized: false,
             tray: None,
+            tray_shown: None,
             tray_available: None,
             exit_if_no_tray: false,
             start_hidden,
@@ -998,24 +1002,39 @@ impl App {
             || self.firmware_modal.is_some()
     }
 
-    fn update_tray(&self) {
-        if let Some(handle) = &self.tray {
-            tray::update(
-                handle,
-                tray::TrayStatus {
-                    daemon_online: self.daemon_online,
-                    device_connected: self.device_connected,
-                    incompatible: self.incompatible.is_some(),
-                    last_sync_error: self.last_sync_error.clone(),
-                    is_playing_or_cooldown: matches!(
-                        self.mode,
-                        RuntimeMode::Playing | RuntimeMode::Cooldown
-                    ),
-                    tosu_connected: self.tosu_connected,
-                    total_presses: pages::total_presses(self),
-                    mode: pages::mode_words(self.mode).to_string(),
-                },
-            );
+    fn tray_status(&self) -> tray::TrayStatus {
+        tray::TrayStatus {
+            daemon_online: self.daemon_online,
+            device_connected: self.device_connected,
+            incompatible: self.incompatible.is_some(),
+            last_sync_error: self.last_sync_error.clone(),
+            is_playing_or_cooldown: matches!(
+                self.mode,
+                RuntimeMode::Playing | RuntimeMode::Cooldown
+            ),
+            tosu_connected: self.tosu_connected,
+            total_presses: pages::total_presses(self),
+            mode: pages::mode_words(self.mode).to_string(),
+        }
+    }
+
+    /// The tray's status if it differs from what the tray shows, now noted
+    /// as shown
+    fn tray_status_changed(&mut self) -> Option<tray::TrayStatus> {
+        let status = self.tray_status();
+        if self.tray_shown.as_ref() == Some(&status) {
+            return None;
+        }
+        self.tray_shown = Some(status.clone());
+        Some(status)
+    }
+
+    fn update_tray(&mut self) {
+        if self.tray.is_none() {
+            return;
+        }
+        if let (Some(status), Some(handle)) = (self.tray_status_changed(), &self.tray) {
+            tray::update(handle, status);
         }
     }
 
@@ -2352,6 +2371,8 @@ impl App {
             Message::Tray(event) => match event {
                 tray::TrayEvent::Started(handle) => {
                     self.tray = Some(handle);
+                    // A new tray shows nothing yet
+                    self.tray_shown = None;
                     self.tray_available = Some(true);
                     self.exit_if_no_tray = false;
                     // A late tray (retried in tray::stream): a --tray start
@@ -4664,6 +4685,16 @@ mod tests {
         let shown = app.updates.as_ref().expect("the update state is taken");
         assert!(shown.restart_required);
         assert_eq!(shown.channel, "beta");
+    }
+
+    #[tokio::test]
+    async fn the_tray_is_given_a_status_only_when_it_changes() {
+        let (mut app, _) = App::new(true, None);
+        assert!(app.tray_status_changed().is_some(), "the first one");
+        assert!(app.tray_status_changed().is_none(), "the same again");
+        app.daemon_online = !app.daemon_online;
+        assert!(app.tray_status_changed().is_some());
+        assert!(app.tray_status_changed().is_none());
     }
 
     #[test]

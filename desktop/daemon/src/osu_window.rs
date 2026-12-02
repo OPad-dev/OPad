@@ -21,8 +21,9 @@ pub fn watch() -> watch::Receiver<bool> {
     let spawned = std::thread::Builder::new()
         .name("osu-window".into())
         .spawn(move || {
+            let mut finder = Finder::default();
             while !tx.is_closed() {
-                let active = osu_active();
+                let active = finder.osu_active();
                 tx.send_if_modified(|current| {
                     let changed = *current != active;
                     *current = active;
@@ -53,18 +54,48 @@ pub fn is_osu_exe(path: &str) -> bool {
         .is_some_and(|file| file.eq_ignore_ascii_case("osu!.exe"))
 }
 
+/// What the check keeps between two looks
+#[derive(Default)]
+struct Finder {
+    /// Linux: `/proc/<pid>` of the lazer found last
+    #[cfg(target_os = "linux")]
+    lazer: Option<std::path::PathBuf>,
+}
+
+impl Finder {
+    #[cfg(target_os = "linux")]
+    fn osu_active(&mut self) -> bool {
+        lazer_running(std::path::Path::new("/proc"), &mut self.lazer)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn osu_active(&mut self) -> bool {
+        osu_active()
+    }
+}
+
+/// Whether lazer runs, by the process names under `proc_root`. The process
+/// found last (`remembered`) is read alone while it is still lazer, so the
+/// whole process list is read only while none runs.
 #[cfg(target_os = "linux")]
-fn osu_active() -> bool {
-    let Ok(dir) = std::fs::read_dir("/proc") else {
-        return false;
-    };
-    dir.flatten().any(|entry| {
-        let is_pid = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
-        is_pid && std::fs::read(entry.path().join("comm")).is_ok_and(|c| is_lazer_comm(&c))
-    })
+fn lazer_running(proc_root: &std::path::Path, remembered: &mut Option<std::path::PathBuf>) -> bool {
+    let is_lazer =
+        |dir: &std::path::Path| std::fs::read(dir.join("comm")).is_ok_and(|c| is_lazer_comm(&c));
+    if remembered.as_deref().is_some_and(is_lazer) {
+        return true;
+    }
+    *remembered = std::fs::read_dir(proc_root).ok().and_then(|dir| {
+        dir.flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .map(|entry| entry.path())
+            .find(|path| is_lazer(path))
+    });
+    remembered.is_some()
 }
 
 #[cfg(windows)]
@@ -119,6 +150,34 @@ mod tests {
         assert!(!is_lazer_comm(b"tosu\n"));
         assert!(!is_lazer_comm(b"osu!.exe\n"));
         assert!(!is_lazer_comm(b"osu\n"));
+    }
+
+    /// The process found last is looked at alone until it is gone; only then
+    /// is every process listed again
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_found_lazer_is_followed_by_its_pid() {
+        let root = tempfile::tempdir().unwrap();
+        let proc_dir = |pid: &str, comm: &str| {
+            let dir = root.path().join(pid);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("comm"), comm).unwrap();
+        };
+        proc_dir("1", "systemd\n");
+        proc_dir("4242", "osu!\n");
+        std::fs::create_dir_all(root.path().join("self")).unwrap();
+
+        let mut remembered = None;
+        assert!(lazer_running(root.path(), &mut remembered));
+        assert_eq!(remembered, Some(root.path().join("4242")));
+        // Another lazer appearing is not looked for while this one runs
+        proc_dir("5000", "osu!\n");
+        std::fs::remove_dir_all(root.path().join("5000")).unwrap();
+        assert!(lazer_running(root.path(), &mut remembered));
+        // Gone: a full look finds nothing and forgets it
+        std::fs::remove_dir_all(root.path().join("4242")).unwrap();
+        assert!(!lazer_running(root.path(), &mut remembered));
+        assert_eq!(remembered, None);
     }
 
     #[test]

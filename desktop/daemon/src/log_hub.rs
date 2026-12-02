@@ -7,6 +7,22 @@ use tracing_subscriber::layer::Context;
 use tracing_subscriber::Layer;
 
 const LOG_HUB_CAPACITY: usize = 2000;
+/// The longest message kept: a tosu line or a pad message has no limit of
+/// its own, and 2000 of them stay in memory
+const MAX_MESSAGE_BYTES: usize = 4096;
+
+/// `message`, cut to [`MAX_MESSAGE_BYTES`] on a character boundary
+fn capped(mut message: String) -> String {
+    if message.len() > MAX_MESSAGE_BYTES {
+        let mut end = MAX_MESSAGE_BYTES;
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        message.truncate(end);
+        message.push('…');
+    }
+    message
+}
 
 #[derive(Debug)]
 struct LogHubInner {
@@ -50,10 +66,13 @@ impl LogHub {
             inner.entries.pop_front();
         }
 
-        let cutoff = chrono::Local::now() - chrono::Duration::hours(24);
-        inner.entries.retain(|e| e.ts >= cutoff);
-
-        let entry = LogEntry::new(seq, source, level, target, message);
+        let entry = LogEntry::new(seq, source, level, target, capped(message.into()));
+        // Oldest first, so the expired ones are at the front: no scan of
+        // every entry for each line
+        let cutoff = entry.ts - chrono::Duration::hours(24);
+        while inner.entries.front().is_some_and(|e| e.ts < cutoff) {
+            inner.entries.pop_front();
+        }
         inner.entries.push_back(entry);
     }
 
@@ -228,5 +247,23 @@ mod tests {
         // Level is a floor
         let (info_up, _) = hub.get_matching_entries(Some(95), 100, Some(LogLevel::Info), None);
         assert_eq!(info_up.len(), 5);
+    }
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    /// A tosu line or pad message has no length limit of its own: the hub
+    /// keeps the start of a long one, on a character boundary
+    #[test]
+    fn a_long_message_is_cut() {
+        let hub = LogHub::new();
+        hub.push(LogSource::Tosu, LogLevel::Info, "tosu", "é".repeat(5000));
+        hub.push(LogSource::Tosu, LogLevel::Info, "tosu", "short");
+        let (entries, _) = hub.get_entries(None, 10);
+        assert!(entries[0].message.len() <= MAX_MESSAGE_BYTES + "…".len());
+        assert!(entries[0].message.ends_with('…'));
+        assert_eq!(entries[1].message, "short");
     }
 }

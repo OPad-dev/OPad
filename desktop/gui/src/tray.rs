@@ -36,7 +36,7 @@ pub enum TrayEvent {
 }
 
 /// What the tray's status lines and tooltip show
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrayStatus {
     pub daemon_online: bool,
     pub device_connected: bool,

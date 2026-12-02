@@ -34,7 +34,9 @@ pub fn load_or_create(storage: &Arc<Mutex<Option<Storage>>>) -> Option<String> {
             let id = uuid::Uuid::new_v4().to_string();
             match storage.set_app_state(INSTALL_ID_KEY, &id) {
                 Ok(()) => {
-                    info!("Generated this install's identity: {}", id);
+                    // Not the id itself: it is the pad's owner token, and
+                    // logs get pasted into issues
+                    info!("Generated this install's identity");
                     Some(id)
                 }
                 Err(e) => {
