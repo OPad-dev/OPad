@@ -11,8 +11,12 @@
 //   asset_pack_header_t   at 0
 //   asset_pack_entry_t    entry_count of them, right after the header
 //   entry data            each at its entry's offset (from the pack start)
-// header.crc32 covers every byte after the header up to pack_size, so a pack
-// cut short by an interrupted write reads as absent, never as half a pack.
+// header.crc32 covers every byte after the header up to pack_size, for the
+// tools. The firmware does not check it: that reads the whole pack through
+// the flash cache core 0 shares, at boot, for a cost nobody has measured
+// (review F6-02, F6-13). It checks the header, the table and every entry's
+// bounds instead, so a pack cut short by an interrupted write can show
+// broken or black frames but is never read outside its partition.
 //
 // Entry data by kind:
 //   ASSET_KIND_GIF    a GIF file as is
@@ -81,17 +85,13 @@ typedef struct {
 } asset_pack_t;
 
 /*
- * Map the pack in `part` and check its header and table (not the CRC: see
- * asset_pack_verify). ESP_ERR_NOT_FOUND when the partition or a pack is not
+ * Map the pack in `part` and check its header and table (not the CRC).
+ * ESP_ERR_NOT_FOUND when the partition or a pack is not
  * there, ESP_ERR_INVALID_SIZE / ESP_ERR_INVALID_VERSION when it is not one this
  * firmware reads. The mapping stays for the life of the firmware. Not on the
  * keypress path; call from core 1.
  */
 esp_err_t asset_pack_open(asset_part_t part, asset_pack_t *out);
-
-// CRC of the whole pack against its header: reads every byte, so it takes a
-// while on a full partition. ESP_ERR_INVALID_CRC when they differ.
-esp_err_t asset_pack_verify(const asset_pack_t *pack);
 
 // The data of entry i, or NULL when i is out of range
 const uint8_t *asset_pack_data(const asset_pack_t *pack, uint16_t i);

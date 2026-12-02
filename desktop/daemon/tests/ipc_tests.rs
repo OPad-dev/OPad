@@ -1624,5 +1624,10 @@ async fn pad_tools_are_refused_during_a_map_and_on_a_guarded_pad() {
     )
     .await;
     assert!(matches!(resp, IpcResponse::EasterEggTriggered), "{resp:?}");
-    assert_eq!(*device.pad_tools.lock(), vec!["detect_pin", "data_update"]);
+    // The egg's own animation id (F6-06), after source 67 for firmware
+    // predating it, which then drops the unknown animation behind the egg
+    assert_eq!(
+        *device.pad_tools.lock(),
+        vec!["detect_pin", "data_update", "easter_egg"]
+    );
 }

@@ -142,6 +142,13 @@ impl DeviceLink for MockDeviceLink {
         Ok(())
     }
 
+    async fn play_animation(&self, animation: u32, _grade: &str) -> Result<(), DeviceError> {
+        if animation == opad_model::result_anim::EASTER_EGG {
+            self.pad_tools.lock().push("easter_egg");
+        }
+        Ok(())
+    }
+
     async fn send_counter_sync_key3(
         &self,
         counters: &CounterState,

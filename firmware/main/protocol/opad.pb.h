@@ -461,7 +461,10 @@ typedef struct _opad_LayoutAck {
  results screen. The pad ignores it during a map and stops it the moment a
  map starts. 0 stops the one playing; 1..127 are built in (up to
  HelloAck.builtin_animations); 128 + n is reserved for uploaded animations,
- one slot per trigger, which a pad without that slot plays as built-in 1. */
+ one slot per trigger, which a pad without that slot plays as built-in 1.
+ 127 is not a result animation: it plays the "67" easter egg, in IDLE only
+ (firmware predating it played the egg on DataUpdate source 67, and plays
+ 127 as built-in 1). */
 typedef struct _opad_PlayAnimation {
     uint32_t animation;
     char grade[4]; /* "SS", "S", "A", ... as tosu names it: what the built-ins draw */

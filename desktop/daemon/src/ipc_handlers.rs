@@ -1659,8 +1659,16 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if let Some(refused) = refuse_pad_tool(state) {
                 return refused;
             }
+            // Firmware predating the egg's animation id (F6-06) plays it on
+            // DataUpdate source 67, and then drops the unknown animation
+            // that follows, because the egg is already up. Newer firmware
+            // ignores the number (source 67 is a text source) and plays the
+            // egg from the animation id, in IDLE only.
             let _ = device
                 .send_data_update(&[(67, opad_model::ui_source::SourceValue::Number(67.0))])
+                .await;
+            let _ = device
+                .play_animation(opad_model::result_anim::EASTER_EGG, "")
                 .await;
             IpcResponse::EasterEggTriggered
         }

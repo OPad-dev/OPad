@@ -187,7 +187,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | `DataUpdate` | anfitrión → teclado | Solo los valores de datos de la interfaz que cambiaron (`DataValue`: id de `source` más `number`, `text` o `clear`), como mucho 32 por mensaje. El anfitrión reenvía todos los valores tras una reconexión. |
 | `SetLayout` → `LayoutAck` | anfitrión → teclado → anfitrión | Un diseño de pantalla: `screen`, `background` (`0xRRGGBB`), como mucho 32 `UiWidget`. |
 | `reset_layout` | anfitrión → teclado | Devuelve ese id de pantalla a su diseño integrado. |
-| `PlayAnimation` | anfitrión → teclado | `animation` (`0` detiene, `1`–`127` integradas, `128 + n` reservadas para subidas) con una cadena `grade`. Se ignora durante un mapa y se detiene cuando empieza uno. |
+| `PlayAnimation` | anfitrión → teclado | `animation` (`0` detiene, `1`–`126` integradas, `127` el easter egg del "67", solo en `IDLE`, `128 + n` reservadas para subidas) con una cadena `grade`. Se ignora durante un mapa y se detiene cuando empieza uno. |
 | `GameplayDisplayState` | anfitrión → teclado | Sigue en el esquema. El daemon actual nunca lo envía y el firmware actual lo ignora. |
 <!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/protocol.c#handle_host_message -->
 

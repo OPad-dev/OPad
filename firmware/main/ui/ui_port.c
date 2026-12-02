@@ -53,19 +53,21 @@ static uint32_t ui_tick_ms(void)
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
-static void rebuild_screen(uint8_t screen)
+// False when LVGL is out of memory: the screen on show stays as it was
+static bool rebuild_screen(uint8_t screen)
 {
     lv_obj_t *old = s_screens[screen];
     lv_obj_t *fresh = ui_screen_create(&s_layouts[screen]);
     if (!fresh) {
         ESP_LOGE(TAG, "Failed to build screen %u", screen);
-        return;
+        return false;
     }
     s_screens[screen] = fresh;
     if (s_active_screen == screen) {
         lv_screen_load(fresh);
     }
     ui_screen_delete(old);
+    return true;
 }
 
 static void update_pad_sources(int64_t now_us)
@@ -307,10 +309,16 @@ esp_err_t ui_init(void)
 
     ui_data_init();
     for (int s = 0; s < UI_SCREEN_COUNT; s++) {
-        if (!ui_store_load(s, &s_layouts[s])) {
+        bool stored = ui_store_load(s, &s_layouts[s]);
+        if (!stored) {
             s_layouts[s] = *ui_default_layout(s);
         }
-        rebuild_screen(s);
+        if (!rebuild_screen(s) && stored) {
+            // A stored layout too large for LVGL's memory: the built-in one,
+            // rather than a headless pad on every boot
+            s_layouts[s] = *ui_default_layout(s);
+            rebuild_screen(s);
+        }
     }
     if (s_screens[UI_SCREEN_IDLE] == NULL) {
         // Out of LVGL memory: fall back to headless rather than load a NULL screen
@@ -430,17 +438,25 @@ bool ui_set_layout(uint8_t screen, const ui_layout_t *layout, char *err, size_t 
     if (!ui_layout_validate(layout, err, err_len)) {
         return false;
     }
+    EXT_RAM_BSS_ATTR static ui_layout_t previous;  // ~2 KB, under the LVGL lock
     lvgl_port_lock(0);
+    previous = s_layouts[screen];
     s_layouts[screen] = *layout;
-    rebuild_screen(screen);
+    bool built = rebuild_screen(screen);
+    if (!built) {
+        // The old screen is still up: keep the layout it was built from, so
+        // nothing stores a layout the pad cannot show
+        s_layouts[screen] = previous;
+        snprintf(err, err_len, "out of display memory");
+    }
     lvgl_port_unlock();
-    return true;
+    return built;
 }
 
 void ui_trigger_easter_egg(void)
 {
     if (!s_ui_ok) return;
-    // From the host (DataUpdate source 67, FREAKY67): never during or around a map
+    // From the host (PlayAnimation UI_ANIM_EASTER_EGG, FREAKY67): never during or around a map
     if (runtime_get_state() != OPAD_STATE_IDLE) return;
     lvgl_port_lock(0);
     play_easter_egg();

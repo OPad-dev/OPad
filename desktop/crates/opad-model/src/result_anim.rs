@@ -14,6 +14,9 @@ pub const POP: u32 = 1;
 pub const DROP: u32 = 2;
 pub const BURST: u32 = 3;
 pub const CUSTOM_BASE: u32 = 128;
+/// Not a result animation: the "67" easter egg (`UI_ANIM_EASTER_EGG`). Never
+/// listed or stored; firmware predating it plays it as an unknown built-in.
+pub const EASTER_EGG: u32 = 127;
 
 /// The built-ins as the app lists them, in id order
 pub const BUILTINS: &[(u32, &str)] = &[(POP, "Pop"), (DROP, "Drop"), (BURST, "Burst")];

@@ -26,6 +26,9 @@ typedef enum {
 
 #define UI_ANIM_BUILTIN_COUNT 3
 #define UI_ANIM_CUSTOM_BASE 128
+// Not a result animation: the "67" easter egg (ui_trigger_easter_egg), IDLE
+// only. Firmware predating it plays it as an unknown built-in (UI_ANIM_POP).
+#define UI_ANIM_EASTER_EGG 127
 
 /** Length of every built-in animation */
 #define UI_ANIM_DURATION_MS 2600

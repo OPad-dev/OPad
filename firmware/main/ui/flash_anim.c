@@ -11,6 +11,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
+#include "esp_lvgl_port.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -28,7 +29,10 @@ static const char *TAG = "flash_anim";
  * the tearing showed.) After each piece a NOP command waits for it: the panel
  * IO finishes queued pixels before it sends a command. LVGL's own "pixels
  * sent" callback still sees those transfers; with LVGL not drawing, it has
- * nothing to do. One clip plays at a time, always on core 1.
+ * nothing to do. Clips play on core 1; the boot clip, the update loop and
+ * the ROM-flash clip share one decoder pool and frame buffer, so each frame
+ * is decoded and sent under s_decoder (two players at once, e.g. a ROM flash
+ * asked for during an update, interleave whole frames, never tables).
  */
 #define SCREEN_W 320
 #define SCREEN_H 240
@@ -68,6 +72,7 @@ static uint16_t *s_frame;  // SCREEN_W x SCREEN_H, big-endian RGB565, PSRAM
 static uint16_t *s_push;   // SCREEN_W x PUSH_LINES, internal DMA RAM
 static uint8_t *s_work;
 static bool s_send_failed;
+static SemaphoreHandle_t s_decoder;  // s_work, s_frame and s_push, one frame at a time
 
 static TaskHandle_t s_task;        // the update loop
 static bool s_started;             // flash_anim_start drew frame 0
@@ -123,16 +128,18 @@ static bool draw_frame(const clip_t *c, uint32_t i)
 
     jpeg_src_t src = {c->data + start, end - start};
     JDEC jd;
+    xSemaphoreTake(s_decoder, portMAX_DELAY);
     JRESULT rc = jd_prepare(&jd, jpeg_in, s_work, JPEG_WORK_SIZE, &src);
     if (rc == JDR_OK && (jd.width != SCREEN_W || jd.height != SCREEN_H)) {
         rc = JDR_FMT3;
     }
     if (rc == JDR_OK) rc = jd_decomp(&jd, jpeg_out, 0);
+    if (rc == JDR_OK) push_frame();
+    xSemaphoreGive(s_decoder);
     if (rc != JDR_OK) {
         ESP_LOGW(TAG, "%s frame %lu: TJpgDec error %d", c->e->name, (unsigned long)i, rc);
         return false;
     }
-    push_frame();
     return true;
 }
 
@@ -158,7 +165,8 @@ static bool prepare(void)
     s_frame = heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_push = heap_caps_malloc(SCREEN_W * PUSH_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     s_work = heap_caps_malloc(JPEG_WORK_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!s_panel || !s_io || !s_frame || !s_push || !s_work) {
+    if (!s_decoder) s_decoder = xSemaphoreCreateMutex();
+    if (!s_panel || !s_io || !s_frame || !s_push || !s_work || !s_decoder) {
         ESP_LOGE(TAG, "No display or no memory for the animations");
         heap_caps_free(s_frame);
         heap_caps_free(s_push);
@@ -207,15 +215,18 @@ static uint32_t play(const clip_t *c, uint32_t first, uint32_t rounds, int64_t m
     return last;
 }
 
-// LVGL draws again, everything at once
+// LVGL draws again, everything at once. The port's own lock, not ui_lock():
+// LVGL is up once a clip plays, but ui_lock() refuses until ui_init has
+// finished, and a boot clip shorter than ui_init would then leave drawing
+// off for good (review F6-04). If ui_init is still building screens this
+// waits for it.
 static void hand_back_to_lvgl(void)
 {
-    if (ui_lock()) {
-        lv_display_enable_invalidation(NULL, true);
-        lv_obj_invalidate(lv_screen_active());
-        lv_obj_invalidate(lv_layer_top());
-        ui_unlock();
-    }
+    lvgl_port_lock(0);
+    lv_display_enable_invalidation(NULL, true);
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+    lvgl_port_unlock();
 }
 
 // ---- ROM bootloader flash -----------------------------------------------------------

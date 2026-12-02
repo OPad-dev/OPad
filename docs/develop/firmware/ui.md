@@ -41,7 +41,7 @@ The screen is optional: if `ui_init()` fails the pad logs `DIAG_EVENT_LCD_INIT_F
   - triggers the easter egg when a map ends with PP ending in 67. One thing plays on top at a time: the egg replaces a result animation, and none starts while it plays;
   - `update_sleep()`: after `sleep_s` without activity (default 600 s) disables invalidation and sleeps the panel; activity wakes it and restores brightness;
   - while awake, `update_pad_sources()`: lifetime and per-map counts of the two game-key cards (`game_keys_slots`), an 80 ms key-flash hold so a tap is visible, totals, 1 s rolling KPS, PC/tosu status (clears daemon-sourced values when the port closes), uptime, and clock/date once a minute after the host has set the time.
-- **Protocol-side API**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignored during a map), `ui_trigger_easter_egg()` (`FREAKY67`, DataUpdate source 67; only in Idle) take the LVGL lock from the protocol task; `ui_lock()` / `ui_unlock()` batch several updates and return false when headless.
+- **Protocol-side API**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignored during a map), `ui_trigger_easter_egg()` (`FREAKY67`, `PlayAnimation` id 127; only in Idle) take the LVGL lock from the protocol task; `ui_lock()` / `ui_unlock()` batch several updates and return false when headless.
 
 ## Memory Placement
 
@@ -73,7 +73,7 @@ The button uses `he_cal_button.c` (down and up inside it, excursion under 30 px)
 
 ## Asset Packs and the Flash Animation (`asset_pack.c`, `flash_anim.c`)
 
-The `assets` (OPad's, 5 MB) and `user` (the owner's, 6.8 MB) partitions each hold one asset pack: a 64-byte header with a CRC32 of the rest, a table of 64-byte entries (name, GIF or MJPEG, size, frame count, time per frame) and their data. `scripts/build_asset_pack.py` writes a pack and checks each asset on the PC first: an MJPEG must be baseline JPEG (SOF0), which TJpgDec decodes; a 4:4:4 one it refuses (`JDR_FMT3`) shows black. `opadctl flash --full` writes `opad-assets.bin` and `opad-user.bin` when they are next to the app image. <!-- src: /firmware/main/assets/asset_pack.h, /scripts/build_asset_pack.py, /desktop/cli/src/main.rs#resolve_flash_set -->
+The `assets` (OPad's, 5 MB) and `user` (the owner's, 6.8 MB) partitions each hold one asset pack: a 64-byte header with a CRC32 of the rest (for the tools: the pad checks only the header, table and entry bounds, so a torn pack can show broken frames but is never read outside its partition), a table of 64-byte entries (name, GIF or MJPEG, size, frame count, time per frame) and their data. `scripts/build_asset_pack.py` writes a pack and checks each asset on the PC first: an MJPEG must be baseline JPEG (SOF0), which TJpgDec decodes; a 4:4:4 one it refuses (`JDR_FMT3`) shows black. `opadctl flash --full` writes `opad-assets.bin` and `opad-user.bin` when they are next to the app image. <!-- src: /firmware/main/assets/asset_pack.h, /scripts/build_asset_pack.py, /desktop/cli/src/main.rs#resolve_flash_set -->
 
 `asset_pack_open()` maps a pack with `esp_partition_mmap()` and reads it through the flash cache, never with `esp_flash_read()`, which turns the cache off on both cores and would stall the keys. A missing, erased or unreadable pack is reported as absent, and everything that uses one carries on without it. <!-- src: /firmware/main/assets/asset_pack.c -->
 

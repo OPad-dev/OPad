@@ -187,7 +187,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | `DataUpdate` | host → pad | Changed UI data values only (`DataValue`: `source` id plus `number`, `text` or `clear`), at most 32 per message. The host resends all values after a reconnect. |
 | `SetLayout` → `LayoutAck` | host → pad → host | A screen layout: `screen`, `background` (`0xRRGGBB`), at most 32 `UiWidget`s. |
 | `reset_layout` | host → pad | Returns the screen id to its built-in layout. |
-| `PlayAnimation` | host → pad | `animation` (`0` stops, `1`–`127` built in, `128 + n` reserved for uploads) with a `grade` string. Ignored during a map, and stopped when one starts. |
+| `PlayAnimation` | host → pad | `animation` (`0` stops, `1`–`126` built in, `127` the "67" easter egg in `IDLE` only, `128 + n` reserved for uploads) with a `grade` string. Ignored during a map, and stopped when one starts. |
 | `GameplayDisplayState` | host → pad | Still in the schema. The current daemon never sends it and the current firmware ignores it. |
 <!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/protocol.c#handle_host_message -->
 

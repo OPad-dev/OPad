@@ -969,10 +969,6 @@ static void handle_host_message(const opad_HostToDevice *msg)
         }
         for (pb_size_t i = 0; i < du->values_count; i++) {
             const opad_DataValue *v = &du->values[i];
-            if (v->source == 67) {
-                ui_trigger_easter_egg(); // the LVGL lock is recursive
-                continue;
-            }
             if (v->source > UINT8_MAX) {
                 continue;
             }
@@ -1033,7 +1029,9 @@ static void handle_host_message(const opad_HostToDevice *msg)
     case opad_HostToDevice_play_animation_tag: {
         // The host sends it on the results screen; a map that has started since wins
         const opad_PlayAnimation *pa = &msg->payload.play_animation;
-        if (runtime_get_state() != OPAD_STATE_PLAYING) {
+        if (pa->animation == UI_ANIM_EASTER_EGG) {
+            ui_trigger_easter_egg();  // IDLE only, checked there
+        } else if (runtime_get_state() != OPAD_STATE_PLAYING) {
             ui_play_animation(pa->animation <= UINT8_MAX ? (uint8_t)pa->animation : UI_ANIM_POP,
                               pa->grade);
         }

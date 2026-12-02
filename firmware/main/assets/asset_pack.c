@@ -3,7 +3,6 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_partition.h"
-#include "esp_rom_crc.h"
 
 static const char *TAG = "assets";
 
@@ -83,14 +82,6 @@ esp_err_t asset_pack_open(asset_part_t part, asset_pack_t *out)
     ESP_LOGI(TAG, "%s: pack \"%.16s\", %u entries, %lu bytes", p->label, h.label, h.entry_count,
              (unsigned long)h.pack_size);
     return ESP_OK;
-}
-
-esp_err_t asset_pack_verify(const asset_pack_t *pack)
-{
-    if (!pack->base) return ESP_ERR_INVALID_STATE;
-    const asset_pack_header_t *h = pack->header;
-    uint32_t crc = esp_rom_crc32_le(0, pack->base + h->header_size, h->pack_size - h->header_size);
-    return crc == h->crc32 ? ESP_OK : ESP_ERR_INVALID_CRC;
 }
 
 const uint8_t *asset_pack_data(const asset_pack_t *pack, uint16_t i)
