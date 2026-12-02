@@ -205,8 +205,11 @@ fn decode_frame<M: Message + Default>(
     }
 }
 
-/// Encodes a HostToDevice message in the current (marked) framing.
-pub fn encode_host_message(msg: &proto::HostToDevice) -> Result<Vec<u8>, ProtocolError> {
+/// Encodes a HostToDevice message in the current (marked) framing. The
+/// helpers under `cfg(test)` serve this crate's tests: the app sends through
+/// [`encode_host_message_as`] and reads through [`decode_device_message_framed`].
+#[cfg(test)]
+fn encode_host_message(msg: &proto::HostToDevice) -> Result<Vec<u8>, ProtocolError> {
     encode_frame(msg, Framing::Marked)
 }
 
@@ -219,12 +222,14 @@ pub fn encode_host_message_as(
 }
 
 /// Encodes a DeviceToHost message in the current (marked) framing.
-pub fn encode_device_message(msg: &proto::DeviceToHost) -> Result<Vec<u8>, ProtocolError> {
+#[cfg(test)]
+fn encode_device_message(msg: &proto::DeviceToHost) -> Result<Vec<u8>, ProtocolError> {
     encode_frame(msg, Framing::Marked)
 }
 
 /// Encodes a DeviceToHost message in the given framing.
-pub fn encode_device_message_as(
+#[cfg(test)]
+fn encode_device_message_as(
     msg: &proto::DeviceToHost,
     framing: Framing,
 ) -> Result<Vec<u8>, ProtocolError> {
@@ -238,14 +243,19 @@ pub fn encode_device_message_as(
 /// frame, Ok(None) when more data is needed, and Err for a frame whose payload
 /// did not decode; the buffer has been advanced past it, so calling again
 /// continues with the next frame.
-pub fn decode_device_message(
-    buf: &mut BytesMut,
-) -> Result<Option<proto::DeviceToHost>, ProtocolError> {
+#[cfg(test)]
+fn decode_device_message(buf: &mut BytesMut) -> Result<Option<proto::DeviceToHost>, ProtocolError> {
     Ok(decode_frame(buf, None)?.map(|(m, _)| m))
 }
 
-/// Like [`decode_device_message`], also reporting the frame's framing.
-/// `accept` limits it to one framing once the pad's is known; `None` takes both.
+/// Attempts to decode one DeviceToHost message, in either framing, from the
+/// incoming stream buffer, and reports the frame's framing. `accept` limits
+/// it to one framing once the pad's is known; `None` takes both.
+///
+/// Garbage before a frame is discarded. Returns Ok(Some(..)) for a complete
+/// frame, Ok(None) when more data is needed, and Err for a frame whose
+/// payload did not decode; the buffer has been advanced past it, so calling
+/// again continues with the next frame.
 pub fn decode_device_message_framed(
     buf: &mut BytesMut,
     accept: Option<Framing>,
@@ -254,10 +264,9 @@ pub fn decode_device_message_framed(
 }
 
 /// Attempts to decode one HostToDevice message, in either framing.
-/// Same contract as [`decode_device_message`].
-pub fn decode_host_message(
-    buf: &mut BytesMut,
-) -> Result<Option<proto::HostToDevice>, ProtocolError> {
+/// Same contract as [`decode_device_message_framed`].
+#[cfg(test)]
+fn decode_host_message(buf: &mut BytesMut) -> Result<Option<proto::HostToDevice>, ProtocolError> {
     Ok(decode_frame(buf, None)?.map(|(m, _)| m))
 }
 

@@ -471,4 +471,26 @@ mod tests {
             ]
         );
     }
+
+    /// A V3 pad logs Key 3 as K3: it is judged as its own key
+    #[test]
+    fn key_three_is_followed_too() {
+        let mut j = Judge::default();
+        let e = feed(
+            &mut j,
+            &[
+                &format!("{T}he.edge  [   1000 ms] K3 DOWN A>P raw+168 act+140"),
+                &format!("{T}he.edge  [   1003 ms] K3 UP P>R raw+20 act+140"),
+            ],
+        );
+        assert_eq!(e[0], HeMonitorEvent::Press { key: 3 });
+        assert!(matches!(
+            e[1],
+            HeMonitorEvent::Found {
+                key: 3,
+                finding: HeFinding::Short { ms: 3 },
+                ..
+            }
+        ));
+    }
 }

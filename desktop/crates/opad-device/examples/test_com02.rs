@@ -1,8 +1,6 @@
 use bytes::BytesMut;
 use opad_protocol::proto::{self, host_to_device::Payload, HostToDevice};
-use opad_protocol::{
-    decode_device_message_framed, encode_host_message, encode_host_message_as, Framing,
-};
+use opad_protocol::{decode_device_message_framed, encode_host_message_as, Framing};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
@@ -118,7 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::sleep(Duration::from_millis(200));
 
     println!("Phase 4: Sending valid Hello envelope to verify recovery...");
-    let encoded = encode_host_message(&hello_msg(101, false))?;
+    let encoded = encode_host_message_as(&hello_msg(101, false), Framing::Marked)?;
     port.write_all(&encoded)?;
     port.flush()?;
 

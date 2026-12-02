@@ -969,7 +969,7 @@ fn key_feel(app: &App) -> Element<'_, Message> {
             row![button(text("Calibrate").size(14))
                 .padding([8, 18])
                 .style(theme::primary)
-                .on_press(Message::OpenCalibration)],
+                .on_press(Message::Open(crate::Target::CALIBRATION))],
         ]
         .spacing(12)
         .into();
@@ -985,7 +985,7 @@ fn key_feel(app: &App) -> Element<'_, Message> {
             Space::new().width(Length::Fill),
             button(text("Recalibrate").size(13))
                 .style(theme::secondary)
-                .on_press(Message::OpenCalibration),
+                .on_press(Message::Open(crate::Target::CALIBRATION)),
         ]
         .spacing(10)
         .align_y(Alignment::Center),

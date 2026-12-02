@@ -356,12 +356,12 @@ pub fn pad(app: &App) -> Element<'_, Message> {
                 button(text(format!("Update to {v}")).size(13))
                     .padding([3, 10])
                     .style(theme::primary)
-                    .on_press(Message::OpenUpdates)
+                    .on_press(Message::Open(crate::Target::UPDATES))
             ),
             _ => button(text("Updates").size(13))
                 .padding([3, 10])
                 .style(theme::secondary)
-                .on_press(Message::OpenUpdates)
+                .on_press(Message::Open(crate::Target::UPDATES))
                 .into(),
         },
     ]
@@ -645,13 +645,7 @@ pub fn logs(app: &App) -> Element<'_, Message> {
 
     let filter_row = row![severity_filters, Space::new().width(16), source_filters].spacing(10);
 
-    let visible_entries: Vec<_> = app
-        .logs
-        .iter()
-        .filter(|e| app.log_visible_after_clear(e))
-        .filter(|e| app.log_filter_level.is_none_or(|l| e.level >= l))
-        .filter(|e| app.log_filter_source.is_none_or(|s| e.source == s))
-        .collect();
+    let mut visible_entries: Vec<_> = app.visible_logs().collect();
 
     let action_row = row![
         button(text("Clear").size(13))
@@ -686,34 +680,21 @@ pub fn logs(app: &App) -> Element<'_, Message> {
     .spacing(8)
     .align_y(Alignment::Center);
 
-    let rendered_items: Vec<Element<'_, Message>> = if app.log_auto_scroll {
-        visible_entries
-            .into_iter()
-            .rev()
-            .map(|e| {
-                let color = match e.level {
-                    LogLevel::Error => theme::RED,
-                    LogLevel::Warn => theme::YELLOW,
-                    LogLevel::Debug => theme::MUTED,
-                    LogLevel::Info => theme::WHITE,
-                };
-                text(e.format_line()).size(13).color(color).into()
-            })
-            .collect()
-    } else {
-        visible_entries
-            .into_iter()
-            .map(|e| {
-                let color = match e.level {
-                    LogLevel::Error => theme::RED,
-                    LogLevel::Warn => theme::YELLOW,
-                    LogLevel::Debug => theme::MUTED,
-                    LogLevel::Info => theme::WHITE,
-                };
-                text(e.format_line()).size(13).color(color).into()
-            })
-            .collect()
-    };
+    if app.log_auto_scroll {
+        visible_entries.reverse();
+    }
+    let rendered_items: Vec<Element<'_, Message>> = visible_entries
+        .into_iter()
+        .map(|e| {
+            let color = match e.level {
+                LogLevel::Error => theme::RED,
+                LogLevel::Warn => theme::YELLOW,
+                LogLevel::Debug => theme::MUTED,
+                LogLevel::Info => theme::WHITE,
+            };
+            text(e.format_line()).size(13).color(color).into()
+        })
+        .collect();
 
     let lines = column(rendered_items).spacing(4);
 
@@ -770,28 +751,48 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
                 text(format!("{i}"))
                     .size(15)
                     .font(theme::FONT_BOLD)
-                    .color(if filled {
-                        Color::WHITE
-                    } else {
-                        Color::from_rgb8(150, 150, 150)
-                    }),
+                    .color(if filled { Color::WHITE } else { theme::MUTED }),
             )
             .width(44)
             .height(44)
             .align_x(Alignment::Center)
             .align_y(Alignment::Center)
             .style(move |_| container::Style {
-                background: Some(if filled {
-                    Color::from_rgb8(230, 70, 130).into()
-                } else {
-                    Color::from_rgb8(45, 45, 55).into()
-                }),
+                background: Some(if filled { theme::PINK } else { theme::BORDER }.into()),
                 border: iced::border::rounded(6),
                 ..Default::default()
             })
             .into()
         }))
         .spacing(10)
+    };
+    let sensor_reading = || match progress {
+        Some(p) if p.raw_value > 0 => text(format!("Sensor reading: {}", p.raw_value))
+            .size(12)
+            .color(theme::MUTED),
+        _ => text(""),
+    };
+    // Steps 2-4: one key pressed 5 times
+    let press_step = |step: u32, key: u32| {
+        let done = progress.map(|p| p.presses_done).unwrap_or(0);
+        card(
+            column![
+                text(format!("Step {step}: press Key {key} 5 times"))
+                    .size(16)
+                    .font(theme::FONT_BOLD),
+                muted(format!(
+                    "Press Key {key} all the way down and let go, slowly, 5 times."
+                ))
+                .size(14),
+                progress_boxes(done),
+                text(format!("{done} of 5")).size(14),
+                sensor_reading(),
+                row![button(text("Cancel").size(13))
+                    .style(theme::danger)
+                    .on_press(Message::CancelCalibration),],
+            ]
+            .spacing(14),
+        )
     };
 
     let body = match stage {
@@ -827,7 +828,7 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
             .spacing(14);
 
             if let Some(msg) = &app.cal_status_msg {
-                col = col.push(text(msg).size(13).color(Color::from_rgb8(230, 180, 50)));
+                col = col.push(text(msg).size(13).color(theme::YELLOW));
             }
 
             let start_btn = button(
@@ -866,110 +867,16 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
                 text("Step 1: keys at rest").size(16).font(theme::FONT_BOLD),
                 muted("Take your fingers off the keys and do not touch the pad.").size(14),
                 text("Measuring…").size(14),
-                if let Some(p) = progress {
-                    if p.raw_value > 0 {
-                        text(format!("Sensor reading: {}", p.raw_value))
-                            .size(12)
-                            .color(theme::MUTED)
-                    } else {
-                        text("")
-                    }
-                } else {
-                    text("")
-                },
+                sensor_reading(),
                 row![button(text("Cancel").size(13))
                     .style(theme::danger)
                     .on_press(Message::CancelCalibration),],
             ]
             .spacing(14),
         ),
-        opad_model::HeCalStage::Key1 => card(
-            column![
-                text("Step 2: press Key 1 5 times")
-                    .size(16)
-                    .font(theme::FONT_BOLD),
-                muted("Press Key 1 all the way down and let go, slowly, 5 times.").size(14),
-                progress_boxes(progress.map(|p| p.presses_done).unwrap_or(0)),
-                text(format!(
-                    "{} of 5",
-                    progress.map(|p| p.presses_done).unwrap_or(0)
-                ))
-                .size(14),
-                if let Some(p) = progress {
-                    if p.raw_value > 0 {
-                        text(format!("Sensor reading: {}", p.raw_value))
-                            .size(12)
-                            .color(theme::MUTED)
-                    } else {
-                        text("")
-                    }
-                } else {
-                    text("")
-                },
-                row![button(text("Cancel").size(13))
-                    .style(theme::danger)
-                    .on_press(Message::CancelCalibration),],
-            ]
-            .spacing(14),
-        ),
-        opad_model::HeCalStage::Key2 => card(
-            column![
-                text("Step 3: press Key 2 5 times")
-                    .size(16)
-                    .font(theme::FONT_BOLD),
-                muted("Press Key 2 all the way down and let go, slowly, 5 times.").size(14),
-                progress_boxes(progress.map(|p| p.presses_done).unwrap_or(0)),
-                text(format!(
-                    "{} of 5",
-                    progress.map(|p| p.presses_done).unwrap_or(0)
-                ))
-                .size(14),
-                if let Some(p) = progress {
-                    if p.raw_value > 0 {
-                        text(format!("Sensor reading: {}", p.raw_value))
-                            .size(12)
-                            .color(theme::MUTED)
-                    } else {
-                        text("")
-                    }
-                } else {
-                    text("")
-                },
-                row![button(text("Cancel").size(13))
-                    .style(theme::danger)
-                    .on_press(Message::CancelCalibration),],
-            ]
-            .spacing(14),
-        ),
-        opad_model::HeCalStage::Key3 => card(
-            column![
-                text("Step 4: press Key 3 5 times")
-                    .size(16)
-                    .font(theme::FONT_BOLD),
-                muted("Press Key 3 all the way down and let go, slowly, 5 times.").size(14),
-                progress_boxes(progress.map(|p| p.presses_done).unwrap_or(0)),
-                text(format!(
-                    "{} of 5",
-                    progress.map(|p| p.presses_done).unwrap_or(0)
-                ))
-                .size(14),
-                if let Some(p) = progress {
-                    if p.raw_value > 0 {
-                        text(format!("Sensor reading: {}", p.raw_value))
-                            .size(12)
-                            .color(theme::MUTED)
-                    } else {
-                        text("")
-                    }
-                } else {
-                    text("")
-                },
-                row![button(text("Cancel").size(13))
-                    .style(theme::danger)
-                    .on_press(Message::CancelCalibration),],
-            ]
-            .spacing(14),
-        ),
+        opad_model::HeCalStage::Key1 => press_step(2, 1),
+        opad_model::HeCalStage::Key2 => press_step(3, 2),
+        opad_model::HeCalStage::Key3 => press_step(4, 3),
         opad_model::HeCalStage::Unknown(_) => card(
             column![
                 text("Calibrating").size(16).font(theme::FONT_BOLD),

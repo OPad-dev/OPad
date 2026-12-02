@@ -379,7 +379,6 @@ async fn test_playing_cooldown_playing_no_sync() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "Test Map".to_string(),
             values: Vec::new(),
         },
         now,
@@ -397,7 +396,6 @@ async fn test_playing_cooldown_playing_no_sync() {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: "Test Map".to_string(),
             values: Vec::new(),
         },
         now + Duration::from_secs(1),
@@ -416,7 +414,6 @@ async fn test_playing_cooldown_playing_no_sync() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 500.0,
-            title: "Test Map 2".to_string(),
             values: Vec::new(),
         },
         now + Duration::from_secs(3),
@@ -450,7 +447,6 @@ async fn test_playing_cooldown_sync_idle_exactly_one_sync() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "Test Map".to_string(),
             values: Vec::new(),
         },
         now,
@@ -467,7 +463,6 @@ async fn test_playing_cooldown_sync_idle_exactly_one_sync() {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: "Test Map".to_string(),
             values: Vec::new(),
         },
         t_cooldown,
@@ -505,12 +500,7 @@ async fn test_playing_cooldown_sync_idle_exactly_one_sync() {
         map_key2: 0,
     };
     let actions = controller.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: true,
-            counters: synced.clone(),
-            time_str: Some("2026-09-13T00:00:00Z".to_string()),
-            error: None,
-        },
+        RuntimeEvent::SyncCompleted(Ok((synced.clone(), "2026-09-13T00:00:00Z".to_string()))),
         t_expired + Duration::from_millis(100),
     );
     assert_eq!(controller.state.mode, RuntimeMode::Idle);
@@ -1774,7 +1764,6 @@ async fn test_late_sync_result_does_not_leave_playing() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "Map".to_string(),
             values: Vec::new(),
         },
         now,
@@ -1782,16 +1771,14 @@ async fn test_late_sync_result_does_not_leave_playing() {
 
     for success in [true, false] {
         let actions = controller.on_event(
-            RuntimeEvent::SyncCompleted {
-                success,
-                counters: controller.state.counters.clone(),
-                time_str: None,
-                error: if success {
-                    None
-                } else {
-                    Some("not idle".to_string())
-                },
-            },
+            RuntimeEvent::SyncCompleted(if success {
+                Ok((
+                    controller.state.counters.clone(),
+                    "2026-01-01T00:00:00Z".to_string(),
+                ))
+            } else {
+                Err("not idle".to_string())
+            }),
             now,
         );
         assert_eq!(controller.state.mode, RuntimeMode::Playing);
@@ -1814,12 +1801,7 @@ async fn test_failed_sync_returns_to_idle() {
     );
     controller.state.mode = RuntimeMode::Sync;
     let actions = controller.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: false,
-            counters: CounterState::default(),
-            time_str: None,
-            error: Some("Device not in IDLE state within 3s timeout".to_string()),
-        },
+        RuntimeEvent::SyncCompleted(Err("Device not in IDLE state within 3s timeout".to_string())),
         now,
     );
     assert_eq!(controller.state.mode, RuntimeMode::Idle);
@@ -2064,7 +2046,6 @@ async fn test_replug_during_play_keeps_the_state_machine_and_write_guard() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "Hotplug Map".to_string(),
             values: Vec::new(),
         },
         now,
@@ -2119,7 +2100,6 @@ async fn test_replug_during_play_keeps_the_state_machine_and_write_guard() {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: String::new(),
             values: Vec::new(),
         },
         now,
@@ -2749,7 +2729,6 @@ fn play_a_session(start: Instant) -> (RuntimeController, Instant) {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "A Map".to_string(),
             values: Vec::new(),
         },
         start,
@@ -2764,7 +2743,6 @@ fn play_a_session(start: Instant) -> (RuntimeController, Instant) {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: "A Map".to_string(),
             values: Vec::new(),
         },
         ended,
@@ -2780,12 +2758,10 @@ fn play_a_session(start: Instant) -> (RuntimeController, Instant) {
     assert!(!actions.contains(&RuntimeAction::WriteAutoBackup));
 
     let _ = controller.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: true,
-            counters: CounterState::default(),
-            time_str: Some("2026-09-17T00:00:00Z".to_string()),
-            error: None,
-        },
+        RuntimeEvent::SyncCompleted(Ok((
+            CounterState::default(),
+            "2026-09-17T00:00:00Z".to_string(),
+        ))),
         synced,
     );
     assert_eq!(controller.state.mode, RuntimeMode::Idle);
@@ -2839,7 +2815,6 @@ async fn backup_never_fires_during_a_map_or_a_cooldown() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "A Map".to_string(),
             values: Vec::new(),
         },
         start,
@@ -2868,7 +2843,6 @@ async fn backup_never_fires_during_a_map_or_a_cooldown() {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: "A Map".to_string(),
             values: Vec::new(),
         },
         ended,
@@ -2900,7 +2874,6 @@ async fn a_map_starting_inside_the_window_cancels_the_pending_backup() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 500.0,
-            title: "The Next Map".to_string(),
             values: Vec::new(),
         },
         next_map,
@@ -2926,7 +2899,6 @@ async fn a_map_starting_inside_the_window_cancels_the_pending_backup() {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: "The Next Map".to_string(),
             values: Vec::new(),
         },
         ended,
@@ -2934,12 +2906,10 @@ async fn a_map_starting_inside_the_window_cancels_the_pending_backup() {
     let synced2 = ended + COOLDOWN_DURATION;
     let _ = controller.on_event(RuntimeEvent::Tick(synced2), synced2);
     let _ = controller.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: true,
-            counters: CounterState::default(),
-            time_str: None,
-            error: None,
-        },
+        RuntimeEvent::SyncCompleted(Ok((
+            CounterState::default(),
+            "2026-01-01T00:00:00Z".to_string(),
+        ))),
         synced2,
     );
     let due = synced2 + Duration::from_secs(20);
@@ -2962,12 +2932,10 @@ async fn the_periodic_idle_sync_does_not_arm_a_backup() {
         start,
     );
     let _ = controller.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: true,
-            counters: CounterState::default(),
-            time_str: None,
-            error: None,
-        },
+        RuntimeEvent::SyncCompleted(Ok((
+            CounterState::default(),
+            "2026-01-01T00:00:00Z".to_string(),
+        ))),
         start,
     );
     assert_eq!(controller.backup_deadline, None);
@@ -3000,7 +2968,6 @@ async fn a_failed_post_play_sync_still_gets_a_backup() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "A Map".to_string(),
             values: Vec::new(),
         },
         start,
@@ -3015,7 +2982,6 @@ async fn a_failed_post_play_sync_still_gets_a_backup() {
             results_grade: None,
             is_playing: false,
             live_time_ms: 0.0,
-            title: "A Map".to_string(),
             values: Vec::new(),
         },
         ended,
@@ -3023,12 +2989,7 @@ async fn a_failed_post_play_sync_still_gets_a_backup() {
     let synced = ended + COOLDOWN_DURATION;
     let _ = controller.on_event(RuntimeEvent::Tick(synced), synced);
     let _ = controller.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: false,
-            counters: CounterState::default(),
-            time_str: None,
-            error: Some("the pad went away".to_string()),
-        },
+        RuntimeEvent::SyncCompleted(Err("the pad went away".to_string())),
         synced,
     );
     let due = synced + Duration::from_secs(20);
@@ -3312,7 +3273,6 @@ fn a_map_played_on_a_foreign_pad_ends_without_a_sync() {
         results_grade: None,
         is_playing: playing,
         live_time_ms: 1000.0,
-        title: String::new(),
         values: Vec::new(),
     };
     controller.on_event(play(true), now);
@@ -3356,7 +3316,6 @@ fn a_map_played_on_our_pad_still_ends_in_a_sync() {
         results_grade: None,
         is_playing: playing,
         live_time_ms: 1000.0,
-        title: String::new(),
         values: Vec::new(),
     };
     controller.on_event(play(true), now);
@@ -3741,18 +3700,12 @@ async fn a_failed_sync_leaves_the_pads_counters_in_memory() {
         "SQLite keeps the reconciled row"
     );
 
-    // The failure event, carrying the shared counters as main.rs now does
-    let counters_now = daemon_state.lock().counters.clone();
+    // The failure event carries no counters: the shared ones stay
     opad_daemon::runtime::apply_event(
         &mut controller,
         &daemon_state,
         &pending_ops,
-        RuntimeEvent::SyncCompleted {
-            success: false,
-            counters: counters_now,
-            time_str: None,
-            error: Some("rejected".into()),
-        },
+        RuntimeEvent::SyncCompleted(Err("rejected".into())),
         now,
     );
     assert_eq!(daemon_state.lock().counters, on_pad);
@@ -4209,7 +4162,6 @@ fn screen(playing: bool, results_grade: Option<&str>, other_player: bool) -> Run
         results_grade: results_grade.map(str::to_string),
         is_playing: playing,
         live_time_ms: 1000.0,
-        title: String::new(),
         values: Vec::new(),
     }
 }
@@ -5331,7 +5283,6 @@ async fn a_takeover_deferred_by_a_map_runs_when_the_map_ends() {
         results_grade: None,
         is_playing,
         live_time_ms: 1000.0,
-        title: "Map".to_string(),
         values: Vec::new(),
     };
     controller.on_event(telemetry(true), now);
@@ -5554,7 +5505,6 @@ async fn watching_a_replay_does_not_put_the_pad_in_a_map() {
             results_grade: None,
             is_playing: true,
             live_time_ms: 1000.0,
-            title: "Map".to_string(),
             values: Vec::new(),
         },
         now,

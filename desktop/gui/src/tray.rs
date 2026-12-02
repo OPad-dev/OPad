@@ -19,8 +19,6 @@ pub struct TrayHandle {
     inner: ksni::Handle<linux::OpadTray>,
     #[cfg(windows)]
     inner: windows::WindowsTrayHandle,
-    #[cfg(not(any(target_os = "linux", windows)))]
-    _inner: (),
 }
 
 impl std::fmt::Debug for TrayHandle {
@@ -580,23 +578,6 @@ pub fn stream() -> impl futures_util::Stream<Item = TrayEvent> {
 pub fn update(handle: &TrayHandle, status: TrayStatus) {
     handle.inner.update(status);
 }
-
-// ---------------------------------------------------------------------------
-// Fallback for unsupported platforms
-// ---------------------------------------------------------------------------
-
-#[cfg(not(any(target_os = "linux", windows)))]
-pub fn stream() -> impl futures_util::Stream<Item = TrayEvent> {
-    iced::stream::channel(
-        20,
-        |mut output: iced::futures::channel::mpsc::Sender<TrayEvent>| async move {
-            let _ = output.send(TrayEvent::Unavailable).await;
-        },
-    )
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-pub fn update(_handle: &TrayHandle, _status: TrayStatus) {}
 
 #[cfg(test)]
 mod tests {

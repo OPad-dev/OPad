@@ -1,5 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+// The app is built for Linux and Windows 10/11 only (README.md)
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("opad-gui builds for Linux and Windows only");
+
 mod chrome;
 mod designer;
 mod feed;
@@ -547,8 +551,6 @@ pub enum Message {
     Navigate(Page),
     /// A page on one of its tabs
     Open(Target),
-    /// Settings, on its Updates tab
-    OpenUpdates,
     /// The answer to "you have unsaved changes": save or discard them and
     /// go on, or stay (`None`)
     LeaveAnswer(Option<bool>),
@@ -649,7 +651,6 @@ pub enum Message {
     /// The save bar: send every unsaved pad setting, or drop them
     SavePad,
     RevertPad,
-    OpenCalibration,
     CloseCalibration,
     TogglePadDetails,
     // Actions
@@ -762,8 +763,6 @@ impl App {
             autostart_tray: platform_linux::is_gui_autostart_enabled(),
             #[cfg(windows)]
             autostart_tray: platform_windows::is_gui_autostart_enabled(),
-            #[cfg(not(any(target_os = "linux", windows)))]
-            autostart_tray: false,
             detecting_pin: None,
             config_loaded: false,
             pad_sent: None,
@@ -970,6 +969,12 @@ impl App {
         Task::perform(ipc::request(IpcRequest::GetStatus), Message::Status)
     }
 
+    /// The HID usages keys 1-3 send as saved on the pad (0 for no Key 3)
+    pub fn saved_key_usages(&self) -> [u32; 3] {
+        let c = &self.config;
+        [c.key1_hid_usage, c.key2_hid_usage, c.key3_hid_usage]
+    }
+
     /// The letters keys 1-3 send as saved on the pad ("" for no Key 3)
     pub fn saved_key_letters(&self) -> [String; 3] {
         let c = &self.config;
@@ -1016,7 +1021,6 @@ impl App {
         match message {
             Message::Navigate(page) => return self.go(page.at()),
             Message::Open(target) => return self.go(target),
-            Message::OpenUpdates => return self.go(Target::UPDATES),
             Message::LeaveAnswer(answer) => {
                 let Some(leave) = self.leave_prompt.take() else {
                     return Task::none();
@@ -1119,7 +1123,7 @@ impl App {
                         // restarts to become the new version too. Once per run.
                         self.version_fix_attempted = true;
                         let (gui, daemon) = version_mismatch(&e).unwrap_or_default();
-                        if opad_update_version_newer(&gui, &daemon) {
+                        if opad_update::version::is_newer(&gui, &daemon) {
                             tracing::info!("The daemon is still {daemon}; restarting it as {gui}");
                             return Task::perform(restart_daemon_process(), Message::DaemonStarted);
                         }
@@ -1145,6 +1149,7 @@ impl App {
             Message::UiValues(result) => {
                 if let Ok(IpcResponse::UiValues(values)) = result {
                     self.ui_values = values.into_iter().collect();
+                    self.designer.show_live_values(&self.ui_values);
                 }
             }
             Message::TapStats(result) => self.stats.received(result),
@@ -1618,13 +1623,6 @@ impl App {
                         Message::SystemdServiceInstalled,
                     );
                 }
-                #[cfg(not(any(target_os = "linux", windows)))]
-                {
-                    self.notify(
-                        Tone::Bad,
-                        "Starting the OPad service at login is not supported here.",
-                    );
-                }
             }
             Message::SystemdServiceInstalled(res) => match res {
                 Ok(()) => {
@@ -1828,10 +1826,6 @@ impl App {
                         self.fail("Starting at login could not be changed.", e);
                     }
                 }
-                #[cfg(not(any(target_os = "linux", windows)))]
-                {
-                    let _ = enabled;
-                }
             }
             Message::SelectSettingsTab(tab) => {
                 self.settings_tab = tab;
@@ -1990,20 +1984,15 @@ impl App {
                 }
             },
             Message::DiagnosticsKeyEvent { key, is_down } => {
-                let key_str = match &key {
-                    iced::keyboard::Key::Character(s) => s.to_string().to_uppercase(),
-                    iced::keyboard::Key::Named(n) => format!("{:?}", n).to_uppercase(),
-                    _ => String::new(),
-                };
                 // What the pad sends, not the Keys page's unsaved letters
                 // (D4-12); keys::key_count leaves out Key 3 on a two-key pad
-                let bound = diagnostics::watched_keys(
-                    self.saved_key_letters().each_ref().map(String::as_str),
-                    keys::key_count(self),
-                );
-                for (k, letter) in (1u8..).zip(bound) {
-                    if !letter.is_empty() && key_str == letter {
-                        self.diagnostics.handle_key_event(k, is_down);
+                let bound =
+                    diagnostics::watched_keys(self.saved_key_usages(), keys::key_count(self));
+                if let Some(usage) = diagnostics::iced_key_usage(&key) {
+                    for (k, bound) in (1u8..).zip(bound) {
+                        if bound != 0 && bound == usage {
+                            self.diagnostics.handle_key_event(k, is_down);
+                        }
                     }
                 }
             }
@@ -2034,7 +2023,6 @@ impl App {
                 return act(Action::SavePad, IpcRequest::UpdateConfig(config));
             }
             Message::RevertPad => self.revert_pad_form(),
-            Message::OpenCalibration => return self.go(Target::CALIBRATION),
             Message::CloseCalibration => {
                 self.calibrating = false;
                 return self.poll();
@@ -2293,7 +2281,14 @@ impl App {
                     self.hovered_notice = None;
                 }
             }
-            Message::Designer(msg) => return self.designer.update(msg).map(Message::Designer),
+            Message::Designer(msg) => {
+                let turned_live = matches!(msg, designer::Message::LiveData(true));
+                let task = self.designer.update(msg).map(Message::Designer);
+                if turned_live {
+                    self.designer.show_live_values(&self.ui_values);
+                }
+                return task;
+            }
 
             Message::WindowOpened(_) => return self.poll(),
             Message::CloseRequested(id) => {
@@ -2493,13 +2488,9 @@ impl App {
                     None
                 }
             }));
-            #[cfg(any(windows, target_os = "linux"))]
             subscriptions.push(
                 Subscription::run_with(
-                    diagnostics::watched_keys(
-                        self.saved_key_letters().each_ref().map(String::as_str),
-                        keys::key_count(self),
-                    ),
+                    diagnostics::watched_keys(self.saved_key_usages(), keys::key_count(self)),
                     diagnostics::switch_input_stream,
                 )
                 .map(Message::Diagnostics),
@@ -2729,7 +2720,7 @@ impl App {
                     line = line.push(
                         button(text("Open Updates").size(13))
                             .style(theme::secondary)
-                            .on_press(Message::OpenUpdates),
+                            .on_press(Message::Open(Target::UPDATES)),
                     );
                 }
                 IncompatibleFix::Wait => {}
@@ -3775,14 +3766,18 @@ impl App {
         }
     }
 
-    pub fn formatted_visible_logs(&self) -> Vec<String> {
+    /// The entries Logs shows, oldest first: after Clear, and through the
+    /// level and source filters. Copy and Save take the same ones.
+    pub fn visible_logs(&self) -> impl Iterator<Item = &LogEntry> {
         self.logs
             .iter()
             .filter(|e| self.log_visible_after_clear(e))
             .filter(|e| self.log_filter_level.is_none_or(|l| e.level >= l))
             .filter(|e| self.log_filter_source.is_none_or(|s| e.source == s))
-            .map(|e| e.format_line())
-            .collect()
+    }
+
+    pub fn formatted_visible_logs(&self) -> Vec<String> {
+        self.visible_logs().map(|e| e.format_line()).collect()
     }
 }
 
@@ -3935,11 +3930,6 @@ fn version_mismatch(error: &str) -> Option<(String, String)> {
     Some((client.to_string(), daemon))
 }
 
-/// Whether version `a` is newer than `b` (release order, rc before final)
-fn opad_update_version_newer(a: &str, b: &str) -> bool {
-    opad_update::version::is_newer(a, b)
-}
-
 /// Starts this GUI again from its file on disk, which an update replaced,
 /// and ends this one. With the window hidden it comes back to the tray.
 /// Left by Restart OPad, so the copy that starts next opens its window
@@ -4040,8 +4030,6 @@ async fn restart_daemon_process() -> Result<(), String> {
     tokio::task::spawn_blocking(move || platform_windows::restart_daemon(&exe, kill))
         .await
         .map_err(|e| format!("Failed to restart opad-daemon: {}", e))??;
-    #[cfg(not(any(target_os = "linux", windows)))]
-    let _ = exe;
     Ok(())
 }
 
@@ -4059,12 +4047,6 @@ async fn start_daemon_process() -> Result<(), String> {
     tokio::task::spawn_blocking(move || platform_windows::start_daemon(&exe))
         .await
         .map_err(|e| format!("Failed to start opad-daemon: {}", e))??;
-    #[cfg(not(any(target_os = "linux", windows)))]
-    {
-        let _ = exe;
-        return Err("Starting the daemon is not supported on this platform".to_string());
-    }
-    #[allow(unreachable_code)]
     tokio::time::sleep(Duration::from_millis(300)).await;
     Ok(())
 }
@@ -5515,7 +5497,7 @@ fn open_in_browser(url: &str) {
 
 #[cfg(test)]
 mod version_fix_tests {
-    use super::{opad_update_version_newer, version_mismatch};
+    use super::version_mismatch;
 
     #[test]
     fn the_daemons_refusal_names_both_versions() {
@@ -5528,7 +5510,7 @@ mod version_fix_tests {
             ("1.0.0-rc.7", "1.0.0-rc.6")
         );
         assert!(
-            opad_update_version_newer(&gui, &daemon),
+            opad_update::version::is_newer(&gui, &daemon),
             "the GUI restarts the daemon"
         );
         assert_eq!(

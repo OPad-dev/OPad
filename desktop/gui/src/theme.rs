@@ -116,7 +116,6 @@ pub fn banner(_theme: &Theme) -> container::Style {
     }
 }
 
-/// Colored status dot
 /// A floating notice: a card edged in the colour of how it went
 pub fn notice(tone: crate::Tone) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {

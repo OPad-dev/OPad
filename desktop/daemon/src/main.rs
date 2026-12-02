@@ -17,21 +17,12 @@ use opad_model::{CounterState, DeviceConfig, LogSource, RuntimeMode};
 use opad_storage::Storage;
 use opad_tosu::{spawn_tosu_supervisor, TosuManager};
 
-pub mod backup;
-pub mod device_actor;
-pub mod firmware_update;
-pub mod he_debug_log;
-pub mod identity;
-pub mod ipc_handlers;
-pub mod log_hub;
-pub mod osu_window;
-pub mod runtime;
-pub mod shutdown;
-pub mod sync;
-pub mod tap_stats;
-pub mod telemetry;
-pub mod tosu_choice;
-pub mod updater;
+// The modules live in the library (src/lib.rs), built once: the binary and
+// tests/ run the same code
+use opad_daemon::{
+    backup, device_actor, firmware_update, he_debug_log, identity, ipc_handlers, log_hub,
+    osu_window, runtime, shutdown, sync, tosu_choice, updater,
+};
 
 use device_actor::DeviceCommand;
 use log_hub::{LogHub, LogHubLayer};
@@ -66,12 +57,6 @@ async fn main() -> Result<()> {
     info!("Starting opad-daemon v{}", env!("CARGO_PKG_VERSION"));
 
     let socket_path = get_socket_path();
-    if opad_ipc::connect(&socket_path).await.is_ok() {
-        anyhow::bail!(
-            "Another opad-daemon instance is already running at {}",
-            socket_path.display()
-        );
-    }
     // The listener before anything is started: of two daemons starting
     // together, the one that loses exits here with nothing to leave behind,
     // not after launching a tosu that exit() would orphan (D2-05)
@@ -508,7 +493,6 @@ async fn main() -> Result<()> {
                             if success { "applied" } else { "rejected" },
                             note
                         );
-                        event_opt = Some(RuntimeEvent::DeviceLayoutAck { screen, success, message });
                     }
                     DeviceEvent::LogBatch(batch) => {
                         event_opt = Some(RuntimeEvent::DeviceLogBatch(batch));
@@ -550,7 +534,6 @@ async fn main() -> Result<()> {
                 event_opt = Some(RuntimeEvent::TosuTelemetry {
                     is_playing: telemetry.is_playing,
                     live_time_ms: telemetry.live_time_ms,
-                    title: telemetry.title,
                     values: telemetry.values,
                     beatmap: telemetry.beatmap,
                     failed: telemetry.failed,
@@ -590,22 +573,9 @@ async fn main() -> Result<()> {
 
             // 4. A background sync finished
             Some(res) = sync_done_rx.recv() => {
-                event_opt = Some(match res {
-                    Ok(counters) => RuntimeEvent::SyncCompleted {
-                        success: true,
-                        counters,
-                        time_str: Some(chrono::Utc::now().to_rfc3339()),
-                        error: None,
-                    },
-                    Err(e) => RuntimeEvent::SyncCompleted {
-                        success: false,
-                        // Unchanged by the failed sync; the shared state, not
-                        // the controller's copy from the previous event
-                        counters: daemon_state.lock().counters.clone(),
-                        time_str: None,
-                        error: Some(e),
-                    },
-                });
+                event_opt = Some(RuntimeEvent::SyncCompleted(
+                    res.map(|counters| (counters, chrono::Utc::now().to_rfc3339())),
+                ));
             }
 
             // 5. Periodic tick
@@ -809,7 +779,7 @@ async fn main() -> Result<()> {
                         );
                     }
                     RuntimeAction::RefreshTapHistory => {
-                        tap_stats::refresh_history(&storage, &daemon_state);
+                        runtime::refresh_tap_history(&storage, &daemon_state);
                     }
                     RuntimeAction::WriteAutoBackup => {
                         // Synchronous and cheap (one small JSON file), and we
@@ -917,7 +887,7 @@ fn save_tap_stats(
     if !period_saved {
         daemon_state.lock().tap.period_unsaved = true;
     }
-    tap_stats::refresh_history(storage, daemon_state);
+    runtime::refresh_tap_history(storage, daemon_state);
 }
 
 /// Level of a tosu output line (ANSI already stripped), from its wording
@@ -973,172 +943,5 @@ mod tests {
         assert_eq!(classify_tosu_line("socket error"), LogLevel::Error);
         assert_eq!(classify_tosu_line("Warn: slow memory read"), LogLevel::Warn);
         assert_eq!(classify_tosu_line("Server started"), LogLevel::Info);
-    }
-
-    use crate::ipc_handlers::handle_ipc_request;
-    use crate::runtime::DaemonState;
-    use opad_ipc::{IpcRequest, IpcResponse};
-    use opad_model::{CounterSource, DeviceInfo};
-
-    #[tokio::test]
-    async fn test_sqlite_failure_isolation() {
-        let (device_manager, _) = DeviceManager::new_dummy();
-        let device_manager = Arc::new(device_manager);
-        let log_hub = LogHub::new();
-        let pending_ops = Arc::new(Mutex::new(PendingOperations::default()));
-        let storage: Arc<Mutex<Option<Storage>>> = Arc::new(Mutex::new(None));
-
-        let daemon_state = Arc::new(Mutex::new(DaemonState {
-            mode: RuntimeMode::Idle,
-            device_connected: true,
-            device_info: Some(DeviceInfo {
-                key_count: 2,
-                input_module: Default::default(),
-                device_id: "OPAD-TEST".to_string(),
-                board_profile: "waveshare_esp32s3_touch_lcd_2".to_string(),
-                firmware_version: "1.0.0".to_string(),
-                protocol_version: 1,
-                running_partition: None,
-                he_input: false,
-                he_calibration: false,
-            }),
-            counters: CounterState {
-                device_id: "OPAD-TEST".to_string(),
-                counter_generation: 1,
-                lifetime_key1: 50,
-                lifetime_key2: 60,
-                map_key1: 0,
-                map_key2: 0,
-            },
-            counters_source: CounterSource::Device,
-            pc_counters: None,
-            esp_counters: Some(CounterState {
-                device_id: "OPAD-TEST".to_string(),
-                counter_generation: 1,
-                lifetime_key1: 50,
-                lifetime_key2: 60,
-                map_key1: 0,
-                map_key2: 0,
-            }),
-            config: DeviceConfig::default(),
-            last_sync_time: None,
-            last_sync_error: None,
-            storage_error: Some("Database permission denied".to_string()),
-            tosu_connected: false,
-            osu_active: false,
-            latency: None,
-            pending_replacement: None,
-            install_id: None,
-            pending_takeover: None,
-            foreign_pad: false,
-            nvs_restore_pending: false,
-            tap: Default::default(),
-            incompatible: None,
-            ui_values: Vec::new(),
-            custom_layouts: HashMap::new(),
-            last_backup: None,
-            he_calibration: None,
-            latest_he_progress: None,
-            key3: None,
-            pad_activity: Default::default(),
-            flash: None,
-        }));
-
-        // 1. GetStatus surfaces storage_error
-        let resp = handle_ipc_request(
-            IpcRequest::GetStatus,
-            &daemon_state,
-            &storage,
-            &*device_manager,
-            &log_hub,
-            &pending_ops,
-            None,
-        )
-        .await;
-        match resp {
-            IpcResponse::Status { storage_error, .. } => {
-                assert_eq!(
-                    storage_error,
-                    Some("Database permission denied".to_string())
-                );
-            }
-            other => panic!("Expected Status response, got {:?}", other),
-        }
-
-        // 2. Destructive/reconciliation operations rejected without SQLite
-        let resp = handle_ipc_request(
-            IpcRequest::ForceSync,
-            &daemon_state,
-            &storage,
-            &*device_manager,
-            &log_hub,
-            &pending_ops,
-            None,
-        )
-        .await;
-        assert!(matches!(resp, IpcResponse::OperationRejected { .. }));
-
-        let resp = handle_ipc_request(
-            IpcRequest::ResetCounters { confirm: true },
-            &daemon_state,
-            &storage,
-            &*device_manager,
-            &log_hub,
-            &pending_ops,
-            None,
-        )
-        .await;
-        assert!(matches!(resp, IpcResponse::OperationRejected { .. }));
-
-        let resp = handle_ipc_request(
-            IpcRequest::RestoreDeviceFromPc { confirm: true },
-            &daemon_state,
-            &storage,
-            &*device_manager,
-            &log_hub,
-            &pending_ops,
-            None,
-        )
-        .await;
-        assert!(matches!(resp, IpcResponse::OperationRejected { .. }));
-
-        let resp = handle_ipc_request(
-            IpcRequest::ImportPcFromDevice { confirm: true },
-            &daemon_state,
-            &storage,
-            &*device_manager,
-            &log_hub,
-            &pending_ops,
-            None,
-        )
-        .await;
-        assert!(matches!(resp, IpcResponse::OperationRejected { .. }));
-
-        // 3. Layouts still work in-memory
-        let resp = handle_ipc_request(
-            IpcRequest::GetLayouts,
-            &daemon_state,
-            &storage,
-            &*device_manager,
-            &log_hub,
-            &pending_ops,
-            None,
-        )
-        .await;
-        assert!(matches!(
-            resp,
-            IpcResponse::Layouts {
-                idle: None,
-                playing: None
-            }
-        ));
-
-        // 4. perform_sync does not modify ESP counters when storage is None
-        let res = perform_sync(&daemon_state, &storage, &*device_manager, &pending_ops).await;
-        assert!(res.is_err());
-        let st = daemon_state.lock();
-        assert_eq!(st.counters.lifetime_key1, 50);
-        assert_eq!(st.counters.lifetime_key2, 60);
-        assert!(st.last_sync_error.is_some());
     }
 }

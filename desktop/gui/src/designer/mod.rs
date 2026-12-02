@@ -18,7 +18,6 @@ use opad_layout::{
 };
 use opad_model::ui_source::{self, SourceValue};
 use opad_ui_preview as preview;
-use std::time::Duration;
 
 /// Preview zoom (pad pixels -> screen pixels)
 pub const SCALE: f32 = 2.0;
@@ -95,9 +94,8 @@ pub enum Message {
     CancelColor,
     SubmitColor(Color),
     Hex(ColorField, String),
+    /// Show the daemon's live values (`show_live_values`) instead of samples
     LiveData(bool),
-    PollLive,
-    LiveValues(Result<Vec<(u8, SourceValue)>, String>),
     SimulatePress(bool),
     Apply,
     ApplyBoth,
@@ -451,40 +449,10 @@ impl Designer {
             }
             Message::LiveData(on) => {
                 self.live = on;
-                if on {
-                    return Task::perform(fetch_values(), Message::LiveValues);
+                if !on {
+                    preview::set_values(preview::sample_values().iter().map(|(s, v)| (*s, v)));
                 }
-                preview::set_values(preview::sample_values().iter().map(|(s, v)| (*s, v)));
             }
-            Message::PollLive => {
-                if self.live {
-                    return Task::perform(fetch_values(), Message::LiveValues);
-                }
-                return Task::none();
-            }
-            Message::LiveValues(result) => match result {
-                Ok(values) if !values.is_empty() => {
-                    let converted: Vec<(u8, preview::Value)> = values
-                        .into_iter()
-                        .map(|(s, v)| {
-                            (
-                                s,
-                                match v {
-                                    SourceValue::Number(n) => preview::Value::Number(n),
-                                    SourceValue::Text(t) => preview::Value::Text(t),
-                                    SourceValue::Clear => preview::Value::Empty,
-                                },
-                            )
-                        })
-                        .collect();
-                    preview::set_values(converted.iter().map(|(s, v)| (*s, v)));
-                }
-                Ok(_) => {
-                    self.status =
-                        "No live data yet. Is osu! connected? Showing sample values.".into()
-                }
-                Err(e) => self.status = format!("Live data is not available: {}", e),
-            },
             Message::SimulatePress(on) => {
                 self.press = on;
                 let v = preview::Value::Number(if on { 1.0 } else { 0.0 });
@@ -674,14 +642,33 @@ impl Designer {
                 _ => None,
             }
         });
-        if self.live {
-            Subscription::batch([
-                keys,
-                iced::time::every(Duration::from_secs(1)).map(|_| Message::PollLive),
-            ])
-        } else {
-            keys
+        keys
+    }
+
+    /// The daemon's live values, as the app's feed brings them (its
+    /// `GetUiValues` watch on this page): shown while Live data is on
+    pub fn show_live_values(&mut self, values: &std::collections::HashMap<u8, SourceValue>) {
+        if !self.live {
+            return;
         }
+        if values.is_empty() {
+            self.status = "No live data yet. Is osu! connected? Showing sample values.".into();
+            return;
+        }
+        let converted: Vec<(u8, preview::Value)> = values
+            .iter()
+            .map(|(s, v)| {
+                (
+                    *s,
+                    match v {
+                        SourceValue::Number(n) => preview::Value::Number(*n),
+                        SourceValue::Text(t) => preview::Value::Text(t.clone()),
+                        SourceValue::Clear => preview::Value::Empty,
+                    },
+                )
+            })
+            .collect();
+        preview::set_values(converted.iter().map(|(s, v)| (*s, v)));
     }
 
     pub fn view(&self) -> Element<'_, Message> {
@@ -1073,13 +1060,6 @@ use crate::ipc::request as ipc;
 async fn load_layouts() -> Result<(Option<Layout>, Option<Layout>), String> {
     match ipc(IpcRequest::GetLayouts).await? {
         IpcResponse::Layouts { idle, playing } => Ok((idle, playing)),
-        other => Err(format!("unexpected response: {:?}", other)),
-    }
-}
-
-async fn fetch_values() -> Result<Vec<(u8, SourceValue)>, String> {
-    match ipc(IpcRequest::GetUiValues).await? {
-        IpcResponse::UiValues(values) => Ok(values),
         other => Err(format!("unexpected response: {:?}", other)),
     }
 }

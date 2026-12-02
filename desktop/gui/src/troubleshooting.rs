@@ -34,17 +34,9 @@ extern "system" {
     fn Beep(dwFreq: u32, dwDuration: u32) -> i32;
 }
 
-#[allow(dead_code)]
-pub fn is_key_down(vk: i32) -> bool {
-    #[cfg(windows)]
-    unsafe {
-        (GetAsyncKeyState(vk) as u16 & 0x8000) != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = vk;
-        false
-    }
+#[cfg(windows)]
+fn is_key_down(vk: i32) -> bool {
+    unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
 }
 
 /// A beep is playing: one more during it is dropped, so a chatter storm
@@ -171,83 +163,81 @@ fn play_beep_now() {
     let _ = std::io::Write::flush(&mut std::io::stdout());
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn play_chatter_beep() {}
-
 #[cfg(target_os = "linux")]
 const EVDEV_RESCAN_INTERVAL: Duration = Duration::from_secs(2);
 
+/// The keys a binding can name (HID usage page 7) that the key test knows,
+/// as (HID usage, evdev code, Windows virtual-key): letters, digits, Enter
+/// to `/`, the arrows and the modifiers. Others are not tested.
+#[rustfmt::skip]
+const KEY_TABLE: &[(u32, u16, i32)] = &[
+    (0x04, 30, 0x41), (0x05, 48, 0x42), (0x06, 46, 0x43), (0x07, 32, 0x44),
+    (0x08, 18, 0x45), (0x09, 33, 0x46), (0x0A, 34, 0x47), (0x0B, 35, 0x48),
+    (0x0C, 23, 0x49), (0x0D, 36, 0x4A), (0x0E, 37, 0x4B), (0x0F, 38, 0x4C),
+    (0x10, 50, 0x4D), (0x11, 49, 0x4E), (0x12, 24, 0x4F), (0x13, 25, 0x50),
+    (0x14, 16, 0x51), (0x15, 19, 0x52), (0x16, 31, 0x53), (0x17, 20, 0x54),
+    (0x18, 22, 0x55), (0x19, 47, 0x56), (0x1A, 17, 0x57), (0x1B, 45, 0x58),
+    (0x1C, 21, 0x59), (0x1D, 44, 0x5A),
+    // 1-9, then 0
+    (0x1E, 2, 0x31), (0x1F, 3, 0x32), (0x20, 4, 0x33), (0x21, 5, 0x34),
+    (0x22, 6, 0x35), (0x23, 7, 0x36), (0x24, 8, 0x37), (0x25, 9, 0x38),
+    (0x26, 10, 0x39), (0x27, 11, 0x30),
+    // Enter, Esc, Backspace, Tab, Space, - = [ ] \ ; ' ` , . /
+    (0x28, 28, 0x0D), (0x29, 1, 0x1B), (0x2A, 14, 0x08), (0x2B, 15, 0x09),
+    (0x2C, 57, 0x20), (0x2D, 12, 0xBD), (0x2E, 13, 0xBB), (0x2F, 26, 0xDB),
+    (0x30, 27, 0xDD), (0x31, 43, 0xDC), (0x33, 39, 0xBA), (0x34, 40, 0xDE),
+    (0x35, 41, 0xC0), (0x36, 51, 0xBC), (0x37, 52, 0xBE), (0x38, 53, 0xBF),
+    // Right, Left, Down, Up
+    (0x4F, 106, 0x27), (0x50, 105, 0x25), (0x51, 108, 0x28), (0x52, 103, 0x26),
+    // Left and right Ctrl, Shift, Alt
+    (0xE0, 29, 0xA2), (0xE1, 42, 0xA0), (0xE2, 56, 0xA4), (0xE4, 97, 0xA3),
+    (0xE5, 54, 0xA1), (0xE6, 100, 0xA5),
+];
+
+fn key_entry(usage: u32) -> Option<&'static (u32, u16, i32)> {
+    KEY_TABLE.iter().find(|(u, ..)| *u == usage)
+}
+
+/// The evdev key code of a HID usage the pad sends
 #[cfg(target_os = "linux")]
-pub fn char_to_evdev_key(s: &str) -> Option<evdev::KeyCode> {
-    let s = s.trim().to_uppercase();
-    if s.len() == 1 {
-        let c = s.chars().next()?;
-        if c.is_ascii_alphabetic() {
-            return match c {
-                'A' => Some(evdev::KeyCode::KEY_A),
-                'B' => Some(evdev::KeyCode::KEY_B),
-                'C' => Some(evdev::KeyCode::KEY_C),
-                'D' => Some(evdev::KeyCode::KEY_D),
-                'E' => Some(evdev::KeyCode::KEY_E),
-                'F' => Some(evdev::KeyCode::KEY_F),
-                'G' => Some(evdev::KeyCode::KEY_G),
-                'H' => Some(evdev::KeyCode::KEY_H),
-                'I' => Some(evdev::KeyCode::KEY_I),
-                'J' => Some(evdev::KeyCode::KEY_J),
-                'K' => Some(evdev::KeyCode::KEY_K),
-                'L' => Some(evdev::KeyCode::KEY_L),
-                'M' => Some(evdev::KeyCode::KEY_M),
-                'N' => Some(evdev::KeyCode::KEY_N),
-                'O' => Some(evdev::KeyCode::KEY_O),
-                'P' => Some(evdev::KeyCode::KEY_P),
-                'Q' => Some(evdev::KeyCode::KEY_Q),
-                'R' => Some(evdev::KeyCode::KEY_R),
-                'S' => Some(evdev::KeyCode::KEY_S),
-                'T' => Some(evdev::KeyCode::KEY_T),
-                'U' => Some(evdev::KeyCode::KEY_U),
-                'V' => Some(evdev::KeyCode::KEY_V),
-                'W' => Some(evdev::KeyCode::KEY_W),
-                'X' => Some(evdev::KeyCode::KEY_X),
-                'Y' => Some(evdev::KeyCode::KEY_Y),
-                'Z' => Some(evdev::KeyCode::KEY_Z),
-                _ => None,
-            };
-        } else if c.is_ascii_digit() {
-            return match c {
-                '0' => Some(evdev::KeyCode::KEY_0),
-                '1' => Some(evdev::KeyCode::KEY_1),
-                '2' => Some(evdev::KeyCode::KEY_2),
-                '3' => Some(evdev::KeyCode::KEY_3),
-                '4' => Some(evdev::KeyCode::KEY_4),
-                '5' => Some(evdev::KeyCode::KEY_5),
-                '6' => Some(evdev::KeyCode::KEY_6),
-                '7' => Some(evdev::KeyCode::KEY_7),
-                '8' => Some(evdev::KeyCode::KEY_8),
-                '9' => Some(evdev::KeyCode::KEY_9),
-                _ => None,
-            };
-        }
-    }
-    match s.as_str() {
-        "SPACE" => Some(evdev::KeyCode::KEY_SPACE),
-        "ENTER" | "RETURN" => Some(evdev::KeyCode::KEY_ENTER),
-        "LSHIFT" | "SHIFT" => Some(evdev::KeyCode::KEY_LEFTSHIFT),
-        "LCTRL" | "CTRL" => Some(evdev::KeyCode::KEY_LEFTCTRL),
-        "LALT" | "ALT" => Some(evdev::KeyCode::KEY_LEFTALT),
-        "ESC" | "ESCAPE" => Some(evdev::KeyCode::KEY_ESC),
-        "LEFT" => Some(evdev::KeyCode::KEY_LEFT),
-        "UP" => Some(evdev::KeyCode::KEY_UP),
-        "RIGHT" => Some(evdev::KeyCode::KEY_RIGHT),
-        "DOWN" => Some(evdev::KeyCode::KEY_DOWN),
+fn hid_usage_to_evdev(usage: u32) -> Option<evdev::KeyCode> {
+    key_entry(usage).map(|&(_, code, _)| evdev::KeyCode::new(code))
+}
+
+/// The Windows virtual-key code of a HID usage the pad sends
+#[cfg(any(windows, test))]
+fn hid_usage_to_vk(usage: u32) -> Option<i32> {
+    key_entry(usage).map(|&(.., vk)| vk)
+}
+
+/// The HID usage of a key the app's window was told about: a character, or
+/// a named key the table knows. Left and right modifiers look the same
+/// here, so they are left to the pad's own input device.
+pub fn iced_key_usage(key: &iced::keyboard::Key) -> Option<u32> {
+    use iced::keyboard::{key::Named, Key};
+    match key {
+        Key::Character(c) => opad_model::char_to_hid_usage(c),
+        Key::Named(named) => match named {
+            Named::Enter => Some(0x28),
+            Named::Escape => Some(0x29),
+            Named::Backspace => Some(0x2A),
+            Named::Tab => Some(0x2B),
+            Named::Space => Some(0x2C),
+            Named::ArrowRight => Some(0x4F),
+            Named::ArrowLeft => Some(0x50),
+            Named::ArrowDown => Some(0x51),
+            Named::ArrowUp => Some(0x52),
+            _ => None,
+        },
         _ => None,
     }
 }
 
-/// The keys the key test watches: key 3 only on a pad that has it
-pub fn watched_keys(keys: [&str; 3], key_count: usize) -> [String; 3] {
-    let [k1, k2, k3] = keys;
-    let k3 = if key_count >= 3 { k3 } else { "" };
-    [k1.to_string(), k2.to_string(), k3.to_string()]
+/// The HID usages the key test watches (0: none): key 3 only on a pad that
+/// has it
+pub fn watched_keys(usages: [u32; 3], key_count: usize) -> [u32; 3] {
+    let [k1, k2, k3] = usages;
+    [k1, k2, if key_count >= 3 { k3 } else { 0 }]
 }
 
 /// Every input device of the pad that reports one of the bound keys. Linux
@@ -298,12 +288,9 @@ fn reads_pad_keys(
 /// every few ms instead lost a 5 ms ghost tap and its 5 ms gap between two
 /// reads, so the chatter check never saw it.
 #[cfg(target_os = "linux")]
-fn linux_key_events(
-    keys: &[String; 3],
-    tx: &tokio::sync::mpsc::UnboundedSender<DiagnosticsMessage>,
-) {
+fn linux_key_events(keys: &[u32; 3], tx: &tokio::sync::mpsc::UnboundedSender<DiagnosticsMessage>) {
     use std::time::SystemTime;
-    let codes = keys.each_ref().map(|k| char_to_evdev_key(k));
+    let codes = keys.map(hid_usage_to_evdev);
     let mut devs: Vec<evdev::Device> = Vec::new();
     let mut last_scan: Option<Instant> = None;
     let mut last: [Option<bool>; 3] = [None; 3];
@@ -372,13 +359,12 @@ fn linux_key_events(
 
 /// Whether each key is down, from the global async key state
 #[cfg(windows)]
-fn switch_states(keys: &[String; 3]) -> [Option<bool>; 3] {
-    keys.each_ref().map(|k| char_to_vk(k).map(is_key_down))
+fn switch_states(keys: &[u32; 3]) -> [Option<bool>; 3] {
+    keys.map(|k| hid_usage_to_vk(k).map(is_key_down))
 }
 
 /// How often the switch tester samples the keys (Windows), or collects the
 /// pad's queued key events (Linux, each stamped with its own time)
-#[cfg(any(windows, target_os = "linux"))]
 const SWITCH_POLL_INTERVAL: Duration = Duration::from_millis(4);
 
 /// Watches the two keys on a thread of its own and yields a `KeyEvent` only
@@ -388,11 +374,10 @@ const SWITCH_POLL_INTERVAL: Duration = Duration::from_millis(4);
 /// [`SWITCH_POLL_INTERVAL`] and can miss a change shorter than that. The first
 /// reading of each key is always sent. The thread stops once the subscription
 /// is dropped.
-#[cfg(any(windows, target_os = "linux"))]
 pub fn switch_input_stream(
-    keys: &[String; 3],
+    keys: &[u32; 3],
 ) -> impl futures_util::Stream<Item = DiagnosticsMessage> {
-    let keys = keys.clone();
+    let keys = *keys;
     iced::stream::channel(
         64,
         move |mut output: iced::futures::channel::mpsc::Sender<DiagnosticsMessage>| async move {
@@ -444,30 +429,6 @@ fn cached_ptrace_access() -> opad_tosu::PtraceAccess {
     }
 }
 
-#[allow(dead_code)]
-pub fn char_to_vk(s: &str) -> Option<i32> {
-    let s = s.trim().to_uppercase();
-    if s.len() == 1 {
-        let c = s.chars().next()?;
-        if c.is_ascii_alphanumeric() {
-            return Some(c as i32);
-        }
-    }
-    match s.as_str() {
-        "SPACE" => Some(0x20),
-        "ENTER" | "RETURN" => Some(0x0D),
-        "LSHIFT" | "SHIFT" => Some(0x10),
-        "LCTRL" | "CTRL" => Some(0x11),
-        "LALT" | "ALT" => Some(0x12),
-        "ESC" | "ESCAPE" => Some(0x1B),
-        "LEFT" => Some(0x25),
-        "UP" => Some(0x26),
-        "RIGHT" => Some(0x27),
-        "DOWN" => Some(0x28),
-        _ => None,
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     #[default]
@@ -512,6 +473,46 @@ pub enum DiagnosticsMessage {
     RestartDone(Result<(), String>),
     /// From the HE debug log (he_monitor.rs)
     He(HeMonitorEvent),
+}
+
+/// Key `key`'s counts (1-3); none for a key the monitor does not know
+fn he_counts(he: &mut [HeKeyCounts; 3], key: u8) -> Option<&mut HeKeyCounts> {
+    he.get_mut(usize::from(key).checked_sub(1)?)
+}
+
+/// One count on the HE or MX monitor card: green at 0, `bad` above
+fn monitor_count<'a>(label: &'static str, v: u32, bad: iced::Color) -> Element<'a, Message> {
+    column![
+        caption(label),
+        text(v.to_string())
+            .size(18)
+            .font(theme::FONT_BOLD)
+            .color(if v > 0 { bad } else { theme::GREEN }),
+    ]
+    .width(Length::FillPortion(1))
+    .into()
+}
+
+/// One key's row on a monitor card: its name and how much was checked, then
+/// its counts
+fn monitor_row<'a, const N: usize>(
+    i: usize,
+    checked: String,
+    counts: [Element<'a, Message>; N],
+) -> Element<'a, Message> {
+    let mut line = row![column![
+        text(format!("Key {}", i + 1))
+            .size(14)
+            .font(theme::FONT_BOLD),
+        muted(checked).size(12),
+    ]
+    .width(Length::FillPortion(1))]
+    .spacing(14)
+    .align_y(Alignment::Center);
+    for count in counts {
+        line = line.push(count);
+    }
+    line.into()
 }
 
 /// What the HE monitor found for one key, this session
@@ -658,10 +659,14 @@ impl DiagnosticsState {
                 );
             }
             HeMonitorEvent::Press { key } => {
-                self.he[(key as usize - 1).min(2)].presses += 1;
+                if let Some(counts) = he_counts(&mut self.he, key) {
+                    counts.presses += 1;
+                }
             }
             HeMonitorEvent::Found { key, time, finding } => {
-                let counts = &mut self.he[(key as usize - 1).min(2)];
+                let Some(counts) = he_counts(&mut self.he, key) else {
+                    return;
+                };
                 let (severity, entry) = match finding {
                     HeFinding::Phantom { jump, frames } => {
                         counts.phantoms += 1;
@@ -1054,7 +1059,10 @@ impl DiagnosticsState {
             cards,
             summary_card,
             view_he_health(app),
-            self.view_he_monitor(app.device_info.as_ref().is_some_and(|i| i.he_calibration)),
+            self.view_he_monitor(
+                app.device_info.as_ref().is_some_and(|i| i.he_calibration),
+                crate::keys::key_count(app),
+            ),
             event_card
         ]
         .spacing(14)
@@ -1064,12 +1072,12 @@ impl DiagnosticsState {
     /// The pad's own judgement of each HE press, from the HE debug log
     /// Nothing at all unless the pad runs an HE module (`he_active`) or the
     /// debug log is live: an MX pad shows no HE card
-    fn view_he_monitor(&self, he_active: bool) -> Element<'_, Message> {
+    fn view_he_monitor(&self, he_active: bool, key_count: usize) -> Element<'_, Message> {
         let live = self
             .he_alive
             .is_some_and(|at| at.elapsed() < Duration::from_secs(3));
         if live && self.he_mx {
-            return self.view_mx_monitor();
+            return self.view_mx_monitor(key_count);
         }
         if !he_active && !live {
             return Space::new().height(0).into();
@@ -1085,33 +1093,25 @@ impl DiagnosticsState {
             .size(12)
             .color(theme::MUTED)
         };
-        let count = |label: &'static str, v: u32, bad: iced::Color| {
-            column![
-                caption(label),
-                text(v.to_string())
-                    .size(18)
-                    .font(theme::FONT_BOLD)
-                    .color(if v > 0 { bad } else { theme::GREEN }),
-            ]
-            .width(Length::FillPortion(1))
+        let key_row = |i: usize, c: &HeKeyCounts| {
+            monitor_row(
+                i,
+                format!("{} presses checked", c.presses),
+                [
+                    monitor_count("PHANTOM (JUMP)", c.phantoms, theme::RED),
+                    monitor_count("PHANTOM (< 8 ms)", c.short, theme::RED),
+                    monitor_count("DOUBLE PRESS (< 25 ms)", c.repress, theme::YELLOW),
+                ],
+            )
         };
-        let key_row = |i: usize| {
-            let c = &self.he[i];
-            row![
-                column![
-                    text(format!("Key {}", i + 1))
-                        .size(14)
-                        .font(theme::FONT_BOLD),
-                    muted(format!("{} presses checked", c.presses)).size(12),
-                ]
-                .width(Length::FillPortion(1)),
-                count("PHANTOM (JUMP)", c.phantoms, theme::RED),
-                count("PHANTOM (< 8 ms)", c.short, theme::RED),
-                count("DOUBLE PRESS (< 25 ms)", c.repress, theme::YELLOW),
-            ]
-            .spacing(14)
-            .align_y(Alignment::Center)
-        };
+        let rows = column(
+            self.he
+                .iter()
+                .take(key_count.clamp(2, 3))
+                .enumerate()
+                .map(|(i, c)| key_row(i, c)),
+        )
+        .spacing(10);
         container(
             column![
                 row![
@@ -1128,9 +1128,7 @@ impl DiagnosticsState {
                      double press is a key pressed again within 25 ms of its release. Works during maps."
                 )
                 .size(12),
-                key_row(0),
-                key_row(1),
-                key_row(2),
+                rows,
             ]
             .spacing(10),
         )
@@ -1141,35 +1139,27 @@ impl DiagnosticsState {
     }
 
     /// The MX half of the same log: taps the pad dropped, from its own pin sampler
-    fn view_mx_monitor(&self) -> Element<'_, Message> {
-        let count = |label: &'static str, v: u32, bad: iced::Color| {
-            column![
-                caption(label),
-                text(v.to_string())
-                    .size(18)
-                    .font(theme::FONT_BOLD)
-                    .color(if v > 0 { bad } else { theme::GREEN }),
-            ]
-            .width(Length::FillPortion(1))
+    fn view_mx_monitor(&self, key_count: usize) -> Element<'_, Message> {
+        let key_row = |i: usize, c: &HeKeyCounts| {
+            monitor_row(
+                i,
+                format!("{} taps sent", c.presses),
+                [
+                    monitor_count("MISSED (NOT SENT)", c.missed, theme::RED),
+                    monitor_count("STUCK (RELEASE LATE)", c.stuck, theme::RED),
+                    monitor_count("LATE (> 3 ms)", c.late, theme::YELLOW),
+                    monitor_count("GHOST TAP (< 8 ms)", c.short, theme::RED),
+                ],
+            )
         };
-        let key_row = |i: usize| {
-            let c = &self.he[i];
-            row![
-                column![
-                    text(format!("Key {}", i + 1))
-                        .size(14)
-                        .font(theme::FONT_BOLD),
-                    muted(format!("{} taps sent", c.presses)).size(12),
-                ]
-                .width(Length::FillPortion(1)),
-                count("MISSED (NOT SENT)", c.missed, theme::RED),
-                count("STUCK (RELEASE LATE)", c.stuck, theme::RED),
-                count("LATE (> 3 ms)", c.late, theme::YELLOW),
-                count("GHOST TAP (< 8 ms)", c.short, theme::RED),
-            ]
-            .spacing(14)
-            .align_y(Alignment::Center)
-        };
+        let rows = column(
+            self.he
+                .iter()
+                .take(key_count.clamp(2, 3))
+                .enumerate()
+                .map(|(i, c)| key_row(i, c)),
+        )
+        .spacing(10);
         container(
             column![
                 row![
@@ -1195,8 +1185,7 @@ impl DiagnosticsState {
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center),
-                key_row(0),
-                key_row(1),
+                rows,
             ]
             .spacing(10),
         )
@@ -1393,9 +1382,8 @@ impl DiagnosticsState {
             column![
                 text("Then press each key").size(15).font(theme::FONT_BOLD),
                 muted(if he_v3 {
-                    "The magnet test proves each sensor sees its key's magnet. Keys on a Hall \
-                     Effect V3 module need firmware that reads them; until then the pad sends \
-                     nothing for them."
+                    "The magnet test proves each sensor sees its key's magnet. Press each key \
+                     on the Key test tab: each must light its own card, on its own."
                 } else {
                     "The test proves the lines are connected, not that the switches work. Press \
                      each key on the Key test tab: Key 1 must light the left card and Key 2 \
@@ -2101,14 +2089,44 @@ mod tests {
     }
 
     #[test]
+    fn the_he_monitor_counts_key_three_apart() {
+        let mut d = DiagnosticsState::default();
+        d.handle_he_event(HeMonitorEvent::Press { key: 3 });
+        d.handle_he_event(HeMonitorEvent::Found {
+            key: 3,
+            time: "t".into(),
+            finding: HeFinding::Short { ms: 3 },
+        });
+        assert_eq!((d.he[2].presses, d.he[2].short), (1, 1));
+        assert_eq!((d.he[1].presses, d.he[1].short), (0, 0));
+    }
+
+    #[test]
     fn key_three_is_watched_only_on_a_three_key_pad() {
-        assert_eq!(
-            watched_keys(["Z", "X", "C"], 2),
-            ["Z".to_string(), "X".to_string(), String::new()]
-        );
-        assert_eq!(
-            watched_keys(["Z", "X", "C"], 3),
-            ["Z".to_string(), "X".to_string(), "C".to_string()]
-        );
+        assert_eq!(watched_keys([0x1D, 0x1B, 0x06], 2), [0x1D, 0x1B, 0]);
+        assert_eq!(watched_keys([0x1D, 0x1B, 0x06], 3), [0x1D, 0x1B, 0x06]);
+    }
+
+    /// The tester goes by the HID usage the pad sends, so a binding set by
+    /// opadctl outside the letters (Space, an arrow) is tested too
+    #[test]
+    fn bindings_are_watched_by_their_hid_usage() {
+        use iced::keyboard::{key::Named, Key};
+        assert_eq!(hid_usage_to_evdev(0x1D), Some(KeyCode::KEY_Z));
+        assert_eq!(hid_usage_to_evdev(0x04), Some(KeyCode::KEY_A));
+        assert_eq!(hid_usage_to_evdev(0x1E), Some(KeyCode::KEY_1));
+        assert_eq!(hid_usage_to_evdev(0x27), Some(KeyCode::KEY_0));
+        assert_eq!(hid_usage_to_evdev(0x2C), Some(KeyCode::KEY_SPACE));
+        assert_eq!(hid_usage_to_evdev(0x52), Some(KeyCode::KEY_UP));
+        assert_eq!(hid_usage_to_evdev(0), None);
+        assert_eq!(hid_usage_to_vk(0x1D), Some(0x5A));
+        assert_eq!(hid_usage_to_vk(0x27), Some(0x30));
+        assert_eq!(hid_usage_to_vk(0x2C), Some(0x20));
+        assert_eq!(hid_usage_to_vk(0x50), Some(0x25));
+        assert_eq!(hid_usage_to_vk(0), None);
+        assert_eq!(iced_key_usage(&Key::Character("z".into())), Some(0x1D));
+        assert_eq!(iced_key_usage(&Key::Character("7".into())), Some(0x24));
+        assert_eq!(iced_key_usage(&Key::Named(Named::Space)), Some(0x2C));
+        assert_eq!(iced_key_usage(&Key::Named(Named::F1)), None);
     }
 }

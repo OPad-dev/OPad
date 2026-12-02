@@ -9,7 +9,6 @@ pub mod osu_window;
 pub mod runtime;
 pub mod shutdown;
 pub mod sync;
-pub mod tap_stats;
 pub mod telemetry;
 pub mod tosu_choice;
 pub mod updater;

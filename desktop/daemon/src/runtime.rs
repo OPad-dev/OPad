@@ -254,16 +254,10 @@ pub enum RuntimeEvent {
         display_asleep: bool,
     },
     DeviceHeCalibrationProgress(opad_model::HeCalibrationProgress),
-    DeviceLayoutAck {
-        screen: u8,
-        success: bool,
-        message: String,
-    },
     DeviceLogBatch(proto::LogEventBatch),
     TosuTelemetry {
         is_playing: bool,
         live_time_ms: f64,
-        title: String,
         values: Vec<(u8, SourceValue)>,
         beatmap: BeatmapRef,
         failed: bool,
@@ -289,12 +283,9 @@ pub enum RuntimeEvent {
     /// osu! became active or stopped being active (`osu_window`)
     OsuActiveChanged(bool),
     Tick(Instant),
-    SyncCompleted {
-        success: bool,
-        counters: CounterState,
-        time_str: Option<String>,
-        error: Option<String>,
-    },
+    /// A background sync finished: the counters both sides now hold and
+    /// when (RFC 3339), or why it failed, which leaves the counters as they were
+    SyncCompleted(Result<(CounterState, String), String>),
     SqliteReconnected {
         config: Option<DeviceConfig>,
         layouts: Vec<(Screen, Layout)>,
@@ -1110,8 +1101,6 @@ impl RuntimeController {
                 }
             }
 
-            RuntimeEvent::DeviceLayoutAck { .. } => {}
-
             RuntimeEvent::DeviceLogBatch(batch) => {
                 for ev in batch.events {
                     match ev.event_id {
@@ -1169,7 +1158,6 @@ impl RuntimeController {
             RuntimeEvent::TosuTelemetry {
                 is_playing,
                 live_time_ms,
-                title: _,
                 values,
                 beatmap,
                 failed,
@@ -1483,29 +1471,25 @@ impl RuntimeController {
                 }
             }
 
-            RuntimeEvent::SyncCompleted {
-                success,
-                counters,
-                time_str,
-                error,
-            } => {
+            RuntimeEvent::SyncCompleted(result) => {
                 // Syncs run in the background, so a map may have started meanwhile:
                 // never pull the mode out of PLAYING/COOLDOWN or re-enable writes there
-                if success {
-                    self.state.counters = counters.clone();
-                    self.state.pc_counters = Some(counters.clone());
-                    self.state.esp_counters = Some(counters.clone());
-                    self.state.last_sync_time = time_str;
-                    self.state.last_sync_error = None;
-                    self.state.nvs_restore_pending = false;
-                    self.last_synced_counters = Some(counters);
-                    self.last_periodic_sync = now;
-                    self.last_periodic_time_sync = now;
-                    if let Some(info) = &self.state.device_info {
-                        self.known_devices.insert(info.device_id.clone());
+                match result {
+                    Ok((counters, time)) => {
+                        self.state.counters = counters.clone();
+                        self.state.pc_counters = Some(counters.clone());
+                        self.state.esp_counters = Some(counters.clone());
+                        self.state.last_sync_time = Some(time);
+                        self.state.last_sync_error = None;
+                        self.state.nvs_restore_pending = false;
+                        self.last_synced_counters = Some(counters);
+                        self.last_periodic_sync = now;
+                        self.last_periodic_time_sync = now;
+                        if let Some(info) = &self.state.device_info {
+                            self.known_devices.insert(info.device_id.clone());
+                        }
                     }
-                } else {
-                    self.state.last_sync_error = error;
+                    Err(error) => self.state.last_sync_error = Some(error),
                 }
                 if self.state.mode == RuntimeMode::Sync {
                     self.state.mode = RuntimeMode::Idle;
@@ -1600,4 +1584,36 @@ pub fn apply_event(
         pending_ops.lock().pending_saved_config = Some(cfg);
     }
     actions
+}
+
+/// Re-reads the tap rate history (issue #2) for the configured period into the shared state. The
+/// runtime notices the new value on its next tick and sends it to the pad.
+///
+/// The two locks are never held together: the state is read, then the
+/// storage, then the state written, so this cannot deadlock against a handler
+/// that takes them in the other order.
+pub fn refresh_tap_history(
+    storage: &Arc<Mutex<Option<opad_storage::Storage>>>,
+    state: &Arc<Mutex<DaemonState>>,
+) {
+    let days = state.lock().tap.snapshot.period_days;
+    let history = {
+        let guard = storage.lock();
+        let Some(s) = guard.as_ref() else {
+            return;
+        };
+        match s.tap_history(days, chrono::Utc::now()) {
+            Ok(h) => h,
+            Err(e) => {
+                warn!("Cannot read the tap rate history: {}", e);
+                return;
+            }
+        }
+    };
+    let mut st = state.lock();
+    // The period changed while the storage was being read: that change
+    // brought its own history
+    if st.tap.snapshot.period_days == days {
+        st.tap.snapshot.history = Some(history);
+    }
 }

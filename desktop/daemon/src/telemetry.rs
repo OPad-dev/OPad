@@ -4,14 +4,10 @@ use opad_model::ui_source::SourceValue;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// Live values change constantly while playing; cap how often they go over USB
-#[allow(dead_code)]
-pub const DEFAULT_FLUSH_INTERVAL_PLAYING: Duration = Duration::from_millis(100);
-#[allow(dead_code)]
-pub const FLUSH_INTERVAL_PLAYING: Duration = DEFAULT_FLUSH_INTERVAL_PLAYING;
 pub const FLUSH_INTERVAL_IDLE: Duration = Duration::from_millis(500);
 
-/// Calculates interval between flushes based on configured Hz (clamped to 1..=30 Hz, §P2-7)
+/// Live values change constantly while playing; this caps how often they
+/// go over USB. Calculates interval between flushes based on configured Hz (clamped to 1..=30 Hz, §P2-7)
 pub fn flush_interval_playing(hz: u32) -> Duration {
     let clamped_hz = hz.clamp(1, 30);
     Duration::from_millis(1000 / clamped_hz as u64)

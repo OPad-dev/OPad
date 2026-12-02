@@ -25,7 +25,6 @@ fn frame(is_playing: bool, live_time_ms: f64, failed: bool) -> RuntimeEvent {
     RuntimeEvent::TosuTelemetry {
         is_playing,
         live_time_ms,
-        title: "Map".into(),
         values: Vec::new(),
         beatmap: BeatmapRef {
             title: "Map".into(),
@@ -88,12 +87,10 @@ fn settle(c: &mut RuntimeController, ended: Instant) -> Vec<RuntimeAction> {
     assert_eq!(c.state.mode, RuntimeMode::Sync);
     assert!(saved(&actions).is_empty(), "saved during SYNC");
     c.on_event(
-        RuntimeEvent::SyncCompleted {
-            success: true,
-            counters: CounterState::default(),
-            time_str: None,
-            error: None,
-        },
+        RuntimeEvent::SyncCompleted(Ok((
+            CounterState::default(),
+            "2026-01-01T00:00:00Z".to_string(),
+        ))),
         after_cooldown,
     );
     assert_eq!(c.state.mode, RuntimeMode::Idle);

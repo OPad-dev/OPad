@@ -464,7 +464,7 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="303a", TAG+="uaccess"
 ```
 
-Narrow `ATTRS{idVendor}=="303a"` to also match the specific PIDs the code already knows (`OPAD_APP_PID` and `ESP_ROM_BOOTLOADER_PID` in `desktop/crates/opad-device/src/lib.rs`) so the rule does not claim every Espressif device the user owns.
+Narrow `ATTRS{idVendor}=="303a"` to also match the specific PIDs the code already knows (`0x8415` in `firmware/main/usb/usb_descriptors.c`, and `ESP_ROM_BOOTLOADER_PID` in `desktop/crates/opad-device/src/lib.rs`) so the rule does not claim every Espressif device the user owns.
 
 **Acceptance.** A normal desktop user can open the pad on Debian, Fedora and Arch with no group membership change and no logout, and no other user on the machine can. Verify on all three.
 

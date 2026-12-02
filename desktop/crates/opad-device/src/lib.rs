@@ -20,13 +20,11 @@ use thiserror::Error;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, info, warn};
 
+/// The only VID OPad firmware has used: 303a:8415 today, 303a:4001 on the
+/// release candidates (firmware/main/usb/usb_descriptors.c). Discovery goes
+/// by the strings, not the PID, so both connect.
 pub const ESPRESSIF_VID: u16 = 0x303A;
-/// pid.codes open-source VID, the other one an OPad may enumerate under
-pub const PIDCODES_VID: u16 = 0x1209;
 pub use opad_model::{canonical_device_id, DEVICE_ID_PREFIX};
-/// USB PID of the OPad application firmware (TinyUSB composite device),
-/// granted by Espressif (espressif/usb-pids#491)
-pub const OPAD_APP_PID: u16 = 0x8415;
 /// USB PID of the ESP32-S3 ROM download bootloader (USB-Serial-JTAG)
 pub const ESP_ROM_BOOTLOADER_PID: u16 = 0x1001;
 
@@ -1616,7 +1614,7 @@ fn classify_port(name: &str, port_type: &SerialPortType) -> PortClass {
             if info.vid == ESPRESSIF_VID && info.pid == ESP_ROM_BOOTLOADER_PID {
                 return PortClass::Skip;
             }
-            let known_vid = info.vid == ESPRESSIF_VID || info.vid == PIDCODES_VID;
+            let known_vid = info.vid == ESPRESSIF_VID;
             let product_says = info.product.as_deref().map(|p| p.contains("OPad"));
             let serial_says = info.serial_number.as_deref().map(is_opad_device_id);
             if known_vid && (product_says == Some(true) || serial_says == Some(true)) {
@@ -2196,8 +2194,11 @@ mod tests {
     fn tier_one_needs_an_opad_vid_and_an_opad_string() {
         let by_product = usb(0x303A, 0x8415, Some("OPad ESP32-S3"), None);
         assert_eq!(classify_port("/dev/ttyACM0", &by_product), PortClass::Opad);
-        let by_serial = usb(0x1209, 0x1234, None, Some("OPAD-A1B2C3D4E5F6"));
+        let by_serial = usb(0x303A, 0x4001, None, Some("OPAD-A1B2C3D4E5F6"));
         assert_eq!(classify_port("COM7", &by_serial), PortClass::Opad);
+        // pid.codes: no OPad firmware has ever used it
+        let pidcodes = usb(0x1209, 0x1234, Some("OPad"), Some("OPAD-A1B2C3D4E5F6"));
+        assert_eq!(classify_port("COM8", &pidcodes), PortClass::Skip);
         // Another Espressif board that names itself
         let other = usb(0x303A, 0x8415, Some("TinyUSB CDC"), Some("123456"));
         assert_eq!(classify_port("/dev/ttyACM1", &other), PortClass::Skip);
