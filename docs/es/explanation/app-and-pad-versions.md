@@ -65,7 +65,7 @@ El procedimiento para añadir un campo o un mensaje está en [Cambios en el prot
 
 ## Una ruptura real: la versión mayor del protocolo
 
-Si algún día un cambio no puede hacerse añadiendo, cambia la versión mayor [`DEVICE_PROTOCOL_VERSION`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-protocol/src/lib.rs) (ahora `1`). Cuando `HelloAck.protocol_version` es distinta, [`RuntimeController::on_event()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) registra un [`IncompatibleDevice`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-model/src/lib.rs) (`firmware_version`, `protocol_version`, y los `device_id`, `board_profile` y `running_partition` que necesita una actualización de firmware) y trata el teclado como no conectado:
+Si algún día un cambio no puede hacerse añadiendo, cambia la versión mayor [`DEVICE_PROTOCOL_VERSION`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-protocol/src/lib.rs) (ahora `1`). Cuando `HelloAck.protocol_version` es distinta, [`RuntimeController::on_event()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) registra un [`IncompatibleDevice`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-model/src/device.rs) (`firmware_version`, `protocol_version`, y los `device_id`, `board_profile` y `running_partition` que necesita una actualización de firmware) y trata el teclado como no conectado:
 
 - el teclado sigue funcionando como teclado a 1000 Hz, porque la capa 1 no depende de nada de esto;
 - el daemon no sincroniza contadores, no escribe configuración ni le envía telemetría;

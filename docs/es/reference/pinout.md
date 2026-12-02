@@ -70,7 +70,7 @@ Consulta [Cambiar los pines de las teclas](../guides/change-key-pins.md) y la [R
 ### Módulos de entrada
 
 Una placa portadora lleva las teclas de un módulo MX a `GPIO10` (Key 1) y `GPIO7` (Key 2), y la Key 3 de un módulo MX V3 a `GPIO6`. Cuando el teclado arranca con un módulo MX y ambos pines de tecla siguen en los valores predeterminados del cableado a mano, los cambia a `GPIO10` / `GPIO7` y lo guarda; los pines que alguien eligió no se tocan. La GUI solo ofrece ajustes de pines de tecla en teclados sin módulo.
-<!-- src: /firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h#BOARD_MX_KEY1_GPIO, /firmware/main/app_main.c, /desktop/crates/opad-model/src/lib.rs#key_pins_configurable -->
+<!-- src: /firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h#BOARD_MX_KEY1_GPIO, /firmware/main/app_main.c, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
 
 ## Periféricos de la placa
 

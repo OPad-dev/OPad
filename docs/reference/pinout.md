@@ -70,7 +70,7 @@ See [Changing Key Pins](../guides/change-key-pins.md) and [Device Settings Refer
 ### Input modules
 
 A carrier routes an MX module's keys to `GPIO10` (Key 1) and `GPIO7` (Key 2), and a V3 MX module's Key 3 to `GPIO6`. When the pad boots with an MX module and both key pins still at the hand-wired defaults, it moves them to `GPIO10` / `GPIO7` and saves that; pins someone chose are left alone. The GUI offers key pin settings only on pads without a module.
-<!-- src: /firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h#BOARD_MX_KEY1_GPIO, /firmware/main/app_main.c, /desktop/crates/opad-model/src/lib.rs#key_pins_configurable -->
+<!-- src: /firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h#BOARD_MX_KEY1_GPIO, /firmware/main/app_main.c, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
 
 ## On-board peripherals
 

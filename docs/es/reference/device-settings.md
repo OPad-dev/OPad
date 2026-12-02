@@ -46,7 +46,7 @@ El blob `cfg` nunca crece más allá de v7: los ajustes añadidos después van a
 <!-- src: /firmware/main/config/device_config.h, /firmware/main/config/config_validate.c#device_config_validate, /firmware/main/input/debounce.h#DEBOUNCE_MIN_US -->
 
 Todos los campos son `uint32_t` en el blob. El teclado solo guarda y comunica `gameplay_display_hz`; el daemon lo lee para limitar con qué frecuencia envía datos de pantalla durante un mapa.
-<!-- src: /firmware/main/protocol/protocol_tx.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/lib.rs#validate_settings -->
+<!-- src: /firmware/main/protocol/protocol_tx.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/config.rs#validate_settings -->
 
 Los deslizadores de la aplicación abarcan menos de lo que acepta el teclado: brillo `10`–`100` %, reposo de pantalla `60`–`3600` s, tope de refresco `1`–`30` Hz (consulta la [Referencia de la GUI](gui.md)).
 <!-- src: /desktop/gui/src/pages.rs -->

@@ -17,7 +17,7 @@ Un OPad cableado a mano lee Key 1 en GPIO14 (cabezal P2, pin 11) y Key 2 en GPIO
 
 ## Pines que puedes usar
 
-El firmware acepta estos 14 GPIOs del cabezal. Cada uno puede llevar un interruptor a GND usando el pull-up interno del chip, y ninguno lo usa nada más en la placa: <!-- src: /firmware/main/config/config_validate.c#KEY_GPIO_ALLOWED --> <!-- src: /desktop/crates/opad-model/src/lib.rs#KEY_PINS -->
+El firmware acepta estos 14 GPIOs del cabezal. Cada uno puede llevar un interruptor a GND usando el pull-up interno del chip, y ninguno lo usa nada más en la placa: <!-- src: /firmware/main/config/config_validate.c#KEY_GPIO_ALLOWED --> <!-- src: /desktop/crates/opad-model/src/config.rs#KEY_PINS -->
 
 | Cabezal | GPIOs |
 |---|---|
@@ -32,7 +32,7 @@ Key 1 y Key 2 tienen que estar en pines distintos. Cualquier otro pin se rechaza
 - GPIO17: tiene un pull-down de 10 kΩ en la placa.
 - GPIO8: la línea de ID de módulo V3, con un divisor resistivo a GND.
 
-Un teclado que un firmware antiguo dejó en GPIO8 lo muestra como `GPIO8 (unsupported)`. Sigue funcionando ahí mientras cambias otros ajustes; simplemente no puedes mover una tecla *a* un pin que no esté en la lista. <!-- src: /desktop/crates/opad-model/src/lib.rs#validate_update --> <!-- src: /desktop/gui/src/keys.rs#wiring -->
+Un teclado que un firmware antiguo dejó en GPIO8 lo muestra como `GPIO8 (unsupported)`. Sigue funcionando ahí mientras cambias otros ajustes; simplemente no puedes mover una tecla *a* un pin que no esté en la lista. <!-- src: /desktop/crates/opad-model/src/config.rs#validate_update --> <!-- src: /desktop/gui/src/keys.rs#wiring -->
 
 ## Configura los pines
 

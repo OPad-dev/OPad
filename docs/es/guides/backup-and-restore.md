@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-Una copia de seguridad es un archivo JSON con los ajustes de tu teclado y sus contadores de pulsaciones de por vida. Haz una a mano con `opadctl` o con la app, o usa las que el daemon escribe por su cuenta después de cada sesión de juego. Guarda una en un sitio seguro: es lo que te devuelve los recuentos si pierdes, sustituyes o borras un teclado. <!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackup --> <!-- src: /desktop/daemon/src/backup.rs -->
+Una copia de seguridad es un archivo JSON con los ajustes de tu teclado y sus contadores de pulsaciones de por vida. Haz una a mano con `opadctl` o con la app, o usa las que el daemon escribe por su cuenta después de cada sesión de juego. Guarda una en un sitio seguro: es lo que te devuelve los recuentos si pierdes, sustituyes o borras un teclado. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/backup.rs -->
 
 ## Qué necesitas
 
@@ -19,7 +19,7 @@ Una copia de seguridad es un archivo JSON con los ajustes de tu teclado y sus co
 | `device` | el `device_id`, el `board_profile` (`waveshare_esp32s3_touch_lcd_2`) y la `counter_generation` del teclado |
 | `stats` | `lifetime_key1`, `lifetime_key2` y `lifetime_key3` en un teclado de tres teclas cuando se conoce su recuento |
 | `config` | códigos de tecla (`key1`, `key2` y, en un teclado de tres teclas, `key3` y `game_keys`), `debounce_us`, `brightness`, `display_sleep_seconds`, `gameplay_display_hz`, `key1_gpio`, `key2_gpio`, las cuatro acciones de deslizamiento con sus teclas y `result_animations` |
-<!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackup --> <!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackupConfig -->
+<!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackupConfig -->
 
 Los diseños de pantalla no están incluidos: expórtalos desde el Designer (consulta [Personalizar el diseño de la pantalla](customize-screen-layout.md#exportar-e-importar-un-diseño)). <!-- src: /desktop/gui/src/designer/mod.rs#export_layout -->
 
@@ -82,4 +82,4 @@ Restáurala como cualquier otra copia de seguridad.
 ## Si no ha funcionado
 
 - **Los botones están en gris o el daemon se niega:** sal del mapa y espera 5 segundos a que termine el cooldown. Una pregunta pendiente de "este teclado pertenece a otra instalación" o de "teclado nuevo" también bloquea la restauración hasta que la respondas. <!-- src: /desktop/gui/src/pages.rs#pad --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
-- **Se rechaza el archivo:** una copia válida tiene `"format_version": 1`, `"board_profile": "waveshare_esp32s3_touch_lcd_2"`, ajustes dentro de sus rangos y un `exported_at` como mucho un día en el futuro. <!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackup -->
+- **Se rechaza el archivo:** una copia válida tiene `"format_version": 1`, `"board_profile": "waveshare_esp32s3_touch_lcd_2"`, ajustes dentro de sus rangos y un `exported_at` como mucho un día en el futuro. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->

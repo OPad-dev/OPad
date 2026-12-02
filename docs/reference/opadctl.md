@@ -131,7 +131,7 @@ Sends `GetStatus` and prints one line per field: <!-- src: /desktop/cli/src/main
 | `Debounce Lockout` | In µs. |
 | `Swipes` | The action of each swipe direction (up, down, left, right). |
 | `Brightness`, `Sleep Timeout` | Percent and seconds. |
-<!-- src: /desktop/cli/src/main.rs#run, /desktop/crates/opad-model/src/lib.rs#RuntimeMode, /firmware/main/usb/usb_descriptors.c#usb_descriptors_init -->
+<!-- src: /desktop/cli/src/main.rs#run, /desktop/crates/opad-model/src/device.rs#RuntimeMode, /firmware/main/usb/usb_descriptors.c#usb_descriptors_init -->
 
 ### opadctl counters sync
 

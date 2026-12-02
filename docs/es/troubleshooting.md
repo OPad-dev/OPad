@@ -115,7 +115,7 @@ Mientras `opad-daemon` se ejecuta, retiene el puerto serie del teclado (`/dev/tt
 
 ### Una tecla no hace nada tras cambiar un pin
 
-Compara la etiqueta GPIO impresa en la placa junto al cable con **Key Pins** en `opadctl status`. La lista de pines de la app nombra posiciones del cabezal según el esquemático, como `GPIO14 (P2 pin 11)`, y es fácil contarlas mal en el cabezal. Consulta [Cambiar los pines de las teclas](guides/change-key-pins.md). <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/lib.rs#KEY_PINS -->
+Compara la etiqueta GPIO impresa en la placa junto al cable con **Key Pins** en `opadctl status`. La lista de pines de la app nombra posiciones del cabezal según el esquemático, como `GPIO14 (P2 pin 11)`, y es fácil contarlas mal en el cabezal. Consulta [Cambiar los pines de las teclas](guides/change-key-pins.md). <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/config.rs#KEY_PINS -->
 
 ## 4. Windows: SmartScreen y antivirus
 

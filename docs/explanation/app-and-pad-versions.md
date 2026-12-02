@@ -65,7 +65,7 @@ The procedure for adding a field or message is in [Protocol Changes](../develop/
 
 ## A real break: the major protocol version
 
-If a change ever cannot be made additively, the major version [`DEVICE_PROTOCOL_VERSION`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-protocol/src/lib.rs) (currently `1`) changes. When `HelloAck.protocol_version` differs from it, [`RuntimeController::on_event()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) records an [`IncompatibleDevice`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-model/src/lib.rs) (`firmware_version`, `protocol_version`, and the `device_id`, `board_profile` and `running_partition` a firmware update needs) and treats the pad as not connected:
+If a change ever cannot be made additively, the major version [`DEVICE_PROTOCOL_VERSION`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-protocol/src/lib.rs) (currently `1`) changes. When `HelloAck.protocol_version` differs from it, [`RuntimeController::on_event()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) records an [`IncompatibleDevice`](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-model/src/device.rs) (`firmware_version`, `protocol_version`, and the `device_id`, `board_profile` and `running_partition` a firmware update needs) and treats the pad as not connected:
 
 - the pad keeps working as a 1000 Hz keyboard, since layer 1 does not depend on any of this;
 - the daemon does not sync counters, write configuration or stream telemetry to it;

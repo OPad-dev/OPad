@@ -46,7 +46,7 @@ The `cfg` blob never grows past v7: settings added later go into `cfg_ext` or a 
 <!-- src: /firmware/main/config/device_config.h, /firmware/main/config/config_validate.c#device_config_validate, /firmware/main/input/debounce.h#DEBOUNCE_MIN_US -->
 
 All fields are `uint32_t` in the blob. The pad only stores and reports `gameplay_display_hz`; the daemon reads it to cap how often it sends screen data during a map.
-<!-- src: /firmware/main/protocol/protocol_tx.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/lib.rs#validate_settings -->
+<!-- src: /firmware/main/protocol/protocol_tx.c#fill_config_payload, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-model/src/config.rs#validate_settings -->
 
 The app's own sliders cover less than the pad accepts: brightness `10`–`100` %, display sleep `60`–`3600` s, refresh cap `1`–`30` Hz (see [GUI Reference](gui.md)).
 <!-- src: /desktop/gui/src/pages.rs -->

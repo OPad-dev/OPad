@@ -140,7 +140,7 @@ always built in (`docs/develop/firmware/input.md`).
 ### 1.7 Board test
 
 `opadctl board-test` / Diagnostics → PCB Test (`firmware/main/diag/board_test.c`,
-judged in `desktop/crates/opad-model/src/board_test.rs`) checks: module ID,
+judged in `desktop/crates/opad-model/src/board_test/checks.rs`) checks: module ID,
 cable direction (pulls GPIO2 up), key pins = GPIO10/7, each key line held
 high by the module's 10 kΩ pull-up, and that connector pins 6–8 follow the pad's pulls
 (no solder bridges). It is written for the MX module. HE V2 turns

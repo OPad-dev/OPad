@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-A backup is a JSON file with your pad's settings and lifetime key counters. Make one by hand with `opadctl` or the app, or use the ones the daemon writes by itself after every play session. Keep one somewhere safe: it is what brings your counts back if a pad is lost, replaced or erased. <!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackup --> <!-- src: /desktop/daemon/src/backup.rs -->
+A backup is a JSON file with your pad's settings and lifetime key counters. Make one by hand with `opadctl` or the app, or use the ones the daemon writes by itself after every play session. Keep one somewhere safe: it is what brings your counts back if a pad is lost, replaced or erased. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/backup.rs -->
 
 ## What you need
 
@@ -19,7 +19,7 @@ A backup is a JSON file with your pad's settings and lifetime key counters. Make
 | `device` | the pad's `device_id`, `board_profile` (`waveshare_esp32s3_touch_lcd_2`) and `counter_generation` |
 | `stats` | `lifetime_key1`, `lifetime_key2`, and `lifetime_key3` on a three-key pad when its count is known |
 | `config` | key codes (`key1`, `key2`, and on a three-key pad `key3` and `game_keys`), `debounce_us`, `brightness`, `display_sleep_seconds`, `gameplay_display_hz`, `key1_gpio`, `key2_gpio`, the four swipe actions with their keys, and `result_animations` |
-<!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackup --> <!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackupConfig -->
+<!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackupConfig -->
 
 Screen layouts are not in it: export those from the Designer (see [Customizing the screen layout](customize-screen-layout.md#export-and-import-a-layout)). <!-- src: /desktop/gui/src/designer/mod.rs#export_layout -->
 
@@ -82,4 +82,4 @@ Restore one like any other backup.
 ## If it did not work
 
 - **The buttons are greyed out, or the daemon refuses:** leave the map and wait 5 seconds for the cooldown to end. A pending "this pad belongs to another install" or "new pad" question also blocks restoring until you answer it. <!-- src: /desktop/gui/src/pages.rs#pad --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
-- **The file is rejected:** a valid backup has `"format_version": 1`, `"board_profile": "waveshare_esp32s3_touch_lcd_2"`, settings within their ranges, and an `exported_at` no more than a day in the future. <!-- src: /desktop/crates/opad-model/src/lib.rs#JsonBackup -->
+- **The file is rejected:** a valid backup has `"format_version": 1`, `"board_profile": "waveshare_esp32s3_touch_lcd_2"`, settings within their ranges, and an `exported_at` no more than a day in the future. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->

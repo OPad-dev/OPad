@@ -63,7 +63,7 @@ Z are accepted.
   letter large.
 - Any other key is refused with "Pick a letter key (A to Z)."
 - Replaces the one-character text box (`desktop/gui/src/pages.rs:272`).
-  `char_to_hid_usage` in `desktop/crates/opad-model/src/lib.rs` also accepts
+  `char_to_hid_usage` in `desktop/crates/opad-model/src/hid.rs` also accepts
   digits and hex codes today; the GUI no longer offers them.
 
 ### 4. Pairing prompts in plain words
@@ -89,7 +89,7 @@ States show as words and every error says what to do; raw detail moves to Logs.
 - Dashboard mode label (`desktop/gui/src/pages.rs:243`, today the enum name in
   capitals): Idle → **Ready**, Playing → **In a map**, Cooldown → **Map just
   ended**, Sync → **Syncing** (`RuntimeMode` in
-  `desktop/crates/opad-model/src/lib.rs`).
+  `desktop/crates/opad-model/src/device.rs`).
 - Errors: `Unexpected response: {…}` and `Error: …`
   (`desktop/gui/src/main.rs:1104`, `1530`–`1595`, `1855`) become one sentence of
   what happened and one of what to do, e.g. "The pad didn't answer. Check the

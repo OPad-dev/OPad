@@ -115,7 +115,7 @@ While `opad-daemon` runs, it holds the pad's serial port (`/dev/ttyACM0` on Linu
 
 ### A key does nothing after a pin change
 
-Compare the GPIO label printed on the board next to the wire with **Key Pins** in `opadctl status`. The app's pin list names schematic header positions such as `GPIO14 (P2 pin 11)`, which are easy to count wrong on the header. See [Changing key pins](guides/change-key-pins.md). <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/lib.rs#KEY_PINS -->
+Compare the GPIO label printed on the board next to the wire with **Key Pins** in `opadctl status`. The app's pin list names schematic header positions such as `GPIO14 (P2 pin 11)`, which are easy to count wrong on the header. See [Changing key pins](guides/change-key-pins.md). <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/config.rs#KEY_PINS -->
 
 ## 4. Windows: SmartScreen and antivirus
 

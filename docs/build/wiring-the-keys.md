@@ -25,7 +25,7 @@ Switch 2 (Key 2):  one leg -> P2 pin 12 (GPIO9)    other leg -> GND (P2 pin 13 o
 These two pins are the defaults, so the pad works with no setup. If you would rather use other header pins, wire them now and set them in the app afterwards; [Changing key pins](../guides/change-key-pins.md) lists the pins you can use.
 
 > [!WARNING]
-> If a key does nothing, first compare the GPIO label printed on the board next to the wire (the silkscreen) with **Key Pins** in `opadctl status`. The app's pin list names schematic header positions such as `GPIO14 (P2 pin 11)`, and it is easy to count header pins wrong. <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/lib.rs#KEY_PINS -->
+> If a key does nothing, first compare the GPIO label printed on the board next to the wire (the silkscreen) with **Key Pins** in `opadctl status`. The app's pin list names schematic header positions such as `GPIO14 (P2 pin 11)`, and it is easy to count header pins wrong. <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/config.rs#KEY_PINS -->
 
 ## Option 2: the OPad V3 PCBs
 

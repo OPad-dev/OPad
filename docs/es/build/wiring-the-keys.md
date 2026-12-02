@@ -25,7 +25,7 @@ Switch 2 (Key 2):  one leg -> P2 pin 12 (GPIO9)    other leg -> GND (P2 pin 13 o
 Estos dos pines son los predeterminados, así que el teclado funciona sin configurar nada. Si prefieres usar otros pines del cabezal, cabléalos ahora y configúralos después en la app; [Cambiar los pines de las teclas](../guides/change-key-pins.md) enumera los pines que puedes usar.
 
 > [!WARNING]
-> Si una tecla no hace nada, compara primero la etiqueta GPIO impresa en la placa junto al cable (la serigrafía) con **Key Pins** en `opadctl status`. La lista de pines de la app nombra posiciones del cabezal según el esquemático, como `GPIO14 (P2 pin 11)`, y es fácil contar mal los pines del cabezal. <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/lib.rs#KEY_PINS -->
+> Si una tecla no hace nada, compara primero la etiqueta GPIO impresa en la placa junto al cable (la serigrafía) con **Key Pins** en `opadctl status`. La lista de pines de la app nombra posiciones del cabezal según el esquemático, como `GPIO14 (P2 pin 11)`, y es fácil contar mal los pines del cabezal. <!-- src: /AGENTS.md#6. Hardware and debugging facts --> <!-- src: /desktop/crates/opad-model/src/config.rs#KEY_PINS -->
 
 ## Opción 2: las PCBs OPad V3
 

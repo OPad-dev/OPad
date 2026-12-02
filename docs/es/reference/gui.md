@@ -77,7 +77,7 @@ El ritmo de pulsación va en **KPM** (teclas por minuto, no los BPM del mapa).
 | **Key feel** | Teclados Hall Effect | La vista en vivo del interruptor y los ajustes de abajo. Dice `The keys are not calibrated` con **Calibrate** hasta que lo estén. |
 | **Wiring** | Teclados cableados a mano (sin módulo), o firmware que no informa del módulo | **KEY 1 PIN**, **KEY 2 PIN** con **Auto-detect**: los pines permitidos del conector, menos el de la otra tecla. |
 | **Advanced** | Siempre, plegada (**Show** / **Hide**) | Teclados Hall Effect: los ajustes finos de abajo. Los demás: **SWITCH BOUNCE FILTER**, `0.5`–`20.0` ms en pasos de `0.5` ms. |
-<!-- src: /desktop/gui/src/keys.rs#view, /desktop/gui/src/keys.rs#bindings, /desktop/gui/src/keys.rs#wiring, /desktop/gui/src/keys.rs#advanced, /desktop/gui/src/main.rs#captured_letter, /desktop/crates/opad-model/src/lib.rs#key_pins_configurable -->
+<!-- src: /desktop/gui/src/keys.rs#view, /desktop/gui/src/keys.rs#bindings, /desktop/gui/src/keys.rs#wiring, /desktop/gui/src/keys.rs#advanced, /desktop/gui/src/main.rs#captured_letter, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
 
 Cada ajuste Hall Effect es un porcentaje del recorrido magnético calibrado de la tecla, en pasos de `0.5` %.
 <!-- src: /desktop/gui/src/keys.rs#setting -->
@@ -118,7 +118,7 @@ La calibración se abre dentro de **Keys** (**Calibrate**, **Recalibrate** o `--
 <!-- src: /desktop/gui/src/screen.rs#display, /desktop/gui/src/screen.rs#touchscreen, /desktop/gui/src/screen.rs#result_animations, /desktop/gui/src/screen.rs#view -->
 
 Cada selector de gesto ofrece `Nothing`, `Volume up`, `Volume down`, `Previous track`, `Next track`, `Play / pause`, `Mute`, los atajos de osu! (por ejemplo `Random beatmap`, `Mod select`, `Settings`) y `Other key (F13-F24)…`. Las teclas libres que ofrece son F13–F23 en Windows y F14–F19 en Linux. Rangos y valores en el cable: [Referencia de ajustes del dispositivo](device-settings.md#deslizamientos-en-la-pantalla-táctil-cfg).
-<!-- src: /desktop/crates/opad-model/src/lib.rs#SwipeAction, /desktop/crates/opad-model/src/swipe.rs#swipe_choices, /desktop/crates/opad-model/src/swipe.rs#free_keys -->
+<!-- src: /desktop/crates/opad-model/src/config.rs#SwipeAction, /desktop/crates/opad-model/src/swipe.rs#swipe_choices, /desktop/crates/opad-model/src/swipe.rs#free_keys -->
 
 ## Designer
 

@@ -17,7 +17,7 @@ A hand-wired OPad reads Key 1 on GPIO14 (header P2, pin 11) and Key 2 on GPIO9 (
 
 ## Pins you can use
 
-The firmware accepts these 14 header GPIOs. Each can take a switch to GND using the chip's internal pull-up, and none is used by anything else on the board: <!-- src: /firmware/main/config/config_validate.c#KEY_GPIO_ALLOWED --> <!-- src: /desktop/crates/opad-model/src/lib.rs#KEY_PINS -->
+The firmware accepts these 14 header GPIOs. Each can take a switch to GND using the chip's internal pull-up, and none is used by anything else on the board: <!-- src: /firmware/main/config/config_validate.c#KEY_GPIO_ALLOWED --> <!-- src: /desktop/crates/opad-model/src/config.rs#KEY_PINS -->
 
 | Header | GPIOs |
 |---|---|
@@ -32,7 +32,7 @@ Key 1 and Key 2 must be on different pins. Every other pin is refused, because s
 - GPIO17: has a 10 kΩ pull-down on the board.
 - GPIO8: the V3 module-ID line, with a resistor divider to GND.
 
-A pad that older firmware left on GPIO8 shows it as `GPIO8 (unsupported)`. It keeps working there while you change other settings; you just cannot move a key *onto* a pin outside the list. <!-- src: /desktop/crates/opad-model/src/lib.rs#validate_update --> <!-- src: /desktop/gui/src/keys.rs#wiring -->
+A pad that older firmware left on GPIO8 shows it as `GPIO8 (unsupported)`. It keeps working there while you change other settings; you just cannot move a key *onto* a pin outside the list. <!-- src: /desktop/crates/opad-model/src/config.rs#validate_update --> <!-- src: /desktop/gui/src/keys.rs#wiring -->
 
 ## Set the pins
 
