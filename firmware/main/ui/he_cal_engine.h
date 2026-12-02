@@ -44,6 +44,19 @@ typedef struct {
     const char *error;       // what failed, or NULL
 } he_cal_view_t;
 
+// A calibrated key resting further than this from its calibrated rest (three
+// times the stillness the capture accepts, he_cal_capture.c) reads like
+// another module, or swapped switches or magnets: the pad suggests
+// recalibrating (D7 "may suggest"; review F3-I3). Nothing is locked or reset.
+#define HE_CAL_DRIFT_COUNTS (3 * 36)
+
+/**
+ * The first key (0-based) of keys whose rest_now is more than
+ * HE_CAL_DRIFT_COUNTS from its valid calibration's rest, or -1. Pure.
+ */
+int he_cal_rest_drift(const int32_t rest_now[HE_KEYS_MAX], const he_calibration_t cal[HE_KEYS_MAX],
+                      uint8_t keys);
+
 /** Start the flow on an HE pad (he_backend_running), after he_backend_start. */
 esp_err_t he_cal_engine_start(void);
 

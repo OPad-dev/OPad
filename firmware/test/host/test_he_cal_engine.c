@@ -13,6 +13,8 @@
 #include "protocol/protocol.h"
 #include "runtime/runtime.h"
 #include "esp_timer.h"
+#include "input/key_event.h"
+#include "ui/ui.h"
 
 // ---- the pad around the engine ----
 static int64_t s_now;
@@ -46,7 +48,18 @@ esp_err_t he_backend_finish_calibration(const he_calibration_t r[HE_KEYS_MAX])
     s_finished++;
     return ESP_OK;
 }
-void he_cal_get_all(he_calibration_t out[HE_KEYS_MAX]) { memset(out, 0, sizeof(he_calibration_t) * HE_KEYS_MAX); }
+static he_calibration_t s_cal[HE_KEYS_MAX];
+static int32_t s_raw[HE_KEYS_MAX] = {-1, -1, -1};
+static const char *s_notice;
+void he_cal_get_all(he_calibration_t out[HE_KEYS_MAX]) { memcpy(out, s_cal, sizeof(s_cal)); }
+void he_backend_get_stats(he_backend_stats_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    memcpy(out->raw, s_raw, sizeof(s_raw));
+}
+bool key_event_is_down(keypad_key_id_t key) { (void)key; return false; }
+void ui_show_notice(const char *text) { s_notice = text; }
+void ui_clear_notice(void) { s_notice = NULL; }
 bool touch_retry_reserve_calibration(void) { return true; }
 void touch_retry_finish_calibration_start(void) {}
 bool usb_cdc_is_connected(void) { return true; }
@@ -148,9 +161,36 @@ static void test_cancel_only_ends_the_apps_run(void)
     printf("✓ the app's Cancel ends a run the app started\n");
 }
 
+// F3-I3: a calibrated pad whose keys rest far from their calibrated rest
+// (another module, swapped switches or magnets) suggests recalibrating, for
+// a while and outside maps; it never locks or changes anything
+static void test_rest_drift_suggests_recalibrating(void)
+{
+    const he_calibration_t cal[HE_KEYS_MAX] = {{.rest = 2080, .full = 2540, .valid = true},
+                                              {.rest = 2090, .full = 2580, .valid = true}};
+    const int32_t near[HE_KEYS_MAX] = {2080 + HE_CAL_DRIFT_COUNTS, 2090 - HE_CAL_DRIFT_COUNTS, 0};
+    const int32_t far[HE_KEYS_MAX] = {2080, 2090 - HE_CAL_DRIFT_COUNTS - 1, 0};
+    assert(he_cal_rest_drift(near, cal, 2) < 0);
+    assert(he_cal_rest_drift(far, cal, 2) == 1);
+    const he_calibration_t uncal[HE_KEYS_MAX] = {{.rest = 2080, .full = 2540}, {.rest = 2090, .full = 2580}};
+    assert(he_cal_rest_drift(far, uncal, 2) < 0);  // locked anyway: the lock screen says it
+
+    // At boot: the readings settle, then a few are averaged
+    memcpy(s_cal, cal, sizeof(cal));
+    s_valid = true;
+    memcpy(s_raw, far, sizeof(far));
+    s_now = 0;
+    assert(he_cal_engine_start() == ESP_OK);
+    run_ticks(50);
+    assert(s_notice != NULL);
+    run_ticks(600);  // shown for a while, then gone
+    assert(s_notice == NULL);
+    printf("✓ resting far from the calibration suggests recalibrating, for a while\n");
+}
+
 int main(void)
 {
-    assert(he_cal_engine_start() == ESP_OK);
+    test_rest_drift_suggests_recalibrating();
     test_headless_app_calibration_saves();
     test_cancel_only_ends_the_apps_run();
     printf("All calibration engine tests passed!\n");

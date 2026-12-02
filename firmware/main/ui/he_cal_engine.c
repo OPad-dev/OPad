@@ -6,6 +6,8 @@
 #include "input/gesture.h"
 #include "runtime/runtime.h"
 #include "usb/usb_cdc.h"
+#include "input/key_event.h"
+#include "ui/ui.h"
 #include "protocol/protocol.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -36,6 +38,12 @@ _Static_assert((int)HE_CAL_ERR_TOO_MANY_PEAKS == (int)opad_HeCalError_HE_CAL_ERR
 #define SUCCESS_HOLD_US 1000000
 #define FAIL_HOLD_US 2000000
 #define PROGRESS_EVERY_US 100000
+// The boot check for a module or switches that changed (he_cal_rest_drift):
+// readings settle first, then DRIFT_SAMPLES ticks are averaged; the hint
+// stays up DRIFT_NOTICE_US, only outside maps
+#define DRIFT_SETTLE_US (500 * 1000)
+#define DRIFT_SAMPLES 5
+#define DRIFT_NOTICE_US (10 * 1000 * 1000)
 
 // Recursive: a button release seen in touch_sample starts calibration
 static StaticSemaphore_t s_lock_buf;
@@ -55,6 +63,11 @@ static const char *s_system_error;
 static int64_t s_last_progress_us;
 static bool s_touch_down;
 static bool s_button_touch_allowed;
+// The drift check: samples taken (DRIFT_SAMPLES = done), their sums, and
+// until when the hint is up (0 = not shown). Engine task only.
+static int s_drift_samples;
+static int64_t s_drift_sum[HE_KEYS_MAX];
+static int64_t s_drift_notice_until_us;
 
 // False on a pad without the flow (MX, or HE not running)
 static bool lock(void)
@@ -195,8 +208,65 @@ static void drain_locked(int64_t now_us)
     s_last_progress_us = now_us;
 }
 
+int he_cal_rest_drift(const int32_t rest_now[HE_KEYS_MAX], const he_calibration_t cal[HE_KEYS_MAX],
+                      uint8_t keys)
+{
+    for (int k = 0; k < keys && k < HE_KEYS_MAX; k++) {
+        int32_t d = rest_now[k] - cal[k].rest;
+        if (cal[k].valid && (d > HE_CAL_DRIFT_COUNTS || d < -HE_CAL_DRIFT_COUNTS)) return k;
+    }
+    return -1;
+}
+
+// Once after boot, on a calibrated pad at rest. Outside the engine's lock: it
+// takes the LVGL one for the notice.
+static void drift_check(int64_t now_us)
+{
+    if (s_drift_notice_until_us > 0) {
+        if (now_us >= s_drift_notice_until_us || runtime_get_state() != OPAD_STATE_IDLE ||
+            he_backend_is_calibrating()) {
+            s_drift_notice_until_us = 0;
+            ui_clear_notice();
+        }
+        return;
+    }
+    if (s_drift_samples >= DRIFT_SAMPLES || now_us - s_start_us < DRIFT_SETTLE_US) return;
+    uint8_t keys = he_backend_key_count();
+    he_backend_stats_t st;
+    he_backend_get_stats(&st);
+    for (int k = 0; k < keys; k++) {
+        // No reading, a key in use, a map or a calibration: no verdict at all
+        if (st.raw[k] < 0 || key_event_is_down((keypad_key_id_t)k) ||
+            runtime_get_state() != OPAD_STATE_IDLE || he_backend_is_calibrating()) {
+            s_drift_samples = DRIFT_SAMPLES;
+            return;
+        }
+        s_drift_sum[k] += st.raw[k];
+    }
+    if (++s_drift_samples < DRIFT_SAMPLES) return;
+    int32_t rest_now[HE_KEYS_MAX] = {0};
+    for (int k = 0; k < keys; k++) {
+        rest_now[k] = (int32_t)(s_drift_sum[k] / DRIFT_SAMPLES);
+    }
+    he_calibration_t cal[HE_KEYS_MAX];
+    he_cal_get_all(cal);
+    for (int i = 0; i < HE_KEYS_MAX; i++) {
+        // As the readings above are: mirrored for a reversed magnet (he_params.h)
+        cal[i] = he_cal_rising(&cal[i]);
+    }
+    int k = he_cal_rest_drift(rest_now, cal, keys);
+    if (k >= 0) {
+        ESP_LOGW(TAG, "Key %d rests at %ld, calibrated at %ld: suggesting a recalibration",
+                 k + 1, (long)rest_now[k], (long)cal[k].rest);
+        ui_show_notice("Keys read differently: recalibrate in the OPad app");
+        s_drift_notice_until_us = now_us + DRIFT_NOTICE_US;
+    }
+}
+
 void he_cal_engine_tick(int64_t now_us)
 {
+    drift_check(now_us);
+
     if (!lock()) return;
     if (atomic_load(&s_app_capable) && !usb_cdc_is_connected()) {
         handle_disconnect_locked(now_us);

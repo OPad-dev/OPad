@@ -370,6 +370,6 @@ counted is a pass; a stall means a key held during a write would be let go.
 | v2-rapid-trigger §3.2: `continuous_rt` default on, bottom dead zone 0.20 mm | D4: off, 0 |
 | v2-rapid-trigger §3.4 / §4: filtering, per-model curve, auto rest tracking | D2, D3; no automatic tracking |
 | v2-hall-effect-design decision 9: adaptive ID-line correction | D1/D2: no ID line during play |
-| v2-hall-effect-design "Switch swap": a different key-up reading at boot drops to defaults | D7: never invalidated automatically; may suggest recalibrating |
+| v2-hall-effect-design "Switch swap": a different key-up reading at boot drops to defaults | D7: never invalidated automatically. A calibrated key resting more than 108 counts (3 × the capture's rest spread) from its calibrated rest at boot shows "Keys read differently: recalibrate in the OPad app" for 10 s outside maps (`he_cal_rest_drift`, `firmware/main/ui/he_cal_engine.c`; review F3-I3) |
 | v2-hall-effect-design §4: rest averaged at every boot | D7: no blind rest capture at boot |
 | v2-hall-effect-design decision 8: module checked while idle | boot only, as today (`board_detect_module` in `app_main.c`) |
