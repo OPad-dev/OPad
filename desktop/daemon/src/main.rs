@@ -41,8 +41,9 @@ async fn main() -> Result<()> {
     let log_hub = LogHub::new();
     let fmt_layer = tracing_subscriber::fmt::layer();
     let hub_layer = LogHubLayer::new(log_hub.clone());
-    let filter = tracing_subscriber::EnvFilter::from_default_env()
-        .add_directive(tracing::Level::INFO.into());
+    // RUST_LOG as given (RUST_LOG=debug works); INFO without it (D2-08)
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
 
     tracing_subscriber::registry()
         .with(filter)
@@ -379,6 +380,7 @@ async fn main() -> Result<()> {
     let mut last_instant = Instant::now();
     let mut last_system_time = std::time::SystemTime::now();
     // Syncs run in their own task (they can take ~10 s) and report back here
+    let sync_gate = Arc::new(sync::SyncGate::default());
     let (sync_done_tx, mut sync_done_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<CounterState, String>>();
 
@@ -727,10 +729,20 @@ async fn main() -> Result<()> {
                         let dm = device_manager.clone();
                         let po = pending_ops.clone();
                         let done = sync_done_tx.clone();
-                        tokio::spawn(async move {
-                            let res = perform_sync(&ds, &stg, &*dm, &po).await;
-                            let _ = done.send(res);
-                        });
+                        // One sync at a time; triggers meanwhile run it once
+                        // more instead of queueing one each (D2-06)
+                        if sync_gate.request() {
+                            let gate = sync_gate.clone();
+                            tokio::spawn(async move {
+                                loop {
+                                    let res = perform_sync(&ds, &stg, &*dm, &po).await;
+                                    let _ = done.send(res);
+                                    if !gate.finished() {
+                                        break;
+                                    }
+                                }
+                            });
+                        }
                     }
                     RuntimeAction::RequestDeviceStatus => {
                         let _ = device_cmd.send(DeviceCommand::RequestStatus).await;

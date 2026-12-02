@@ -655,3 +655,38 @@ fn counter_reset(
         map_key2: 0,
     }
 }
+
+/// Coalesces sync triggers (D2-06): one sync runs at a time, and triggers that
+/// arrive while it runs make it run once more, not once each. A burst of
+/// replugs used to queue a 3–10 s sync per replug behind the counters lock.
+#[derive(Default)]
+pub struct SyncGate {
+    state: parking_lot::Mutex<(bool, bool)>, // (running, run again)
+}
+
+impl SyncGate {
+    /// True when the caller must start a sync; false when one is running and
+    /// will run again instead
+    pub fn request(&self) -> bool {
+        let mut st = self.state.lock();
+        if st.0 {
+            st.1 = true;
+            false
+        } else {
+            st.0 = true;
+            true
+        }
+    }
+
+    /// Called when a sync ends; true when it must run once more
+    pub fn finished(&self) -> bool {
+        let mut st = self.state.lock();
+        if st.1 {
+            st.1 = false;
+            true
+        } else {
+            st.0 = false;
+            false
+        }
+    }
+}

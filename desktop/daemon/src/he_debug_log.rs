@@ -48,14 +48,23 @@ impl HeDebugLog {
     pub fn write(&mut self, level: &str, tag: &str, message: &str) {
         let Some(path) = self.path() else { return };
         if self.file.is_none() || self.written >= MAX_BYTES {
+            // A file that cannot be moved aside (locked, permissions) is
+            // started over rather than left to grow past the limit (D2-12)
+            let mut start_over = false;
             if self.written >= MAX_BYTES {
                 self.file = None;
-                let _ = std::fs::rename(&path, path.with_extension("log.1"));
+                start_over = std::fs::rename(&path, path.with_extension("log.1")).is_err();
             }
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            match OpenOptions::new().create(true).append(true).open(&path) {
+            match OpenOptions::new()
+                .create(true)
+                .append(!start_over)
+                .write(true)
+                .truncate(start_over)
+                .open(&path)
+            {
                 Ok(f) => {
                     self.written = f.metadata().map(|m| m.len()).unwrap_or(0);
                     self.file = Some(f);
@@ -98,5 +107,21 @@ mod tests {
         assert!(fresh.contains("after rotation") && !fresh.contains("he.edge"));
         assert!(HeDebugLog::is_debug_tag("he.pre") && !HeDebugLog::is_debug_tag("firmware"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D2-12: a rotation that cannot move the file aside (locked on Windows,
+    /// permissions) starts the file over instead of growing it for good
+    #[test]
+    fn a_failed_rotation_truncates_instead_of_growing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = HeDebugLog::in_dir(dir.path().to_path_buf());
+        log.write("INFO", "he.edge", "before");
+        // A non-empty directory where the rotated file would go: rename fails
+        std::fs::create_dir_all(dir.path().join("he-debug.log.1/x")).unwrap();
+        log.written = MAX_BYTES;
+        log.write("INFO", "he.sec", "after");
+        let text = std::fs::read_to_string(dir.path().join("he-debug.log")).unwrap();
+        assert!(text.contains("after") && !text.contains("before"), "{text}");
+        assert!(log.written < MAX_BYTES);
     }
 }

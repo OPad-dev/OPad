@@ -5495,3 +5495,17 @@ async fn a_config_adopted_mid_map_is_saved_after_the_map() {
         .any(|a| matches!(a, RuntimeAction::SaveDeviceConfig(_))));
     assert_eq!(controller.pending_ops.pending_saved_config, Some(pad_cfg));
 }
+
+// D2-06: a burst of sync triggers runs the sync at most twice: the one
+// running, and one more for everything that arrived meanwhile.
+#[test]
+fn a_burst_of_sync_triggers_runs_at_most_one_more_sync() {
+    let gate = opad_daemon::sync::SyncGate::default();
+    assert!(gate.request());
+    for _ in 0..20 {
+        assert!(!gate.request());
+    }
+    assert!(gate.finished(), "the triggers meanwhile run it once more");
+    assert!(!gate.finished());
+    assert!(gate.request(), "idle again: the next trigger starts a sync");
+}
