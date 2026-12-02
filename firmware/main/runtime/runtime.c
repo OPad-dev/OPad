@@ -8,6 +8,7 @@
 #include "ui/ui_store.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -50,13 +51,39 @@ static bool image_confirmed(void)
 // Run last before a requested restart (runtime_request_restart_then)
 static void (*volatile s_before_restart)(void);
 
-static void restart_now(void)
+// One saver at a time: the runtime task, and the CDC task before the ROM
+// download reboot (usb_cdc.c)
+static SemaphoreHandle_t s_save_lock;
+static StaticSemaphore_t s_save_lock_buf;
+
+static void save_lock(void)
 {
-    ESP_LOGW(TAG, "Restarting (host request)");
+    if (s_save_lock) {
+        xSemaphoreTake(s_save_lock, portMAX_DELAY);
+    }
+}
+
+static void save_unlock(void)
+{
+    if (s_save_lock) {
+        xSemaphoreGive(s_save_lock);
+    }
+}
+
+void runtime_save_state(void)
+{
+    save_lock();
     counters_checkpoint(true);
     device_config_flush();
     flush_layouts();
     he_cal_flush();
+    save_unlock();
+}
+
+static void restart_now(void)
+{
+    ESP_LOGW(TAG, "Restarting (host request)");
+    runtime_save_state();
     void (*before)(void) = s_before_restart;
     if (before) {
         before();
@@ -90,10 +117,12 @@ static void runtime_supervisor_task(void *pvParameters)
                 ESP_LOGI(TAG, "State transition: COOLDOWN -> IDLE");
 
                 // Checkpoint dirty counters, config, and layouts safely now that gameplay has ended
+                save_lock();
                 counters_checkpoint(false);
                 device_config_flush();
                 flush_layouts();
                 he_cal_flush();
+                save_unlock();
             }
         } else if (current == OPAD_STATE_IDLE) {
             // A flash write stalls the key core, and with no daemon the pad
@@ -104,6 +133,7 @@ static void runtime_supervisor_task(void *pvParameters)
             for (int k = 0; k < KEY_ID_COUNT; k++) {
                 last_press[k] = key_event_get_last_press_us((keypad_key_id_t)k);
             }
+            save_lock();
             if (counters_keys_quiet(now, last_press, KEY_ID_COUNT)) {
                 device_config_flush();
                 flush_layouts();
@@ -118,6 +148,7 @@ static void runtime_supervisor_task(void *pvParameters)
                     s_checkpoint_failed_us = now;
                 }
             }
+            save_unlock();
         }
     }
 }
@@ -125,6 +156,7 @@ static void runtime_supervisor_task(void *pvParameters)
 esp_err_t runtime_init(void)
 {
     s_boot_time_us = esp_timer_get_time();
+    s_save_lock = xSemaphoreCreateMutexStatic(&s_save_lock_buf);
 
     // Core 1: counter checkpoints write NVS, which must stay away from the key/USB core
     BaseType_t res = xTaskCreatePinnedToCore(

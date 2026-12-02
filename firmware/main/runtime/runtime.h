@@ -46,6 +46,14 @@ void runtime_request_restart(void);
 void runtime_request_restart_then(void (*before_restart)(void));
 
 /**
+ * @brief Save everything a restart must not lose: a forced counters
+ * checkpoint, then the deferred config, layouts and HE calibration. Writes
+ * only in IDLE (each writer checks). Safe from any task; serialized with the
+ * runtime task's own saves.
+ */
+void runtime_save_state(void);
+
+/**
  * @brief Get total system uptime in seconds.
  */
 uint32_t runtime_get_uptime_seconds(void);

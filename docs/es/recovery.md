@@ -150,7 +150,7 @@ Pide al daemon que libere el puerto serie, reinicia el teclado en el modo de des
 
 En Windows, un puerto serie solo puede estar abierto en un programa a la vez, así que cierra antes cualquier monitor serie. Para listar los puertos, ejecuta `espflash list-ports` o mira en Device Manager, en **Ports (COM & LPT)**. <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
 
-No hacen falta botones: `opadctl` envía al teclado un comando `BOOTLOADER` por su puerto serie y luego prueba el "toque" a 1200 baudios de las placas tipo Arduino. El firmware mantiene el USB en reset unos 300 ms, para que el PC vea una desconexión real, y se reinicia en modo de descarga. Si ninguna de las dos cosas funciona, usa `opadctl recover` (§7.7). <!-- src: /desktop/crates/opad-device/src/flash.rs#BOOT_TRIGGERS --> <!-- src: /firmware/main/usb/usb_cdc.c#reboot_to_rom_download -->
+No hacen falta botones: `opadctl` envía al teclado un comando `BOOTLOADER` por su puerto serie y luego prueba el "toque" a 1200 baudios de las placas tipo Arduino. El firmware mantiene el USB en reset unos 300 ms, para que el PC vea una desconexión real, y se reinicia en modo de descarga. El teclado lo rechaza durante un mapa o justo después; `opadctl` dice entonces que el teclado se quedó en su app, y basta con terminar el mapa. Si ninguna de las dos cosas funciona con el teclado en reposo, usa `opadctl recover` (§7.7). <!-- src: /desktop/crates/opad-device/src/flash.rs#BOOT_TRIGGERS --> <!-- src: /firmware/main/usb/usb_cdc.c#reboot_to_rom_download -->
 
 ### 7.4 Borra y luego flashea
 

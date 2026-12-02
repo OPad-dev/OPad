@@ -150,7 +150,7 @@ It asks the daemon to release the serial port, reboots the pad into the ESP32-S3
 
 On Windows a serial port can only be open in one program at a time, so close any serial monitor first. To list ports, run `espflash list-ports`, or look in Device Manager under **Ports (COM & LPT)**. <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
 
-No buttons are needed: `opadctl` sends the pad a `BOOTLOADER` command over its serial port, then tries the 1200-baud "touch" of Arduino-style boards. The firmware holds USB in reset for about 300 ms, so the PC sees a real unplug, and restarts into download mode. If neither works, use `opadctl recover` (§7.7). <!-- src: /desktop/crates/opad-device/src/flash.rs#BOOT_TRIGGERS --> <!-- src: /firmware/main/usb/usb_cdc.c#reboot_to_rom_download -->
+No buttons are needed: `opadctl` sends the pad a `BOOTLOADER` command over its serial port, then tries the 1200-baud "touch" of Arduino-style boards. The firmware holds USB in reset for about 300 ms, so the PC sees a real unplug, and restarts into download mode. The pad refuses this during a map or right after one; `opadctl` then says the pad stayed in its app, and finishing the map is enough. If neither trigger works on an idle pad, use `opadctl recover` (§7.7). <!-- src: /desktop/crates/opad-device/src/flash.rs#BOOT_TRIGGERS --> <!-- src: /firmware/main/usb/usb_cdc.c#reboot_to_rom_download -->
 
 ### 7.4 Erase, then flash
 

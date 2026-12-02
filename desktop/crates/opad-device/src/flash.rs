@@ -179,6 +179,8 @@ pub enum FlashError {
     MissedBootWindow(String),
     #[error("The pad did not re-enumerate as the ROM bootloader (303a:1001). Run `opadctl recover` and replug the pad's USB cable; see docs/recovery.md.")]
     NoBootloader,
+    #[error("The pad on {0} stayed in its app instead of rebooting for flashing. It refuses while a map is played or just ended: finish the map, then try again.")]
+    StayedInApp(String),
     #[error("Several ESP32 ROM bootloader ports could be this pad ({0:?}); pass the right one with --port")]
     AmbiguousBootloader(Vec<String>),
     #[error("Could not run espflash ({0}). Install espflash, or flash by hand as docs/recovery.md describes.")]
@@ -332,7 +334,29 @@ pub async fn enter_bootloader(
         }
     }
 
-    Err(last_err.unwrap_or(FlashError::NoBootloader))
+    Err(bootloader_not_reached(
+        last_err,
+        fired,
+        port_present(app_port),
+        app_port,
+    ))
+}
+
+/// Why no bootloader came back. Firmware refuses the reboot outside IDLE
+/// (`usb_cdc.c`), so a pad whose app port is still there after a trigger
+/// went out is busy, not broken: "run recover" would send the user after the
+/// wrong problem (D1-14).
+fn bootloader_not_reached(
+    last_err: Option<FlashError>,
+    fired: bool,
+    app_port_present: bool,
+    app_port: &str,
+) -> FlashError {
+    match last_err {
+        Some(e) => e,
+        None if fired && app_port_present => FlashError::StayedInApp(app_port.to_string()),
+        None => FlashError::NoBootloader,
+    }
 }
 
 /// What to report when `app_port` could not be used for the next trigger.
@@ -1056,6 +1080,27 @@ mod tests {
         h[0] = 0xE9;
         h[12] = 0x09;
         h
+    }
+
+    /// D1-14: a pad whose app port is still there after every trigger
+    /// refused (it does so during a map); only one that left the app and
+    /// never came back as the bootloader needs a recovery
+    #[test]
+    fn a_pad_that_stayed_in_the_app_is_told_apart_from_one_that_vanished() {
+        assert!(matches!(
+            bootloader_not_reached(None, true, true, "COM5"),
+            FlashError::StayedInApp(p) if p == "COM5"
+        ));
+        assert!(matches!(
+            bootloader_not_reached(None, true, false, "COM5"),
+            FlashError::NoBootloader
+        ));
+        // No trigger went out: whatever stopped them is the answer
+        let busy = FlashError::PortBusy("COM5".into(), "denied".into());
+        assert!(matches!(
+            bootloader_not_reached(Some(busy), false, true, "COM5"),
+            FlashError::PortBusy(..)
+        ));
     }
 
     /// DD#6: a pad that left the app after a trigger is not blamed on a busy port

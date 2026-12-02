@@ -30,6 +30,7 @@ Implemented in [/firmware/main/diag/diag.c](https://github.com/OPad-dev/OPad/blo
 | 10 | `DECODE_FAILED` | 22 | `DECODE_BYTES` |
 | 11 | `FRAME_TOO_LARGE` (CDC bytes dropped; arg1 = `DIAG_FRAME_DROP_*` reason, including stale partial and bad CRC) | 23 | `MEMORY` |
 | 12 | `CONFIG_REJECTED` | 24 | `UI_PERF` |
+| | | 25 | `BOOTLOADER_REFUSED` (arg0 = runtime state; a download-mode reboot asked outside `IDLE`) |
 
 Two of them need more detail:
   - `DIAG_EVENT_MEMORY = 23`: Recorded once after boot in [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c) with `arg0 =` free internal RAM (bytes) and `arg1 =` largest free internal DMA-capable block (bytes), visible in `opadctl logs`.

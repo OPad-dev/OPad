@@ -45,6 +45,9 @@ enum {
     // phase: arg0 = DIAG_UI_PERF_* << 16 | frames drawn,
     // arg1 = longest frame << 16 | average frame, both in 0.1 ms
     DIAG_EVENT_UI_PERF = 24,
+    // A reboot into the ROM download bootloader (BOOTLOADER command or the
+    // 1200-baud touch) refused outside IDLE: arg0 = opad_state_t
+    DIAG_EVENT_BOOTLOADER_REFUSED = 25,
 };
 
 // DIAG_EVENT_CONFIG_REJECTED arg0 for stored fields reset at boot

@@ -24,6 +24,7 @@ pub const DIAG_EVENT_UNKNOWN_HOST_MSG: u32 = 21;
 pub const DIAG_EVENT_DECODE_BYTES: u32 = 22;
 pub const DIAG_EVENT_MEMORY: u32 = 23;
 pub const DIAG_EVENT_UI_PERF: u32 = 24;
+pub const DIAG_EVENT_BOOTLOADER_REFUSED: u32 = 25;
 
 /// nanopb's error message for a DIAG_EVENT_DECODE_FAILED reason code
 /// (`DIAG_DECODE_*` in `firmware/main/diag/diag.h`)
@@ -198,6 +199,14 @@ pub fn format_diag_event(event_id: u32, arg0: u32, arg1: u32) -> String {
             arg0 & 0xFFFF,
             (arg1 & 0xFFFF) as f64 / 10.0,
             (arg1 >> 16) as f64 / 10.0
+        ),
+        DIAG_EVENT_BOOTLOADER_REFUSED => format!(
+            "Reboot into download mode refused: the pad was {} (firmware updates wait for IDLE)",
+            match arg0 {
+                2 => "in a map",
+                3 => "in a map's cooldown",
+                _ => "not idle",
+            }
         ),
         _ => format!(
             "Unknown diagnostic event (id: {}, arg0: {}, arg1: {})",

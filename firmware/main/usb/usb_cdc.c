@@ -1,5 +1,6 @@
 #include "usb_cdc.h"
 #include "protocol/protocol.h"
+#include "runtime/runtime.h"
 #include "diag/diag.h"
 #include "ui/ui.h"
 #include "ui/flash_anim.h"
@@ -178,7 +179,20 @@ static void usb_cdc_task_poll(void)
 
     if (s_need_bootloader_reboot) {
         s_need_bootloader_reboot = false;
-        reboot_to_rom_download();
+        // In download mode the pad is no keyboard until a flasher resets it:
+        // only in IDLE, never in a map or its cooldown (F7-01). The host
+        // flasher waits for IDLE itself; this stops anything else.
+        opad_state_t st = runtime_get_state();
+        if (st == OPAD_STATE_IDLE) {
+            // What every other restart saves first (F7-02)
+            runtime_save_state();
+            reboot_to_rom_download();  // does not return
+        } else {
+            ESP_LOGW(TAG, "Download-mode reboot refused: not idle (state %d)", (int)st);
+            diag_record(DIAG_EVENT_BOOTLOADER_REFUSED, 2 /* WARN */, (uint32_t)st, 0);
+            // A refused 1200-baud touch must not fire on a later port close
+            s_download_mode_armed = false;
+        }
     }
 
     uint8_t rx_buf[256];
