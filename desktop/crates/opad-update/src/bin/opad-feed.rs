@@ -9,11 +9,13 @@
 //!
 //! ```text
 //! opad-feed github --releases releases.json [--sums-dir DIR] [--policy updates/policy.json]
-//!                  --out-dir site/updates [--expires-days 30]
+//!                  [--previous DIR] --out-dir site/updates [--expires-days 30]
 //!     From the repository's published releases (`gh api --paginate
 //!     repos/OWNER/REPO/releases`, as one array or as JSON lines): for each
 //!     channel, the newest release of each track. File hashes come from the
-//!     API's `digest`, or from DIR/<tag>.SHA256SUMS.
+//!     API's `digest`, or from DIR/<tag>.SHA256SUMS. With --previous, the
+//!     feeds deployed now (DIR/stable.json, DIR/beta.json): a tag they offer
+//!     must keep the same hashes, or nothing is written.
 //!
 //! opad-feed local --dist DIR --base-url URL --out-dir DIR
 //!                 [--app-version V] [--firmware-version V]
@@ -60,7 +62,8 @@ fn main() {
 const HELP: &str = "\
 opad-feed — build the update feeds (docs/specs/release-and-updates.md §5)
 
-  github --releases FILE [--sums-dir DIR] [--policy FILE] --out-dir DIR [--expires-days N]
+  github --releases FILE [--sums-dir DIR] [--policy FILE] [--previous DIR]
+         --out-dir DIR [--expires-days N]
   local  --dist DIR --base-url URL --out-dir DIR [--app-version V]
          [--firmware-version V] [--tosu-version V --tosu-revision N] [--expires-days N]
   verify --feed FILE --channel stable|beta
@@ -316,6 +319,10 @@ fn github(args: &[String]) -> Result<(), String> {
     let out_dir = PathBuf::from(required(&f, "out-dir")?);
     let sums_dir = f.get("sums-dir").map(PathBuf::from);
     let policy = load_policy(f.get("policy").map(String::as_str))?;
+    let previous = match f.get("previous") {
+        Some(dir) => load_previous(Path::new(dir))?,
+        None => Vec::new(),
+    };
     let days = expires_days(&f)?;
 
     let text = std::fs::read_to_string(releases_path)
@@ -323,9 +330,18 @@ fn github(args: &[String]) -> Result<(), String> {
     let releases = parse_releases(&text)?;
     let now = chrono::Utc::now();
 
-    for channel in [STABLE, BETA] {
-        let feed = build_github_feed(&releases, sums_dir.as_deref(), &policy, channel, now, days)?;
-        write_feed(&out_dir, &feed)?;
+    // Both feeds are checked before either is written
+    let feeds = [STABLE, BETA]
+        .into_iter()
+        .map(|channel| {
+            let feed =
+                build_github_feed(&releases, sums_dir.as_deref(), &policy, channel, now, days)?;
+            same_hashes_as_previous(&feed, &previous)?;
+            Ok(feed)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    for feed in &feeds {
+        write_feed(&out_dir, feed)?;
     }
     Ok(())
 }
@@ -425,6 +441,63 @@ fn build_github_feed(
     }
 
     Ok(feed(channel, now, expires_days, components))
+}
+
+/// Refuses a feed that names, for a tag `previous` already offered, a file
+/// with a different SHA-256 than `previous` did (D3-02). A published file
+/// never changes, so a new hash means the release asset was replaced, and
+/// signing the feed would hand every install the replacement. Files are
+/// matched by tag, target and kind, not by name, so a replacement uploaded
+/// under another name the updater accepts is caught too.
+fn same_hashes_as_previous(
+    feed: &ReleaseManifest,
+    previous: &[ReleaseManifest],
+) -> Result<(), String> {
+    // (tag, file) for every file a previous feed offered under a tag
+    let known: Vec<(&str, &Artifact)> = previous
+        .iter()
+        .flat_map(|old| old.components.values())
+        .filter_map(|c| Some((c.tag.as_deref()?, &c.artifacts)))
+        .flat_map(|(tag, artifacts)| artifacts.iter().map(move |a| (tag, a)))
+        .collect();
+    for c in feed.components.values() {
+        let Some(tag) = c.tag.as_deref() else {
+            continue;
+        };
+        for a in &c.artifacts {
+            let offered: BTreeSet<&str> = known
+                .iter()
+                .filter(|(t, old)| *t == tag && old.target == a.target && old.kind == a.kind)
+                .map(|(_, old)| old.sha256.as_str())
+                .collect();
+            if !offered.is_empty() && !offered.contains(a.sha256.as_str()) {
+                return Err(format!(
+                    "{tag}: {} ({} {:?}) has SHA-256 {}, but the previous feed offered {} for it; \
+                     a published file must never change",
+                    a.url,
+                    a.target,
+                    a.kind,
+                    a.sha256,
+                    offered.into_iter().collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `DIR/stable.json` and `DIR/beta.json`, the feeds deployed now. Both must
+/// be there: a check that quietly found nothing would protect nothing.
+fn load_previous(dir: &Path) -> Result<Vec<ReleaseManifest>, String> {
+    [STABLE, BETA]
+        .iter()
+        .map(|channel| {
+            let path = dir.join(format!("{channel}.json"));
+            let bytes =
+                std::fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+            serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -871,6 +944,45 @@ mod tests {
             feed.component(APP).unwrap().artifacts[0].sha256,
             "cd".repeat(32)
         );
+    }
+
+    #[test]
+    fn a_hash_that_changed_for_a_published_tag_is_refused() {
+        let previous =
+            build_github_feed(&releases(), None, &Policy::default(), STABLE, now(), 30).unwrap();
+        let later = now() + chrono::Duration::days(7);
+
+        // The same releases a week later: nothing changed, so it passes
+        let same =
+            build_github_feed(&releases(), None, &Policy::default(), STABLE, later, 30).unwrap();
+        same_hashes_as_previous(&same, std::slice::from_ref(&previous)).unwrap();
+
+        // v1.0.0's installer replaced on the release: the API reports a new digest
+        let mut swapped = releases();
+        swapped[0].assets[0].digest = Some(format!("sha256:{}", "ef".repeat(32)));
+        let feed =
+            build_github_feed(&swapped, None, &Policy::default(), STABLE, later, 30).unwrap();
+        let err = same_hashes_as_previous(&feed, std::slice::from_ref(&previous)).unwrap_err();
+        assert!(err.contains("v1.0.0"), "{err}");
+
+        // Or replaced under another name the updater also takes for that file
+        let mut renamed = releases();
+        renamed[0].assets[0].name = "OPad-Windows-Setup-1.0.0.exe".into();
+        renamed[0].assets[0].browser_download_url =
+            "https://github.com/OPad-dev/OPad/releases/download/v1.0.0/OPad-Windows-Setup-1.0.0.exe"
+                .into();
+        renamed[0].assets[0].digest = Some(format!("sha256:{}", "ef".repeat(32)));
+        let feed =
+            build_github_feed(&renamed, None, &Policy::default(), STABLE, later, 30).unwrap();
+        assert!(same_hashes_as_previous(&feed, std::slice::from_ref(&previous)).is_err());
+
+        // A tag the previous feed never offered has nothing to match
+        let mut newer = releases();
+        newer.push(release("v1.1.0", false, &["opad-setup-1.1.0.exe"]));
+        newer.last_mut().unwrap().assets[0].digest = Some(format!("sha256:{}", "ef".repeat(32)));
+        let feed = build_github_feed(&newer, None, &Policy::default(), STABLE, later, 30).unwrap();
+        assert_eq!(feed.component(APP).unwrap().version, "1.1.0");
+        same_hashes_as_previous(&feed, &[previous]).unwrap();
     }
 
     #[test]

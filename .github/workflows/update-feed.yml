@@ -71,11 +71,22 @@ jobs:
             gh release download "$tag" -p SHA256SUMS -O "sums/${tag}.SHA256SUMS" 2>/dev/null || true
           done
 
+      # A file of a tag the live feeds already offer must keep its hash:
+      # opad-feed refuses a replaced release asset rather than sign it (D3-02)
+      - name: The feeds deployed now
+        env:
+          FEED_BASE: ${{ vars.OPAD_FEED_BASE || 'https://updates.opad.dev/' }}
+        run: |
+          mkdir -p previous
+          for channel in stable beta; do
+            curl -fsSL --retry 3 -o "previous/${channel}.json" "${FEED_BASE%/}/${channel}.json"
+          done
+
       - name: Build stable.json and beta.json
         run: |
           desktop/target/release/opad-feed github \
             --releases releases.json --sums-dir sums --policy updates/policy.json \
-            --out-dir site
+            --previous previous --out-dir site
 
       - name: Keep opad-feed for signing
         run: cp desktop/target/release/opad-feed site/.opad-feed
@@ -145,12 +156,19 @@ jobs:
           name: feed-unsigned
           path: site
 
+      # Out of the site, which the repository step below writes into
+      - name: Set opad-feed aside
+        run: mv site/.opad-feed opad-feed
+
       - name: Install minisign
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends minisign
 
-      - name: Sign and verify
+      # Only minisign sees the feed key. opad-feed comes from the build job,
+      # so it runs in "Verify" below, after every step that holds a secret,
+      # never next to one (D3-01)
+      - name: Sign
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
@@ -159,20 +177,15 @@ jobs:
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
-          chmod +x site/.opad-feed
           for channel in stable beta; do
             # minisign reads the passphrase from stdin when it is not a terminal
             printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$key" \
               -m "site/${channel}.json" -x "site/${channel}.json.release.minisig" \
               -t "OPad ${channel} feed"
-            site/.opad-feed verify --feed "site/${channel}.json" --channel "$channel"
             # For builds up to 1.0.0-rc.5, which trust only the test key
             minisign -S -s repo/desktop/crates/opad-update/test-key/opad-test.key \
               -m "site/${channel}.json" -t "OPad ${channel} feed (TEST KEY)" < /dev/null
-            OPAD_TRUST_TEST_KEY=1 site/.opad-feed verify --feed "site/${channel}.json" \
-              --channel "$channel" --signature "site/${channel}.json.minisig"
           done
-          rm site/.opad-feed
 
       # §10.1: apt and dnf repositories, only with the real key (§19.3)
       - name: Packages of the last three app releases per channel
@@ -208,6 +221,16 @@ jobs:
           printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
           export GPG_KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')"
           repo/scripts/release/build_repos.sh site stable=pkgs/stable beta=pkgs/beta
+
+      # No secret in this step or any after it
+      - name: Verify
+        run: |
+          chmod +x opad-feed
+          for channel in stable beta; do
+            ./opad-feed verify --feed "site/${channel}.json" --channel "$channel"
+            OPAD_TRUST_TEST_KEY=1 ./opad-feed verify --feed "site/${channel}.json" \
+              --channel "$channel" --signature "site/${channel}.json.minisig"
+          done
 
       # The default keeps it 1 day; an app release deploys it only after the
       # lab passed (release-app.yml feed-deploy), maybe days later (X1-05)
