@@ -20,8 +20,10 @@ void IRAM_ATTR latency_stats_record(uint32_t latency_us)
         idx = BUCKET_COUNT - 1;
     }
     atomic_fetch_add_explicit(&s_buckets[idx], 1, memory_order_relaxed);
-    if (latency_us > atomic_load_explicit(&s_max_us, memory_order_relaxed)) {
-        atomic_store_explicit(&s_max_us, latency_us, memory_order_relaxed);
+    // CAS: producers at different priorities (keypad, TinyUSB, HE tasks) can
+    // preempt each other between the compare and the store
+    uint32_t max = atomic_load_explicit(&s_max_us, memory_order_relaxed);
+    while (latency_us > max && !atomic_compare_exchange_weak_explicit(&s_max_us, &max, latency_us, memory_order_relaxed, memory_order_relaxed)) {
     }
     if (latency_us > 1000) {
         atomic_fetch_add_explicit(&s_outlier_count, 1, memory_order_relaxed);

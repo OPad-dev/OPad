@@ -35,6 +35,10 @@ typedef struct {
     int64_t last_transition_us; // Timestamp of the last accepted transition
     int64_t lockout_end_us;     // End of active lockout window (0 if none)
     bool resampled;             // True if resampled since lockout started
+    // Start of the latest run of suppressed edges that disagree with the
+    // accepted state (0 if none): a change the resample confirms is timed
+    // from it, not from the resample
+    int64_t first_suppressed_us;
 } debounce_state_t;
 
 /**

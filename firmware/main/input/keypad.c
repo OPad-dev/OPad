@@ -445,9 +445,10 @@ static void keypad_task(void *pvParameters)
                     // including presses applied by resample. A glitch press that is later
                     // corrected will have been counted once; that is acceptable.
                     if (action == DEBOUNCE_ACTION_PRESS) {
-                        // Confirmed by the resample, so up to one lockout
-                        // (debounce_us) after the edge it missed
-                        key_event_press_accepted((uint8_t)i, now_us);
+                        // Confirmed by the resample, up to one lockout
+                        // (debounce_us) after its edge: counted at the edge
+                        // when one was seen
+                        key_event_press_accepted((uint8_t)i, s_key_debounce[i].last_transition_us);
                     }
                 }
                 portEXIT_CRITICAL(&s_keypad_spinlock);

@@ -18,7 +18,7 @@ typedef struct {
 
 /**
  * @brief Record one key-edge-to-HID-submit latency sample.
- * Called from the keypad task and the TinyUSB task (both core 0). Lock-free, no allocation.
+ * Called from the keypad task, the TinyUSB task and the HE tasks. Lock-free, no allocation.
  */
 void latency_stats_record(uint32_t latency_us);
 

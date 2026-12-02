@@ -33,7 +33,7 @@ Reported:         ___|‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾�
 
 1. **El flanco se acepta en el acto.** La interrupción GPIO (`gpio_isr_handler` en [keypad.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/keypad.c), `IRAM_ATTR`) pone marca de tiempo al flanco con `esp_timer_get_time()` y llama a `debounce_step` con `DEBOUNCE_SOURCE_EDGE`. Fuera de un bloqueo el cambio se acepta y se despierta a `keypad_task` con `vTaskNotifyGiveFromISR`.
 2. **Sigue un bloqueo.** Aceptar un cambio inicia un bloqueo (`DEBOUNCE_DEFAULT_US = 5000`, configurable entre 500 y 20 000 µs, [debounce.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/debounce.h)). Los flancos dentro de él son rebote y se descartan.
-3. **El pin se vuelve a leer al terminar.** `keypad_task` lee el pin una vez (`DEBOUNCE_SOURCE_RESAMPLE`). Si no coincide con el estado aceptado (una liberación ocurrida durante el bloqueo, o una interferencia), el estado se corrige y empieza un bloqueo nuevo. Ningún cambio se pierde; como mucho se retrasa un bloqueo.
+3. **El pin se vuelve a leer al terminar.** `keypad_task` lee el pin una vez (`DEBOUNCE_SOURCE_RESAMPLE`). Si no coincide con el estado aceptado (una liberación ocurrida durante el bloqueo, o una interferencia), el estado se corrige y empieza un bloqueo nuevo. Ningún cambio se pierde; como mucho se retrasa un bloqueo. Un cambio visto como flanco suprimido dentro del bloqueo se mide desde ese flanco, así que el histograma de latencia y el registro de pulsaciones incluyen la espera.
 
 El compromiso es que un pico de ruido lo bastante largo para disparar la interrupción cuenta como pulsación, y se corrige (se suelta) un bloqueo después. Con interruptores reales y un cable corto eso es raro; el bloqueo es configurable para los montajes en los que no lo sea.
 
@@ -65,7 +65,7 @@ Los eventos de tecla llegan del núcleo 0, pero los de la pantalla táctil llega
 - `sent_seq` registra el cambio más reciente que llevó un envío correcto, y lo sube con compare-and-swap el emisor que lo consiga. Un cambio está pendiente mientras `sent_seq` va por detrás de `change_seq`. A diferencia de una bandera de "pendiente", un emisor nunca puede borrar el cambio de otro.
 - `pending_edge_us` guarda el instante del flanco del cambio más antiguo sin entregar, así que su latencia se mide desde el flanco del interruptor aunque se envíe tarde.
 
-Si el endpoint está ocupado (`tud_hid_n_ready` falso), el cambio queda pendiente, y `tud_hid_report_complete_cb` lo envía en cuanto termina la transferencia en curso. Un cambio puede llegar un informe tarde, pero nunca perderse, y una tecla nunca puede quedarse atascada.
+Si el endpoint está ocupado (`tud_hid_n_ready` falso), el cambio queda pendiente, y `tud_hid_report_complete_cb` lo envía en cuanto termina la transferencia en curso. Un cambio puede llegar un informe tarde, pero nunca perderse, y una tecla nunca puede quedarse atascada. Una pulsación y su liberación que llegan con el endpoint ocupado siguen llegando al host como una pulsación y, un informe después, una liberación.
 
 ## Mantener libre el núcleo 0
 

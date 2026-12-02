@@ -27,7 +27,7 @@ static uint8_t s_retry_code = 0x35; // '`' / '~' (osu! Quick Retry, the touchscr
  * (at least one debounce lockout old) or, for key 2, a swipe's media report.
  *
  * Who touches what:
- * - s_key1/2/3_pressed: written by the key backend's task (core 0),
+ * - s_key_state[k]: written by the key backend's task (core 0),
  *   s_touch_code and s_touch_mods by the touch task (core 1). Each has that
  *   one writer; every submitter reads them all.
  * - s_key3_route (key 3's usage and link): written by the keypad task (core
@@ -41,10 +41,22 @@ static uint8_t s_retry_code = 0x35; // '`' / '~' (osu! Quick Retry, the touchscr
  *   completion). A change is pending while sent_seq is behind change_seq.
  *   Unlike a pending flag, one submitter cannot clear another's change.
  * - pending_edge_us: armed only by the keypad task, taken by whoever delivers.
+ * - s_press_sent[k]: the newest press of key k a submitted report carried,
+ *   raised by whichever submit succeeds.
+ *
+ * A link sends its current state, so a press and its release that both land
+ * while a report is in flight would collapse into "up": the tap would never
+ * reach the host. While a key's latest press is unsent, its report shows it
+ * down even if it is already up; that report does not count as delivering
+ * the release, which goes out one report later (F1-03).
  */
-static volatile bool s_key1_pressed = false;
-static volatile bool s_key2_pressed = false;
-static volatile bool s_key3_pressed = false;
+// Per key: presses so far << 1 | down, in one word so a submitter on either
+// core reads a matching pair. One writer, the key backend's task.
+static atomic_uint s_key_state[3];
+static atomic_uint s_press_sent[3];
+
+#define KEY_DOWN(state)    (((state) & 1u) != 0)
+#define KEY_PRESSES(state) ((state) >> 1)
 // Key the touchscreen holds down (0 = none), and the modifiers with it
 static volatile uint8_t s_touch_code = 0;
 static volatile uint8_t s_touch_mods = 0;
@@ -73,6 +85,19 @@ static atomic_uint s_key3_route = KEY3_ROUTE(0x06, LINK_KEY2); // 'c', with key 
 static inline bool seq_reached(unsigned a, unsigned b)
 {
     return (int)(a - b) >= 0;
+}
+
+// Raises *v to at least to (wrap-around), whoever else raises it meanwhile
+static void raise_seq(atomic_uint *v, unsigned to)
+{
+    unsigned cur = atomic_load(v);
+    while (!seq_reached(cur, to) && !atomic_compare_exchange_weak(v, &cur, to)) {
+    }
+}
+
+static inline bool press_unsent(int key, unsigned state)
+{
+    return KEY_PRESSES(state) != atomic_load(&s_press_sent[key]);
 }
 
 static void record_pending_latency(hid_link_t *link)
@@ -116,8 +141,10 @@ bool usb_hid_set_key3(uint8_t key3_code, uint8_t game_keys)
     if (route == atomic_load(&s_key3_route)) {
         return true;
     }
-    if (s_key3_pressed) {
-        // Held: the caller keeps it staged until key 3 is up
+    unsigned key3 = atomic_load(&s_key_state[2]);
+    if (KEY_DOWN(key3) || press_unsent(2, key3)) {
+        // Held, or its press not sent yet: the caller keeps it staged until
+        // key 3 is up and the host has seen it
         return false;
     }
     atomic_store(&s_key3_route, route);
@@ -129,7 +156,33 @@ void usb_hid_set_touch_retry_code(uint8_t code)
     s_retry_code = code;
 }
 
-static bool submit_current_state(hid_link_t *link)
+// What a report carried: each key's press count (when it rides this link),
+// and whether it showed a press whose key is already up
+typedef struct {
+    unsigned presses[3];
+    bool here[3];
+    bool stale;
+} report_keys_t;
+
+// Whether key k shows as down in a report: down now, or a press not yet
+// sent. A key that sends nothing (key 3 with no usage) shows nothing, but its
+// presses still count as carried.
+static bool key_shown(int k, bool sends, report_keys_t *carried)
+{
+    unsigned state = atomic_load(&s_key_state[k]);
+    bool unsent = press_unsent(k, state);
+    carried->presses[k] = KEY_PRESSES(state);
+    carried->here[k] = true;
+    if (!sends) {
+        return false;
+    }
+    if (unsent && !KEY_DOWN(state)) {
+        carried->stale = true;
+    }
+    return KEY_DOWN(state) || unsent;
+}
+
+static bool submit_current_state(hid_link_t *link, report_keys_t *carried)
 {
     uint8_t keycodes[6] = {0};
     uint8_t mods = 0;
@@ -137,16 +190,16 @@ static bool submit_current_state(hid_link_t *link)
     uint8_t count = 0;
     unsigned key3_route = atomic_load(&s_key3_route);
     uint8_t key3_code = (uint8_t)key3_route;
-    bool key3_here = s_key3_pressed && key3_code && link == &s_links[key3_route >> 8];
+    bool key3_here = link == &s_links[key3_route >> 8] && key_shown(2, key3_code != 0, carried);
     if (link == &s_links[LINK_KEY2]) {
-        if (s_key2_pressed) {
+        if (key_shown(1, true, carried)) {
             keycodes[count++] = s_key2_code;
         }
         if (key3_here) {
             keycodes[count++] = key3_code;
         }
     } else {
-        if (s_key1_pressed) {
+        if (key_shown(0, true, carried)) {
             keycodes[count++] = s_key1_code;
         }
         if (key3_here) {
@@ -165,15 +218,23 @@ static bool submit_current_state(hid_link_t *link)
 
 // Submits the link's current state. On success marks every change up to the
 // one loaded here as delivered; on failure they stay pending and the
-// completion of the transfer in flight on that endpoint resends them.
+// completion of the transfer in flight on that endpoint resends them. A
+// report that showed an unsent press of a key already up delivers the press
+// only: the release stays pending for the next completion.
 static bool try_submit(hid_link_t *link)
 {
     unsigned seq = atomic_load(&link->change_seq);
-    if (!submit_current_state(link)) {
+    report_keys_t carried = {0};
+    if (!submit_current_state(link, &carried)) {
         return false;
     }
-    unsigned sent = atomic_load(&link->sent_seq);
-    while (!seq_reached(sent, seq) && !atomic_compare_exchange_weak(&link->sent_seq, &sent, seq)) {
+    for (int k = 0; k < 3; k++) {
+        if (carried.here[k]) {
+            raise_seq(&s_press_sent[k], carried.presses[k]);
+        }
+    }
+    if (!carried.stale) {
+        raise_seq(&link->sent_seq, seq);
     }
     return true;
 }
@@ -206,31 +267,33 @@ bool usb_hid_touch_key_delivered(void)
     return !change_pending(link) && tud_hid_n_ready(link->instance);
 }
 
-bool IRAM_ATTR usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t edge_us)
+usb_hid_result_t IRAM_ATTR usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t edge_us)
 {
     hid_link_t *link;
-    if (key_index == 2) {
-        s_key3_pressed = pressed;
+    int k = key_index <= 2 ? key_index : 0;
+    if (k == 2) {
         link = &s_links[atomic_load(&s_key3_route) >> 8];
-    } else if (key_index == 1) {
-        s_key2_pressed = pressed;
+    } else if (k == 1) {
         link = &s_links[LINK_KEY2];
     } else {
-        s_key1_pressed = pressed;
         link = &s_links[LINK_KEY1_TOUCH];
     }
+    // Only this task writes it: a press counts one more, a release keeps the count
+    unsigned state = atomic_load(&s_key_state[k]);
+    unsigned presses = KEY_PRESSES(state) + (pressed && !KEY_DOWN(state) ? 1u : 0u);
+    atomic_store(&s_key_state[k], (presses << 1) | (pressed ? 1u : 0u));
 
     // Counted before trying, so a completion racing with this submit still resends
     unsigned seq = atomic_fetch_add(&link->change_seq, 1) + 1;
     if (try_submit(link)) {
         // This report also carries any earlier change that was waiting
         record_pending_latency(link);
-        return true;
+        return USB_HID_SENT;
     }
     if (!tud_ready()) {
         // Unconfigured or suspended: the wait is the host's, not the pad's, so
         // no latency sample. usb_hid_resync sends it once the host is back.
-        return false;
+        return USB_HID_HOST_ABSENT;
     }
     int64_t none = 0;
     if (atomic_compare_exchange_strong(&link->pending_edge_us, &none, edge_us) &&
@@ -243,7 +306,7 @@ bool IRAM_ATTR usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t
             latency_stats_record((uint32_t)(esp_timer_get_time() - edge_us));
         }
     }
-    return false;
+    return USB_HID_DEFERRED;
 }
 
 // Runs in the TinyUSB task when the host configures the device or resumes it.
@@ -252,6 +315,11 @@ bool IRAM_ATTR usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t
 // released then stayed down on the host. Every link resends its state now.
 void usb_hid_resync(void)
 {
+    // Taps made while the host read nothing are not replayed: it gets the
+    // state now
+    for (int k = 0; k < 3; k++) {
+        atomic_store(&s_press_sent[k], KEY_PRESSES(atomic_load(&s_key_state[k])));
+    }
     for (int i = 0; i < LINK_COUNT; i++) {
         hid_link_t *link = &s_links[i];
         // Armed before the host left, for a change it never read: not a latency

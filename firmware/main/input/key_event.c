@@ -68,11 +68,17 @@ void IRAM_ATTR key_event_report(uint8_t key_index, bool pressed, int64_t edge_us
     }
     s_reported[key_index] = pressed;
     // HID report first; activity bookkeeping only after it is submitted
-    if (usb_hid_handle_key_event(key_index, pressed, edge_us)) {
+    switch (usb_hid_handle_key_event(key_index, pressed, edge_us)) {
+    case USB_HID_SENT:
         latency_stats_record((uint32_t)(esp_timer_get_time() - edge_us));
-    } else {
+        break;
+    case USB_HID_DEFERRED:
         // Resent by the HID layer, which records the latency then
         latency_stats_record_deferred();
+        break;
+    case USB_HID_HOST_ABSENT:
+        // The host reads nothing (unmounted or suspended): not the pad's wait
+        break;
     }
 #if defined(CONFIG_OPAD_BENCH_DEBUG_GPIO) || defined(OPAD_BENCH_DEBUG_GPIO)
     gpio_set_level(CONFIG_OPAD_BENCH_DEBUG_GPIO_NUM, pressed ? 1 : 0);

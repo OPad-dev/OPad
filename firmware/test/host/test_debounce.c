@@ -166,6 +166,33 @@ static void test_interleaved_keys(void)
     printf("✓ test_interleaved_keys passed\n");
 }
 
+// A re-press inside the lockout after a release is confirmed by the
+// resample, but timed from its own edge, not from the resample (F1-06)
+static void test_repress_in_lockout_is_timed_from_its_edge(void)
+{
+    debounce_state_t state;
+    debounce_init(&state, false);
+    const uint32_t lockout = 5000;
+    assert(debounce_step(&state, 1000, true, DEBOUNCE_SOURCE_EDGE, lockout) == DEBOUNCE_ACTION_PRESS);
+    assert(debounce_step(&state, 10000, false, DEBOUNCE_SOURCE_EDGE, lockout) == DEBOUNCE_ACTION_RELEASE);
+    // Bounce of the release: down and back up, then the real re-press at 13 ms
+    assert(debounce_step(&state, 10200, true, DEBOUNCE_SOURCE_EDGE, lockout) == DEBOUNCE_ACTION_NONE);
+    assert(debounce_step(&state, 10300, false, DEBOUNCE_SOURCE_EDGE, lockout) == DEBOUNCE_ACTION_NONE);
+    assert(debounce_step(&state, 13000, true, DEBOUNCE_SOURCE_EDGE, lockout) == DEBOUNCE_ACTION_NONE);
+    // Resample a little after the lockout ends
+    assert(debounce_step(&state, 15800, true, DEBOUNCE_SOURCE_RESAMPLE, lockout) == DEBOUNCE_ACTION_PRESS);
+    assert(state.last_transition_us == 13000);
+    // The next lockout still starts when the change was confirmed
+    assert(state.lockout_end_us == 15800 + lockout);
+
+    // A glitch with no edge seen inside the lockout is timed from the resample
+    debounce_init(&state, false);
+    assert(debounce_step(&state, 1000, true, DEBOUNCE_SOURCE_EDGE, lockout) == DEBOUNCE_ACTION_PRESS);
+    assert(debounce_step(&state, 6500, false, DEBOUNCE_SOURCE_RESAMPLE, lockout) == DEBOUNCE_ACTION_RELEASE);
+    assert(state.last_transition_us == 6500);
+    printf("✓ test_repress_in_lockout_is_timed_from_its_edge passed\n");
+}
+
 int main(void)
 {
     test_clean_press_release();
@@ -174,6 +201,7 @@ int main(void)
     test_glitch_shorter_than_lockout();
     test_tap_shorter_than_lockout();
     test_interleaved_keys();
+    test_repress_in_lockout_is_timed_from_its_edge();
     printf("All debounce unit tests passed successfully!\n");
     return 0;
 }

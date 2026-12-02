@@ -33,7 +33,7 @@ Reported:         ___|‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾�
 
 1. **The edge is accepted at once.** The GPIO interrupt (`gpio_isr_handler` in [keypad.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/keypad.c), `IRAM_ATTR`) timestamps the edge with `esp_timer_get_time()` and calls `debounce_step` with `DEBOUNCE_SOURCE_EDGE`. Outside a lockout the change is accepted and `keypad_task` is woken with `vTaskNotifyGiveFromISR`.
 2. **A lockout follows.** Accepting a change starts a lockout (`DEBOUNCE_DEFAULT_US = 5000`, configurable from 500 to 20 000 µs, [debounce.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/debounce.h)). Edges inside it are bounce and are dropped.
-3. **The pin is read again when it ends.** `keypad_task` reads the pin once (`DEBOUNCE_SOURCE_RESAMPLE`). If it disagrees with the accepted state (a release that happened during the lockout, or a glitch), the state is corrected and a new lockout starts. No change is lost, only delayed by at most one lockout.
+3. **The pin is read again when it ends.** `keypad_task` reads the pin once (`DEBOUNCE_SOURCE_RESAMPLE`). If it disagrees with the accepted state (a release that happened during the lockout, or a glitch), the state is corrected and a new lockout starts. No change is lost, only delayed by at most one lockout. A change seen as a suppressed edge inside the lockout is timed from that edge, so the latency histogram and the press log include the wait.
 
 The trade-off is that a noise spike long enough to trigger the interrupt registers as a press, and is corrected (released) one lockout later. Real switches on a short cable make that rare; the lockout is configurable for setups where it is not.
 
@@ -65,7 +65,7 @@ Key events come from Core 0, but touchscreen events come from Core 1 (`touch_ret
 - `sent_seq` records the newest change a successful submit carried, raised with compare-and-swap by whichever submitter succeeds. A change is pending while `sent_seq` is behind `change_seq`. Unlike a "pending" flag, one submitter can never clear another's change.
 - `pending_edge_us` holds the edge time of the oldest undelivered change, so its latency is measured from the switch edge even when it is sent late.
 
-If the endpoint is busy (`tud_hid_n_ready` false), the change stays pending, and `tud_hid_report_complete_cb` sends it the moment the transfer in flight completes. A change can be late by one report, but never lost, and a key can never stick.
+If the endpoint is busy (`tud_hid_n_ready` false), the change stays pending, and `tud_hid_report_complete_cb` sends it the moment the transfer in flight completes. A change can be late by one report, but never lost, and a key can never stick. A press and its release that both land while the endpoint is busy still reach the host as a press, then a release one report later.
 
 ## Keeping Core 0 clear
 

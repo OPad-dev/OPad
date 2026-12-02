@@ -54,11 +54,17 @@ void usb_hid_set_touch_key(uint8_t keycode, uint8_t modifiers);
  */
 bool usb_hid_touch_key_delivered(void);
 
+/** What became of a key change handed to usb_hid_handle_key_event */
+typedef enum {
+    USB_HID_SENT = 0,       // went out at once
+    USB_HID_DEFERRED,       // waits for the endpoint, resent and measured on completion
+    USB_HID_HOST_ABSENT,    // host unconfigured or suspended: resent at resync, not measured
+} usb_hid_result_t;
+
 /**
- * @brief Submit a key's new state. Returns true if it went out at once, false
- * if it waits for the endpoint (then resent on completion). Via key_event_report.
+ * @brief Submit a key's new state. Via key_event_report.
  */
-bool usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t edge_us);
+usb_hid_result_t usb_hid_handle_key_event(uint8_t key_index, bool pressed, int64_t edge_us);
 
 /**
  * @brief Resend every report's current state. Call from the TinyUSB task when

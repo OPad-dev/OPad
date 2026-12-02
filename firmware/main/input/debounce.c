@@ -9,6 +9,7 @@ void debounce_init(debounce_state_t *state, bool initial_pressed)
     state->last_transition_us = 0;
     state->lockout_end_us = 0;
     state->resampled = true;
+    state->first_suppressed_us = 0;
 }
 
 IRAM_ATTR debounce_action_t debounce_step(
@@ -30,11 +31,18 @@ IRAM_ATTR debounce_action_t debounce_step(
                 state->last_transition_us = now_us;
                 state->lockout_end_us = now_us + (int64_t)lockout_us;
                 state->resampled = false;
+                state->first_suppressed_us = 0;
                 return level ? DEBOUNCE_ACTION_PRESS : DEBOUNCE_ACTION_RELEASE;
             }
-            // Inside lockout window: edge suppressed to reject switch bounce
+            // Inside lockout window: edge suppressed to reject switch bounce.
+            // Remember when this disagreement started, for the resample.
+            if (state->first_suppressed_us == 0) {
+                state->first_suppressed_us = now_us;
+            }
             return DEBOUNCE_ACTION_NONE;
         }
+        // Back to the accepted level: the disagreement before it was bounce
+        state->first_suppressed_us = 0;
         return DEBOUNCE_ACTION_NONE;
     }
 
@@ -51,11 +59,15 @@ IRAM_ATTR debounce_action_t debounce_step(
         // If pin level differs from accepted state when lockout ends, correct it
         if (level != state->accepted_pressed) {
             state->accepted_pressed = level;
-            state->last_transition_us = now_us;
+            // Timed from the edge that started it when one was seen (latency
+            // and the press log), the next lockout from now
+            state->last_transition_us = state->first_suppressed_us ? state->first_suppressed_us : now_us;
             state->lockout_end_us = now_us + (int64_t)lockout_us;
             state->resampled = false;
+            state->first_suppressed_us = 0;
             return level ? DEBOUNCE_ACTION_PRESS : DEBOUNCE_ACTION_RELEASE;
         }
+        state->first_suppressed_us = 0;
         return DEBOUNCE_ACTION_NONE;
     }
 
