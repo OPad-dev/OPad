@@ -10,6 +10,7 @@ idf_component_register(
         "input/press_log.c"
         "input/touch_retry.c"
         "input/gesture.c"
+        "input/touch_fsm.c"
         "input/swipe_labels.c"
         "input/module_watch.c"
         "input/module_monitor.c"

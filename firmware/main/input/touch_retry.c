@@ -3,6 +3,7 @@
 #include "usb/usb_hid.h"
 #include "usb/usb_media.h"
 #include "input/gesture.h"
+#include "input/touch_fsm.h"
 #include "input/swipe_labels.h"
 #include "input/he_backend.h"
 #include "input/he_cal_runner.h"
@@ -68,22 +69,13 @@ static void cst816_disable_auto_sleep(void)
     }
 }
 
-// Poll period while a touch is down (release detection), and the number of
-// consecutive "up" reads (~20 ms) that count as a clean release.
+// Poll period while a touch is down (release detection; the release itself
+// is TOUCH_RELEASE_READS "up" reads in a row, touch_fsm.h)
 #define TOUCH_POLL_MS           10
-#define TOUCH_RELEASE_READS     2
 // With no finger down the task sleeps on the INT edge; this is only a safety
 // net for a miswired or silent INT line, so a held touch is still seen.
 #define TOUCH_IDLE_CHECK_MS     1000
 
-// During a map Quick Retry waits until the finger has rested (moved less than
-// PLAY_RETRY_STILL_PX) for PLAY_RETRY_STILL_US, so a swipe never sends '`'.
-// A finger still moving at PLAY_SWIPE_WINDOW_US without having become a swipe
-// is a hold all the same. osu!'s retry is itself a hold, so the wait costs
-// nothing noticeable.
-#define PLAY_RETRY_STILL_US     60000
-#define PLAY_RETRY_STILL_PX     12
-#define PLAY_SWIPE_WINDOW_US    250000
 // The daemon sends HostStatus every second; this long without one and the pad
 // can no longer tell a map from a menu
 #define HOST_STATUS_TIMEOUT_US  3000000
@@ -111,7 +103,7 @@ static void cst816_disable_auto_sleep(void)
 
 static bool s_int_wakeup = false; // INT falling edge wakes the task
 
-// Written by the protocol task, read here at touch-down
+// Written by the protocol task, read here on every read while a finger is down
 static atomic_llong s_host_seen_us = 0;     // last HostStatus with tosu connected, 0 = none
 static atomic_bool s_osu_active = false;
 // Swipe actions (swipe_action_t) and keys from the device config, one byte
@@ -120,19 +112,6 @@ static atomic_uint s_swipe_actions = SWIPE_ACTION_VOLUME_UP | (SWIPE_ACTION_VOLU
                                      (SWIPE_ACTION_PREV_TRACK << 16) | (SWIPE_ACTION_NEXT_TRACK << 24);
 static atomic_uint s_swipe_keys = 0;
 static atomic_uint s_swipe_mods = 0;
-
-typedef enum {
-    TOUCH_MODE_RETRY,   // Nothing tells us a map from a menu: Quick Retry only, as always
-    TOUCH_MODE_PLAY,    // A map: Quick Retry, plus swipes that use no keyboard report
-    TOUCH_MODE_MENU,    // Anything else: swipes, and never Quick Retry
-} touch_mode_t;
-
-typedef struct {
-    bool down;
-    bool has_pos;   // x/y valid (the controller reported a point)
-    int16_t x;
-    int16_t y;
-} touch_sample_t;
 
 // The CST816 pulls INT low on a touch (held or pulsed, depending on mode); the
 // edge just wakes the task, which confirms over I2C.
@@ -166,7 +145,7 @@ static touch_sample_t touch_read(void)
     uint8_t buf[5] = {0};
     esp_err_t err = cst816_read_reg(CST816_REG_TOUCH_NUM, buf, sizeof(buf));
 
-    s.down = int_active || (err == ESP_OK && buf[0] > 0);
+    s.read = int_active || (err == ESP_OK && buf[0] > 0) ? TOUCH_READ_DOWN : TOUCH_READ_UP;
     if (err == ESP_OK && buf[0] > 0) {
         int16_t px = (int16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
         int16_t py = (int16_t)(((buf[3] & 0x0F) << 8) | buf[4]);
@@ -185,7 +164,7 @@ static touch_sample_t touch_read(void)
         s.y = py;
         s.has_pos = true;
     }
-    if (s.down && !s_auto_sleep_disabled) {
+    if (s.read == TOUCH_READ_DOWN && !s_auto_sleep_disabled) {
         cst816_disable_auto_sleep();
     }
     return s;
@@ -357,18 +336,15 @@ static void handle_swipe(gesture_t g, touch_mode_t mode, bool repeat, bool *alt_
 }
 
 // Lets go of Alt after the wheel notches it was held for have reached the host
-static void release_alt(bool *alt_held)
+static void release_alt(void)
 {
-    if (*alt_held) {
-        usb_media_wait_ready(TOUCH_KEY_WAIT_MS);
-        vTaskDelay(pdMS_TO_TICKS(TOUCH_ORDER_GAP_MS));
-        usb_hid_set_touch_key(HID_KEY_F24, HID_MOD_LEFT_ALT);
-        wait_touch_key_delivered();
-        usb_hid_set_touch_key(0, HID_MOD_LEFT_ALT);
-        wait_touch_key_delivered();
-        usb_hid_set_touch_key(0, 0);
-        *alt_held = false;
-    }
+    usb_media_wait_ready(TOUCH_KEY_WAIT_MS);
+    vTaskDelay(pdMS_TO_TICKS(TOUCH_ORDER_GAP_MS));
+    usb_hid_set_touch_key(HID_KEY_F24, HID_MOD_LEFT_ALT);
+    wait_touch_key_delivered();
+    usb_hid_set_touch_key(0, HID_MOD_LEFT_ALT);
+    wait_touch_key_delivered();
+    usb_hid_set_touch_key(0, 0);
 }
 
 // Quick Retry pressed and released at once: a tap during a map that ended
@@ -380,6 +356,42 @@ static void tap_retry(void)
     usb_hid_set_touch_retry(false);
 }
 
+// Runs what one touch_fsm_step asked for, in the order touch_fsm.h lists
+static void run_actions(const touch_actions_t *a, touch_fsm_t *f)
+{
+    if (a->clear_key) {
+        usb_hid_set_touch_key(0, 0);
+    }
+    if (a->retry_release) {
+        usb_hid_set_touch_retry(false);
+        ESP_LOGI(TAG, "Touch up -> Quick Retry released");
+    }
+    for (uint8_t i = 0; i < a->swipe_count; i++) {
+        handle_swipe(a->swipes[i].g, a->swipe_mode, a->swipes[i].repeat, &f->alt_held);
+    }
+    if (a->retry_press) {
+        usb_hid_set_touch_retry(true);
+        ESP_LOGI(TAG, "Touch %s -> Quick Retry pressed ('`')", a->activity ? "down" : "held");
+    }
+    if (a->retry_tap) {
+        tap_retry();
+        ESP_LOGI(TAG, "Touch tap -> Quick Retry pressed and released");
+    }
+    if (a->release_alt) {
+        release_alt();
+    }
+    if (a->touch_end) {
+        // The button callback can start calibration on this release
+        he_cal_touch_end(&s_cal_guard);
+    }
+    if (a->cal_sample) {
+        he_cal_ui_touch_sample(a->cal_down, a->cal_x, a->cal_y);
+    }
+    if (a->activity) {
+        ui_notify_activity();
+    }
+}
+
 static void touch_retry_task(void *arg)
 {
     (void)arg;
@@ -387,150 +399,39 @@ static void touch_retry_task(void *arg)
              xPortGetCoreID(), s_int_wakeup ? "INT wake, 100 Hz while down" : "100 Hz poll",
              BOARD_TOUCH_INT_GPIO);
 
-    bool pressed = false;
-    bool cal_gated = false;
-    bool cal_button_touch = false;
-    int16_t cal_x = -1;
-    int16_t cal_y = -1;
-    uint8_t release_debounce = 0;
-    touch_mode_t mode = TOUCH_MODE_RETRY;
-    bool retry_held = false;
-    bool retry_pending = false; // a map: Quick Retry once the finger rests
-    bool alt_held = false;
-    bool tracking = false;      // following the finger for a swipe
-    bool tracker_started = false;
-    int swipes = 0;             // swipe steps this touch
-    int64_t down_us = 0;
-    gesture_tracker_t tracker;
+    static touch_fsm_t fsm;
+    touch_fsm_init(&fsm);
 
     while (1) {
-        if (!pressed) {
+        bool was_down = touch_fsm_is_down(&fsm);
+        if (!was_down) {
             // Idle: no I2C traffic and no CPU until INT fires (or the safety
             // interval passes). Without an ISR this is the old 100 Hz poll.
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_int_wakeup ? TOUCH_IDLE_CHECK_MS : TOUCH_POLL_MS));
-            touch_sample_t s = touch_read();
-            if (!s.down) {
+        } else {
+            // Down: poll for the release (INT may only pulse per report, so
+            // the touch count is what keeps the key held) and follow the finger
+            vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
+        }
+        touch_sample_t s = touch_read();
+        bool cal_gate;
+        if (!was_down) {
+            if (s.read != TOUCH_READ_DOWN) {
                 continue; // spurious edge, or the safety check found nothing
             }
-            pressed = true;
-            release_debounce = 0;
             s_touch_pressed = true;
-            down_us = esp_timer_get_time();
             bool start_reserved = he_cal_touch_begin(&s_cal_guard);
-            cal_gated = start_reserved ||
-                        he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating());
-            cal_button_touch = cal_gated;
-            cal_x = s.has_pos ? s.x : -1;
-            cal_y = s.has_pos ? s.y : -1;
-            if (cal_gated) {
-                he_cal_ui_touch_sample(true, cal_x, cal_y);
-                continue;
-            }
-            mode = touch_mode_now();
-            swipes = 0;
-            // Without a host, every touch is Quick Retry at once, as always
-            retry_held = (mode == TOUCH_MODE_RETRY);
-            retry_pending = (mode == TOUCH_MODE_PLAY);
-            if (retry_held) {
-                usb_hid_set_touch_retry(true);
-                ESP_LOGI(TAG, "Touch down -> Quick Retry pressed ('`')");
-            }
-            tracking = (mode != TOUCH_MODE_RETRY);
-            tracker_started = tracking && s.has_pos;
-            if (tracker_started) {
-                gesture_begin(&tracker, s.x, s.y);
-            }
-            ui_notify_activity();
-            continue;
+            cal_gate = start_reserved ||
+                       he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating());
+        } else {
+            cal_gate = he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating());
         }
-
-        // Down: poll for the release (INT may only pulse per report, so the
-        // touch count is what keeps the key held) and follow the finger.
-        vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
-        touch_sample_t s = touch_read();
-        // Check on up reads too: a pending tap must not escape a lock that
-        // started just as the finger lifted. Latch until the physical release.
-        if (!cal_gated && he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating())) {
-            cal_gated = true;
-            cal_button_touch = false; // it began on another screen
-            retry_pending = false;
-            tracking = false;
-            if (retry_held) {
-                usb_hid_set_touch_retry(false);
-                retry_held = false;
-            }
-            // Calibration must never generate release_alt's F24 press.
-            usb_hid_set_touch_key(0, 0);
-            alt_held = false;
-        }
-        if (s.has_pos) {
-            cal_x = s.x;
-            cal_y = s.y;
-        }
-        if (s.down) {
-            release_debounce = 0;
-            if (cal_gated) {
-                if (cal_button_touch) he_cal_ui_touch_sample(true, cal_x, cal_y);
-                continue;
-            }
-            if (tracking && s.has_pos) {
-                if (!tracker_started) {
-                    gesture_begin(&tracker, s.x, s.y);
-                    tracker_started = true;
-                } else {
-                    // Every step the finger covered since the last read, not
-                    // just one: a fast swipe, or one read late because the
-                    // previous step was still being sent, keeps its length
-                    gesture_t g;
-                    while ((g = gesture_feed(&tracker, s.x, s.y)) != GESTURE_NONE) {
-                        retry_pending = false; // a swipe never sends '`'
-                        handle_swipe(g, mode, swipes > 0, &alt_held);
-                        swipes++;
-                    }
-                }
-            }
-            if (retry_pending) {
-                int64_t held_us = esp_timer_get_time() - down_us;
-                bool resting = !(tracker_started && s.has_pos) ||
-                               gesture_distance(&tracker, s.x, s.y) < PLAY_RETRY_STILL_PX;
-                if ((resting && held_us >= PLAY_RETRY_STILL_US) || held_us >= PLAY_SWIPE_WINDOW_US) {
-                    retry_pending = false;
-                    retry_held = true;
-                    tracking = false; // a held Quick Retry, not a swipe
-                    usb_hid_set_touch_retry(true);
-                    ESP_LOGI(TAG, "Touch held -> Quick Retry pressed ('`')");
-                }
-            }
-            continue;
-        }
-        if (++release_debounce >= TOUCH_RELEASE_READS) {
-            pressed = false;
-            s_touch_pressed = false;
-            tracking = false;
-            if (cal_gated) {
-                cal_gated = false;
-                // The button callback can start calibration on this release.
-                he_cal_touch_end(&s_cal_guard);
-                // Up reads have no position. Use the last actual contact.
-                if (cal_button_touch) he_cal_ui_touch_sample(false, cal_x, cal_y);
-                cal_button_touch = false;
-                continue;
-            }
-            if (retry_pending) {
-                retry_pending = false;
-                tap_retry();
-                ESP_LOGI(TAG, "Touch tap -> Quick Retry pressed and released");
-            }
-            if (retry_held) {
-                usb_hid_set_touch_retry(false);
-                retry_held = false;
-                ESP_LOGI(TAG, "Touch up -> Quick Retry released");
-            }
-            release_alt(&alt_held);
-            he_cal_touch_end(&s_cal_guard);
-            // An INT edge seen during the press leaves a notification pending;
-            // it costs one confirming read on the next loop and nothing more.
-        }
+        touch_actions_t actions;
+        touch_fsm_step(&fsm, &s, esp_timer_get_time(), touch_mode_now(), cal_gate, &actions);
+        s_touch_pressed = touch_fsm_is_down(&fsm);
+        run_actions(&actions, &fsm);
+        // An INT edge seen during the press leaves a notification pending;
+        // it costs one confirming read on the next loop and nothing more.
     }
 }
 
