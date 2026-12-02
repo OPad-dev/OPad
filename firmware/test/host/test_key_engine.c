@@ -195,6 +195,32 @@ static void test_staged_change_waits_for_every_reader(void)
     printf("ok staged changes wait for their keys, key 3 included\n");
 }
 
+static void test_mx_lockout_remaining(void)
+{
+    debounce_state_t k[3];
+    for (int i = 0; i < 3; i++) {
+        debounce_init(&k[i], false);
+    }
+    // No lockout: sleep until notified
+    assert(key_engine_mx_lockout_remaining_us(k, 3, 1000) == -1);
+
+    // A press on key 2 at t=1000 with a 5 ms lockout
+    assert(debounce_step(&k[1], 1000, true, DEBOUNCE_SOURCE_EDGE, 5000) == DEBOUNCE_ACTION_PRESS);
+    assert(key_engine_mx_lockout_remaining_us(k, 3, 1000) == 5000);
+    assert(key_engine_mx_lockout_remaining_us(k, 3, 4000) == 2000);
+    // The soonest of two
+    assert(debounce_step(&k[2], 3000, true, DEBOUNCE_SOURCE_EDGE, 1000) == DEBOUNCE_ACTION_PRESS);
+    assert(key_engine_mx_lockout_remaining_us(k, 3, 3500) == 500);
+    // One already over: resample now
+    assert(key_engine_mx_lockout_remaining_us(k, 3, 4000) == 0);
+    // Only the first `count` keys
+    assert(key_engine_mx_lockout_remaining_us(k, 2, 4000) == 2000);
+    // Resampled: no longer waited for
+    assert(debounce_step(&k[2], 4000, true, DEBOUNCE_SOURCE_RESAMPLE, 1000) == DEBOUNCE_ACTION_NONE);
+    assert(key_engine_mx_lockout_remaining_us(k, 3, 4000) == 2000);
+    printf("ok MX lockout wait\n");
+}
+
 int main(void)
 {
     printf("=== Key engine host tests ===\n");
@@ -206,6 +232,7 @@ int main(void)
     test_fault_releases_and_needs_seen_up();
     test_locked_pad_never_presses();
     test_staged_change_waits_for_every_reader();
+    test_mx_lockout_remaining();
     printf("All key engine tests passed\n");
     return 0;
 }

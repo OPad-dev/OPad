@@ -312,6 +312,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 echo "[35/35] Running test_key_engine..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/key_engine.c" \
+    "${FW_MAIN}/input/debounce.c" \
     "${FW_MAIN}/input/he_rt.c" \
     "${FW_MAIN}/input/he_health.c" \
     "${HOST_TEST_DIR}/test_key_engine.c" \

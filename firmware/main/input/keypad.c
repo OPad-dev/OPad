@@ -394,6 +394,180 @@ static inline __attribute__((always_inline)) uint8_t event_down_mask(uint8_t key
     return m;
 }
 
+/*
+ * keypad_task's jobs, one function each, run in this order on every wake-up
+ * (F1-I3). Always inlined: they run from IRAM as part of keypad_task
+ * (linker.lf names keypad_task alone), with the same order and locking as
+ * when they were one loop body.
+ */
+
+// 0. How long to sleep: until the nearest lockout ends, polling while a pin
+// scan or a staged change waits
+static inline __attribute__((always_inline)) TickType_t next_wait_ticks(const detect_scan_t *scan)
+{
+    int64_t now_us = esp_timer_get_time();
+    TickType_t wait_ticks = portMAX_DELAY;
+
+    portENTER_CRITICAL(&s_keypad_spinlock);
+    int64_t min_rem_us = key_engine_mx_lockout_remaining_us(s_key_debounce, KEYPAD_KEY_COUNT, now_us);
+    portEXIT_CRITICAL(&s_keypad_spinlock);
+
+    if (min_rem_us >= 0) {
+        if (min_rem_us == 0) {
+            wait_ticks = 0;
+        } else {
+            uint32_t ms = (uint32_t)((min_rem_us + 999) / 1000);
+            wait_ticks = pdMS_TO_TICKS(ms);
+            if (wait_ticks == 0) {
+                wait_ticks = 1;
+            }
+        }
+    }
+
+    if (scan->active && (wait_ticks == portMAX_DELAY || wait_ticks > DETECT_POLL_TICKS)) {
+        wait_ticks = DETECT_POLL_TICKS;
+    }
+
+    // If a config change is staged waiting for keys to release (MX or HE),
+    // poll until both keys are released
+    if ((s_config_staged || s_key3_staged) &&
+        (wait_ticks == portMAX_DELAY || wait_ticks > pdMS_TO_TICKS(10))) {
+        wait_ticks = pdMS_TO_TICKS(10);
+    }
+    return wait_ticks;
+}
+
+// 1. Re-sample keys whose lockout has expired
+static inline __attribute__((always_inline)) void resample_expired_keys(int64_t now_us)
+{
+    for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
+        bool need_resample = false;
+        portENTER_CRITICAL(&s_keypad_spinlock);
+        if (!s_key_debounce[i].resampled && s_key_debounce[i].lockout_end_us > 0 &&
+            now_us >= s_key_debounce[i].lockout_end_us) {
+            need_resample = true;
+        }
+        portEXIT_CRITICAL(&s_keypad_spinlock);
+
+        if (need_resample && !s_input_enabled) {
+            // An edge that slipped in as input was turned off: forget it
+            portENTER_CRITICAL(&s_keypad_spinlock);
+            debounce_init(&s_key_debounce[i], false);
+            s_key_state[i] = false;
+            portEXIT_CRITICAL(&s_keypad_spinlock);
+        } else if (need_resample) {
+            bool pin_level = board_key_read(i);
+            portENTER_CRITICAL(&s_keypad_spinlock);
+            debounce_action_t action = debounce_step(
+                &s_key_debounce[i],
+                now_us,
+                pin_level,
+                DEBOUNCE_SOURCE_RESAMPLE,
+                s_config.debounce_us
+            );
+
+            if (action != DEBOUNCE_ACTION_NONE) {
+                s_key_state[i] = s_key_debounce[i].accepted_pressed;
+                s_last_transition_us[i] = s_key_debounce[i].last_transition_us;
+                mx_debug_transition((uint8_t)i, action == DEBOUNCE_ACTION_PRESS, now_us, true);
+
+                // Counting rule: only accepted press transitions increment counters,
+                // including presses applied by resample. A glitch press that is later
+                // corrected will have been counted once; that is acceptable.
+                if (action == DEBOUNCE_ACTION_PRESS) {
+                    // Confirmed by the resample, up to one lockout
+                    // (debounce_us) after its edge: counted at the edge
+                    // when one was seen
+                    key_event_press_accepted((uint8_t)i, s_key_debounce[i].last_transition_us);
+                }
+            }
+            portEXIT_CRITICAL(&s_keypad_spinlock);
+        }
+    }
+}
+
+// 2. Submit state changes to USB HID
+static inline __attribute__((always_inline)) void report_key_changes(bool reported_state[KEYPAD_KEY_COUNT])
+{
+    for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
+        bool current;
+        int64_t edge_us;
+
+        portENTER_CRITICAL(&s_keypad_spinlock);
+        // Input off: report released whatever the pin reads (sends one
+        // release if a key was down)
+        current = s_input_enabled && s_key_state[i];
+        edge_us = s_last_transition_us[i];
+        portEXIT_CRITICAL(&s_keypad_spinlock);
+
+        if (current != reported_state[i]) {
+            reported_state[i] = current;
+            key_event_report((uint8_t)i, current, edge_us);
+        }
+    }
+}
+
+// 3. If the keys are released (both MX switches and HE sensors), apply any
+// staged config change
+static inline __attribute__((always_inline)) void apply_staged_changes(const bool reported_state[KEYPAD_KEY_COUNT])
+{
+    bool move_pins = false;
+    keypad_config_t applied;
+    keypad_config_t previous;
+    portENTER_CRITICAL(&s_keypad_spinlock);
+    if (s_config_staged &&
+        key_engine_staged_may_apply(KEYS_1_2, key_mask(s_key_state), key_mask(reported_state),
+                                    event_down_mask(KEYS_1_2))) {
+        move_pins = s_staged_config.key1_gpio != s_config.key1_gpio ||
+                    s_staged_config.key2_gpio != s_config.key2_gpio;
+        applied = s_staged_config;
+        previous = s_config;
+        if (!move_pins) {
+            s_config = applied;
+            usb_hid_set_keycodes(applied.keycode1, applied.keycode2);
+        }
+        s_config_staged = false;
+    }
+    // Key 3 (MX V3 or HE V3) the same way, so its usage or report never
+    // changes under a held key. Inside the spinlock nothing else on this
+    // core (he_task, the V3 sampler) can report key 3 in between.
+    if (s_key3_staged &&
+        key_engine_staged_may_apply(KEY_3, key_mask(s_key_state), key_mask(reported_state),
+                                    event_down_mask(KEY_3)) &&
+        usb_hid_set_key3(s_staged_key3_usage, s_staged_game_keys)) {
+        s_key3_staged = false;
+    }
+    portEXIT_CRITICAL(&s_keypad_spinlock);
+
+    if (move_pins) {
+        // gpio_config and ISR (de)registration cannot run inside the spinlock
+        esp_err_t err = board_keys_set_gpio(applied.key1_gpio, applied.key2_gpio);
+        if (err != ESP_OK) {
+            // Keep the whole previous config, and its pins armed, so what
+            // keypad_get_config reports is what the keys are really on
+            ESP_LOGE(TAG, "Failed to move keys to GPIO%u/GPIO%u (%s), staying on GPIO%u/GPIO%u",
+                     applied.key1_gpio, applied.key2_gpio, esp_err_to_name(err),
+                     previous.key1_gpio, previous.key2_gpio);
+            diag_record(DIAG_EVENT_CONFIG_REJECTED, 3 /* ERROR */, (uint32_t)err,
+                        ((uint32_t)applied.key1_gpio << 8) | applied.key2_gpio);
+            esp_err_t rearm = board_keys_set_gpio(previous.key1_gpio, previous.key2_gpio);
+            if (rearm != ESP_OK) {
+                ESP_LOGE(TAG, "Re-arming GPIO%u/GPIO%u failed: %s",
+                         previous.key1_gpio, previous.key2_gpio, esp_err_to_name(rearm));
+            }
+            applied = previous;
+        }
+        portENTER_CRITICAL(&s_keypad_spinlock);
+        s_config = applied;
+        usb_hid_set_keycodes(applied.keycode1, applied.keycode2);
+        portEXIT_CRITICAL(&s_keypad_spinlock);
+        // Start debouncing from the new pins; a switch already held down is reported
+        if (restart_debounce_from_pins()) {
+            xTaskNotifyGive(s_input_task_handle);
+        }
+    }
+}
+
 static void keypad_task(void *pvParameters)
 {
     (void)pvParameters;
@@ -405,181 +579,16 @@ static void keypad_task(void *pvParameters)
     bool parked = !s_input_enabled;
 
     while (1) {
-        // Calculate wait timeout based on smallest remaining lockout
-        int64_t now_us = esp_timer_get_time();
-        TickType_t wait_ticks = portMAX_DELAY;
-        int64_t min_rem_us = -1;
-
-        portENTER_CRITICAL(&s_keypad_spinlock);
-        for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
-            if (!s_key_debounce[i].resampled && s_key_debounce[i].lockout_end_us > 0) {
-                int64_t rem = s_key_debounce[i].lockout_end_us - now_us;
-                if (rem <= 0) {
-                    min_rem_us = 0;
-                    break;
-                }
-                if (min_rem_us < 0 || rem < min_rem_us) {
-                    min_rem_us = rem;
-                }
-            }
-        }
-        portEXIT_CRITICAL(&s_keypad_spinlock);
-
-        if (min_rem_us >= 0) {
-            if (min_rem_us == 0) {
-                wait_ticks = 0;
-            } else {
-                uint32_t ms = (uint32_t)((min_rem_us + 999) / 1000);
-                wait_ticks = pdMS_TO_TICKS(ms);
-                if (wait_ticks == 0) {
-                    wait_ticks = 1;
-                }
-            }
-        }
-
-        if (scan.active && (wait_ticks == portMAX_DELAY || wait_ticks > DETECT_POLL_TICKS)) {
-            wait_ticks = DETECT_POLL_TICKS;
-        }
-
-        // If a config change is staged waiting for keys to release (MX or HE),
-        // poll until both keys are released
-        if ((s_config_staged || s_key3_staged) &&
-            (wait_ticks == portMAX_DELAY || wait_ticks > pdMS_TO_TICKS(10))) {
-            wait_ticks = pdMS_TO_TICKS(10);
-        }
-
-        ulTaskNotifyTake(pdTRUE, wait_ticks);
+        ulTaskNotifyTake(pdTRUE, next_wait_ticks(&scan));
 
         apply_input_enabled(&parked);
-        now_us = esp_timer_get_time();
+        int64_t now_us = esp_timer_get_time();
 
-        // 1. Re-sample keys whose lockout has expired
-        for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
-            bool need_resample = false;
-            portENTER_CRITICAL(&s_keypad_spinlock);
-            if (!s_key_debounce[i].resampled && s_key_debounce[i].lockout_end_us > 0 &&
-                now_us >= s_key_debounce[i].lockout_end_us) {
-                need_resample = true;
-            }
-            portEXIT_CRITICAL(&s_keypad_spinlock);
-
-            if (need_resample && !s_input_enabled) {
-                // An edge that slipped in as input was turned off: forget it
-                portENTER_CRITICAL(&s_keypad_spinlock);
-                debounce_init(&s_key_debounce[i], false);
-                s_key_state[i] = false;
-                portEXIT_CRITICAL(&s_keypad_spinlock);
-            } else if (need_resample) {
-                bool pin_level = board_key_read(i);
-                portENTER_CRITICAL(&s_keypad_spinlock);
-                debounce_action_t action = debounce_step(
-                    &s_key_debounce[i],
-                    now_us,
-                    pin_level,
-                    DEBOUNCE_SOURCE_RESAMPLE,
-                    s_config.debounce_us
-                );
-
-                if (action != DEBOUNCE_ACTION_NONE) {
-                    s_key_state[i] = s_key_debounce[i].accepted_pressed;
-                    s_last_transition_us[i] = s_key_debounce[i].last_transition_us;
-                    mx_debug_transition((uint8_t)i, action == DEBOUNCE_ACTION_PRESS, now_us, true);
-
-                    // Counting rule: only accepted press transitions increment counters,
-                    // including presses applied by resample. A glitch press that is later
-                    // corrected will have been counted once; that is acceptable.
-                    if (action == DEBOUNCE_ACTION_PRESS) {
-                        // Confirmed by the resample, up to one lockout
-                        // (debounce_us) after its edge: counted at the edge
-                        // when one was seen
-                        key_event_press_accepted((uint8_t)i, s_key_debounce[i].last_transition_us);
-                    }
-                }
-                portEXIT_CRITICAL(&s_keypad_spinlock);
-            }
-        }
-
-        // 2. Submit state changes to USB HID
-        for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
-            bool current;
-            int64_t edge_us;
-
-            portENTER_CRITICAL(&s_keypad_spinlock);
-            // Input off: report released whatever the pin reads (sends one
-            // release if a key was down)
-            current = s_input_enabled && s_key_state[i];
-            edge_us = s_last_transition_us[i];
-            portEXIT_CRITICAL(&s_keypad_spinlock);
-
-            if (current != reported_state[i]) {
-                reported_state[i] = current;
-                key_event_report((uint8_t)i, current, edge_us);
-            }
-        }
-
-        // 3. If both keys are currently released (both MX switches and HE sensors),
-        // apply any staged config change
-        bool move_pins = false;
-        keypad_config_t applied;
-        keypad_config_t previous;
-        portENTER_CRITICAL(&s_keypad_spinlock);
-        if (s_config_staged &&
-            key_engine_staged_may_apply(KEYS_1_2, key_mask(s_key_state), key_mask(reported_state),
-                                        event_down_mask(KEYS_1_2))) {
-            move_pins = s_staged_config.key1_gpio != s_config.key1_gpio ||
-                        s_staged_config.key2_gpio != s_config.key2_gpio;
-            applied = s_staged_config;
-            previous = s_config;
-            if (!move_pins) {
-                s_config = applied;
-                usb_hid_set_keycodes(applied.keycode1, applied.keycode2);
-            }
-            s_config_staged = false;
-        }
-        // Key 3 (MX V3 or HE V3) the same way, so its usage or report never
-        // changes under a held key. Inside the spinlock nothing else on this
-        // core (he_task, the V3 sampler) can report key 3 in between.
-        if (s_key3_staged &&
-            key_engine_staged_may_apply(KEY_3, key_mask(s_key_state), key_mask(reported_state),
-                                        event_down_mask(KEY_3)) &&
-            usb_hid_set_key3(s_staged_key3_usage, s_staged_game_keys)) {
-            s_key3_staged = false;
-        }
-        portEXIT_CRITICAL(&s_keypad_spinlock);
-
-        if (move_pins) {
-            // gpio_config and ISR (de)registration cannot run inside the spinlock
-            esp_err_t err = board_keys_set_gpio(applied.key1_gpio, applied.key2_gpio);
-            if (err != ESP_OK) {
-                // Keep the whole previous config, and its pins armed, so what
-                // keypad_get_config reports is what the keys are really on
-                ESP_LOGE(TAG, "Failed to move keys to GPIO%u/GPIO%u (%s), staying on GPIO%u/GPIO%u",
-                         applied.key1_gpio, applied.key2_gpio, esp_err_to_name(err),
-                         previous.key1_gpio, previous.key2_gpio);
-                diag_record(DIAG_EVENT_CONFIG_REJECTED, 3 /* ERROR */, (uint32_t)err,
-                            ((uint32_t)applied.key1_gpio << 8) | applied.key2_gpio);
-                esp_err_t rearm = board_keys_set_gpio(previous.key1_gpio, previous.key2_gpio);
-                if (rearm != ESP_OK) {
-                    ESP_LOGE(TAG, "Re-arming GPIO%u/GPIO%u failed: %s",
-                             previous.key1_gpio, previous.key2_gpio, esp_err_to_name(rearm));
-                }
-                applied = previous;
-            }
-            portENTER_CRITICAL(&s_keypad_spinlock);
-            s_config = applied;
-            usb_hid_set_keycodes(applied.keycode1, applied.keycode2);
-            portEXIT_CRITICAL(&s_keypad_spinlock);
-            // Start debouncing from the new pins; a switch already held down is reported
-            if (restart_debounce_from_pins()) {
-                xTaskNotifyGive(s_input_task_handle);
-            }
-        }
-
-        // 4. Pin detection
-        detect_scan_step(&scan);
-
-        // 5. Key line test (board test, IDLE only)
-        line_test_step();
+        resample_expired_keys(now_us);         // 1
+        report_key_changes(reported_state);    // 2
+        apply_staged_changes(reported_state);  // 3
+        detect_scan_step(&scan);               // 4. Pin detection
+        line_test_step();                      // 5. Key line test (board test, IDLE only)
     }
 }
 

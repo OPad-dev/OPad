@@ -39,3 +39,20 @@ bool key_engine_he_fault(key_engine_he_t *e, uint8_t k, int64_t now)
     }
     return false;
 }
+
+int64_t key_engine_mx_lockout_remaining_us(const debounce_state_t *keys, int count, int64_t now_us)
+{
+    int64_t min_rem_us = -1;
+    for (int i = 0; i < count; i++) {
+        if (!keys[i].resampled && keys[i].lockout_end_us > 0) {
+            int64_t rem = keys[i].lockout_end_us - now_us;
+            if (rem <= 0) {
+                return 0;
+            }
+            if (min_rem_us < 0 || rem < min_rem_us) {
+                min_rem_us = rem;
+            }
+        }
+    }
+    return min_rem_us;
+}

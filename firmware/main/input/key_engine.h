@@ -18,11 +18,13 @@
  *     key's logical state and edge time, then the presses to count;
  *   - a Hall Effect key's fault release (seen up again before any press);
  *   - the rule for staged key changes (keycodes, pins, key 3's usage and the
- *     game keys): a change waits until its keys are up for every reader.
+ *     game keys): a change waits until its keys are up for every reader;
+ *   - how long until the next MX debounce lockout ends (keypad_task's wait).
  */
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "input/debounce.h"
 #include "input/he_health.h"
 #include "input/he_rt.h"
 
@@ -62,6 +64,13 @@ void key_engine_he_frame(key_engine_he_t *e, he_health_t *health, const int32_t 
  * before it can press again). True when that released a key that was down.
  */
 bool key_engine_he_fault(key_engine_he_t *e, uint8_t k, int64_t now);
+
+/**
+ * MX: time until the soonest debounce lockout still waiting for its resample
+ * ends, over `count` keys. -1 when none is pending, 0 when one has already
+ * ended.
+ */
+int64_t key_engine_mx_lockout_remaining_us(const debounce_state_t *keys, int count, int64_t now_us);
 
 /**
  * The staged-change rule: true when every key in `keys` is up for every
