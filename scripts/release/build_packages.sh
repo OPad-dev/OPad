@@ -46,15 +46,9 @@ fi
 # The Rust crates' licences go inside every package (cargo-about)
 make -C "${REPO_ROOT}" notices
 
-# Ensure templated systemd user units have @BINDIR@ replaced with /usr/bin (§L-1)
-sed 's|@BINDIR@|/usr/bin|g' "${REPO_ROOT}/packaging/linux/systemd-user/opad-daemon.service.in" > "${REPO_ROOT}/packaging/linux/deb/opad-daemon.service"
-sed 's|@BINDIR@|/usr/bin|g' "${REPO_ROOT}/packaging/linux/systemd-user/opad-daemon.service.in" > "${REPO_ROOT}/packaging/linux/rpm/opad-daemon.service"
-
-# Ensure install-origin markers have no trailing newlines
-printf "%s" "deb" > "${REPO_ROOT}/packaging/linux/deb/install-origin"
-printf "%s" "rpm" > "${REPO_ROOT}/packaging/linux/rpm/install-origin"
-printf "%s" "appimage" > "${REPO_ROOT}/packaging/linux/appimage/install-origin"
-printf "%s" "windows" > "${REPO_ROOT}/packaging/windows/install-origin"
+# The unit and desktop entry rendered for /usr/bin, into build/pkg (not
+# into the tracked tree): the .deb and .rpm take them from there
+make -C "${REPO_ROOT}" pkg-files
 
 # 2. Build Debian package (.deb)
 echo ""

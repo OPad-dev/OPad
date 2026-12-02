@@ -53,19 +53,26 @@ BINS := opad-daemon opad-gui opadctl
 APP_VERSION := $(shell sed -n 's/^version = "\([^"]*\)".*/\1/p' desktop/Cargo.toml | head -n 1)
 RPM_VERSION := $(subst -,~,$(APP_VERSION))
 
-.PHONY: all tosu firmware install install-user uninstall uninstall-user check clean appimage deb rpm packages notices tosu-source tosu-notices lvgl espflash lazer-calculator lazer-calculator-source release-local feed-local lab-ci push hooks
+.PHONY: pkg-files all tosu firmware install install-user uninstall uninstall-user check clean appimage deb rpm packages notices tosu-source tosu-notices lvgl espflash lazer-calculator lazer-calculator-source release-local feed-local lab-ci push hooks
 
 # L-4: Build AppDir / AppImage
 appimage: all notices
 	packaging/linux/appimage/build_appimage.sh
 
 # L-3: Build Debian package (.deb)
-deb: all tosu notices
+deb: all tosu notices pkg-files
 	cd desktop && cargo deb -p opad-gui --no-build -o ../dist/
 
 # L-3: Build RPM package (.rpm)
-rpm: all tosu notices
+rpm: all tosu notices pkg-files
 	cd desktop/gui && cargo generate-rpm --auto-req disabled -s 'version = "$(RPM_VERSION)"' -o ../../dist/
+
+# The systemd unit and desktop entry the .deb and .rpm install, rendered
+# for /usr/bin from their one template each
+pkg-files:
+	@mkdir -p build/pkg
+	sed 's|@BINDIR@|/usr/bin|g' packaging/linux/systemd-user/opad-daemon.service.in > build/pkg/opad-daemon.service
+	sed 's|@BINDIR@|/usr/bin|g' packaging/linux/opad.desktop.in > build/pkg/opad.desktop
 
 # Build all packages
 packages:

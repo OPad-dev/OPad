@@ -36,10 +36,11 @@ fn exec_start(bin: &Path, args: &[&str]) -> String {
         .join(" ")
 }
 
-/// The unit shipped in packaging/, so the GUI and install.sh manage the same service
+/// The unit template the packages and `make install` render, so the GUI
+/// manages the same service; its ExecStart is replaced below
 const SERVICE_NAME: &str = "opad-daemon.service";
 const PACKAGED_UNIT: &str =
-    include_str!("../../../packaging/linux/systemd-user/opad-daemon.service");
+    include_str!("../../../packaging/linux/systemd-user/opad-daemon.service.in");
 fn systemctl_user(args: &[&str]) -> Result<(), String> {
     let status = Command::new("systemctl")
         .arg("--user")
