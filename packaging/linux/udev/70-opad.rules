@@ -3,6 +3,12 @@
 # 0x4001 is release-candidate firmware from before OPad had its own PID,
 # kept so those pads can still be updated)
 #
+# 0x1001 is the ROM bootloader of every ESP32-S3 (and C3, C6, H2), so the
+# logged-in user also gets access to another such board in download mode.
+# It is kept on purpose: `opadctl flash` and `opadctl recover` reach a pad
+# through it without root, and recovery must work with no other step
+# (AGENTS.md §1.5). Access goes only to the user at the computer (uaccess).
+#
 # Must sort before 73-seat-late.rules: that is where systemd turns the uaccess
 # tag into an ACL for the logged-in user. A rule numbered after it tags the
 # device too late and the user gets no access.

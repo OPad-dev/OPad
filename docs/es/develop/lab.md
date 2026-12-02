@@ -24,6 +24,11 @@ flowchart TD
 
 > [!IMPORTANT]
 > **Nada de código de pull requests.** Un runner autoalojado nunca debe ejecutar código de un pull request ni de un fork. `lab-install.yml` solo se ejecuta cuando `release-app.yml` lo llama para una publicación, o a mano; `lab-check.yml`, solo a mano ([lab-install.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/lab-install.yml), [lab-check.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/lab-check.yml)).
+>
+> Los disparadores de los workflows no bastan solos: un pull request desde un fork puede añadir un workflow propio que pida el runner del lab. Esa puerta la cierran los ajustes de GitHub:
+> - **Actions → General → Fork pull request workflows**: exigir aprobación para todos los colaboradores externos.
+> - **El runner**: registrado en la organización, en un grupo de runners limitado a los workflows `lab-check.yml` y `lab-install.yml` en `refs/heads/main`. Un runner de repositorio no se puede limitar así.
+> - **Actions → General → Workflow permissions**: solo lectura por defecto.
 
 ## VM
 

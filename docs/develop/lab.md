@@ -24,6 +24,11 @@ flowchart TD
 
 > [!IMPORTANT]
 > **No pull request code.** A self-hosted runner must never run code from a pull request or a fork. `lab-install.yml` runs only when `release-app.yml` calls it for a release, or by hand; `lab-check.yml` only by hand ([lab-install.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/lab-install.yml), [lab-check.yml](https://github.com/OPad-dev/OPad/blob/main/.github/workflows/lab-check.yml)).
+>
+> The workflows' triggers are not enough on their own: a pull request from a fork can add a workflow of its own that asks for the lab's runner. GitHub's settings have to close that door:
+> - **Actions → General → Fork pull request workflows**: require approval for all outside collaborators.
+> - **The runner**: registered to the organization, in a runner group limited to the `lab-check.yml` and `lab-install.yml` workflows on `refs/heads/main`. A repository-level runner cannot be limited that way.
+> - **Actions → General → Workflow permissions**: read-only by default.
 
 ## VMs
 
