@@ -36,7 +36,7 @@ flowchart LR
 |---|---|
 | [`runtime.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) | `RuntimeController`: modo (`RuntimeMode::Idle` / `Playing` / `Cooldown` / `Sync`), heartbeats, protección de escritura, intentos de toques, decisiones de propiedad; `refresh_tap_history` mantiene el historial de frecuencia de toques de `DaemonState` al día con SQLite |
 | [`device_actor.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/device_actor.rs) | Cola ordenada de comandos del host al pad |
-| [`sync.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/sync.rs) | `perform_sync`: conciliación de contadores y `CounterSyncRequest` ([Contadores y propiedad](../../explanation/counters-and-ownership.md)) |
+| [`sync.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/sync.rs) | `perform_sync`: conciliación de contadores y `CounterSyncRequest` ([Contadores y propiedad](../../explanation/counters-and-ownership.md)); `DeviceLink`, el pad tal como lo usa el daemon; `await_event`, la única espera de la respuesta de un pad con tiempo límite |
 | [`telemetry.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/telemetry.rs) | `DataSync`: de valores de tosu a fuentes de pantalla que han cambiado |
 | [`ipc_handlers.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs) | Un manejador por cada `IpcRequest` |
 | [`backup.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/backup.rs) | Copias de seguridad JSON automáticas; se conservan las `KEEP = 10` más recientes |

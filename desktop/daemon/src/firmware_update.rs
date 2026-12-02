@@ -41,7 +41,7 @@ use opad_update::firmware::{
 use opad_update::{may_update_now, DeferReason, ReleaseManifest, UpdateError};
 
 use crate::runtime::DaemonState;
-use crate::sync::DeviceLink;
+use crate::sync::{await_event, DeviceLink};
 
 /// How long to wait for the pad to come back as the app after the reboot.
 /// Generous: a first boot after a flash also initialises NVS and the display.
@@ -552,18 +552,13 @@ async fn verify_back(
     installed: &str,
     available: &str,
 ) -> Result<FirmwareUpdateOutcome, FirmwareUpdateError> {
-    let reconnected = tokio::time::timeout(RECONNECT_TIMEOUT, async {
-        loop {
-            match events.recv().await {
-                Ok(opad_device::DeviceEvent::Connected(info, _)) => return Some(info),
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => return None,
-            }
-        }
+    let reconnected = await_event(&mut events, RECONNECT_TIMEOUT, |e| match e {
+        opad_device::DeviceEvent::Connected(info, _) => Some(info),
+        _ => None,
     })
     .await;
 
-    let Ok(Some(info)) = reconnected else {
+    let Ok(info) = reconnected else {
         warn!("The pad did not come back after the firmware flash");
         return Err(FirmwareUpdateError::NoReconnect(RECONNECT_TIMEOUT));
     };

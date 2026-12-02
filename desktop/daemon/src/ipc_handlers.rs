@@ -9,13 +9,13 @@ use opad_ipc::{
     UpdateComponent, Watch, IPC_PROTOCOL_VERSION, MAX_WATCHES, MIN_WATCH_INTERVAL_MS,
 };
 use opad_layout::Screen;
-use opad_model::{char_to_hid_usage, CounterState, DeviceConfig, RuntimeMode};
+use opad_model::{char_to_hid_usage, CounterState, DeviceConfig, DeviceInfo, RuntimeMode};
 use opad_storage::Storage;
 
 use crate::identity;
 use crate::log_hub::LogHub;
 use crate::runtime::{DaemonState, FlashHolder, PendingCounterReset, PendingOperations};
-use crate::sync::{perform_sync, DeviceLink};
+use crate::sync::{await_event, perform_sync, AwaitError, DeviceLink};
 use crate::updater::{self, UpdateService};
 
 /// The pad takes about 30 ms; this covers a busy USB link and a slow protocol task
@@ -651,51 +651,25 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             // read again after the wait (see `sync::counters_lock`)
             let _counters = crate::sync::counters_lock().lock().await;
             let mode = state.lock().mode;
-            if let Some(refused) = refuse_if_pad_guarded(state) {
-                return refused;
-            }
-            if mode == RuntimeMode::Playing || mode == RuntimeMode::Cooldown {
-                return IpcResponse::OperationRejected {
-                    reason: "Cannot restore counters during active gameplay or cooldown"
-                        .to_string(),
-                };
-            }
-            if !confirm {
-                return IpcResponse::OperationRejected {
-                    reason: "Confirmation required to force-restore ESP counters from PC"
-                        .to_string(),
-                };
-            }
-            if storage.lock().is_none() {
-                return IpcResponse::OperationRejected {
-                    reason: "Database unavailable: restore from PC is rejected without persistent storage"
-                        .to_string(),
-                };
-            }
-            let (info_opt, in_memory_counters, is_connected) = {
-                let st = state.lock();
-                (
-                    st.device_info.clone(),
-                    st.counters.clone(),
-                    st.device_connected,
-                )
-            };
-            let Some(info) = info_opt else {
-                return IpcResponse::OperationRejected {
-                    reason: "No device currently connected".to_string(),
-                };
-            };
-            if !is_connected {
-                return IpcResponse::OperationRejected {
-                    reason: "Device is disconnected".to_string(),
-                };
-            }
-
-            let pc_state = {
-                let s_guard = storage.lock();
-                s_guard
-                    .as_ref()
-                    .and_then(|s| s.load_device_state(&info.device_id).unwrap_or(None))
+            let preflight = counter_overwrite_preflight(
+                state,
+                storage,
+                mode,
+                confirm,
+                OverwriteText {
+                    busy: "Cannot restore counters during active gameplay or cooldown",
+                    unconfirmed: "Confirmation required to force-restore ESP counters from PC",
+                    no_storage: "Database unavailable: restore from PC is rejected without \
+                                 persistent storage",
+                },
+            );
+            let CounterOverwrite {
+                info,
+                counters: in_memory_counters,
+                pc: pc_state,
+            } = match preflight {
+                Ok(p) => p,
+                Err(refused) => return *refused,
             };
             let Some(pc_counters) = pc_state else {
                 return IpcResponse::OperationRejected {
@@ -746,49 +720,25 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             // read again after the wait (see `sync::counters_lock`)
             let _counters = crate::sync::counters_lock().lock().await;
             let mode = state.lock().mode;
-            if let Some(refused) = refuse_if_pad_guarded(state) {
-                return refused;
-            }
-            if mode == RuntimeMode::Playing || mode == RuntimeMode::Cooldown {
-                return IpcResponse::OperationRejected {
-                    reason: "Cannot import counters during active gameplay or cooldown".to_string(),
-                };
-            }
-            if !confirm {
-                return IpcResponse::OperationRejected {
-                    reason: "Confirmation required to overwrite PC counters from ESP".to_string(),
-                };
-            }
-            if storage.lock().is_none() {
-                return IpcResponse::OperationRejected {
-                    reason: "Database unavailable: import from device is rejected without persistent storage"
-                        .to_string(),
-                };
-            }
-            let (info_opt, in_memory_counters, is_connected) = {
-                let st = state.lock();
-                (
-                    st.device_info.clone(),
-                    st.counters.clone(),
-                    st.device_connected,
-                )
-            };
-            let Some(info) = info_opt else {
-                return IpcResponse::OperationRejected {
-                    reason: "No device currently connected".to_string(),
-                };
-            };
-            if !is_connected {
-                return IpcResponse::OperationRejected {
-                    reason: "Device is disconnected".to_string(),
-                };
-            }
-
-            let pc_state = {
-                let s_guard = storage.lock();
-                s_guard
-                    .as_ref()
-                    .and_then(|s| s.load_device_state(&info.device_id).unwrap_or(None))
+            let preflight = counter_overwrite_preflight(
+                state,
+                storage,
+                mode,
+                confirm,
+                OverwriteText {
+                    busy: "Cannot import counters during active gameplay or cooldown",
+                    unconfirmed: "Confirmation required to overwrite PC counters from ESP",
+                    no_storage: "Database unavailable: import from device is rejected without \
+                                 persistent storage",
+                },
+            );
+            let CounterOverwrite {
+                info,
+                counters: in_memory_counters,
+                pc: pc_state,
+            } = match preflight {
+                Ok(p) => p,
+                Err(refused) => return *refused,
             };
             let pc_gen = pc_state.as_ref().map(|c| c.counter_generation).unwrap_or(0);
 
@@ -1398,21 +1348,14 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             let mut events = device.subscribe();
             device.resume();
 
-            let wait_res = tokio::time::timeout(Duration::from_secs(15), async {
-                loop {
-                    match events.recv().await {
-                        Ok(DeviceEvent::Connected(info, _)) => return Ok(info),
-                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            continue
-                        }
-                        Err(_) => return Err("Event stream closed".to_string()),
-                    }
-                }
+            let wait_res = await_event(&mut events, Duration::from_secs(15), |e| match e {
+                DeviceEvent::Connected(info, _) => Some(info),
+                _ => None,
             })
             .await;
 
             match wait_res {
-                Ok(Ok(info)) => {
+                Ok(info) => {
                     let compatible =
                         info.protocol_version == opad_protocol::DEVICE_PROTOCOL_VERSION;
                     IpcResponse::FlashFinished {
@@ -1421,8 +1364,10 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                         compatible,
                     }
                 }
-                Ok(Err(e)) => IpcResponse::Error(format!("Flash verification failed: {}", e)),
-                Err(_) => IpcResponse::Error(
+                Err(AwaitError::Closed) => {
+                    IpcResponse::Error("Flash verification failed: Event stream closed".to_string())
+                }
+                Err(AwaitError::TimedOut) => IpcResponse::Error(
                     "Device did not reconnect within 15 seconds after flash".to_string(),
                 ),
             }
@@ -1456,20 +1401,13 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             if let Err(e) = device.run_board_test().await {
                 return IpcResponse::Error(format!("Could not ask the pad for a board test: {e}"));
             }
-            let result = tokio::time::timeout(BOARD_TEST_TIMEOUT, async {
-                loop {
-                    match sub.recv().await {
-                        Ok(DeviceEvent::BoardTest(report)) => return Some(report),
-                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            continue
-                        }
-                        Err(_) => return None,
-                    }
-                }
+            let result = await_event(&mut sub, BOARD_TEST_TIMEOUT, |e| match e {
+                DeviceEvent::BoardTest(report) => Some(report),
+                _ => None,
             })
             .await;
             match result {
-                Ok(Some(report)) => IpcResponse::BoardTest(report),
+                Ok(report) => IpcResponse::BoardTest(report),
                 _ => IpcResponse::Error("The pad did not answer the board test".to_string()),
             }
         }
@@ -1498,25 +1436,18 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 };
             }
             let wait_timeout = Duration::from_millis(effective_timeout as u64 + 2000);
-            let result = tokio::time::timeout(wait_timeout, async {
-                loop {
-                    match sub.recv().await {
-                        Ok(DeviceEvent::PinDetected {
-                            key_id: kid,
-                            gpio,
-                            success,
-                        }) if kid == key_id => return Some((gpio, success)),
-                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            continue
-                        }
-                        Err(_) => return None,
-                    }
-                }
+            let result = await_event(&mut sub, wait_timeout, |e| match e {
+                DeviceEvent::PinDetected {
+                    key_id: kid,
+                    gpio,
+                    success,
+                } if kid == key_id => Some((gpio, success)),
+                _ => None,
             })
             .await;
 
             match result {
-                Ok(Some((gpio, success))) => IpcResponse::PinDetected {
+                Ok((gpio, success)) => IpcResponse::PinDetected {
                     key_id,
                     gpio,
                     success,
@@ -1689,6 +1620,70 @@ fn pad_settings_differ(current: &DeviceConfig, new: &DeviceConfig) -> bool {
     on_pad != *current
 }
 
+/// What a refused counter overwrite says, per request
+struct OverwriteText {
+    busy: &'static str,
+    unconfirmed: &'static str,
+    no_storage: &'static str,
+}
+
+/// What a counter overwrite between the PC and the connected pad starts from
+struct CounterOverwrite {
+    info: DeviceInfo,
+    /// The counters the daemon holds now (the pad's, once synced)
+    counters: CounterState,
+    /// This PC's stored counters for the pad, if it has any
+    pc: Option<CounterState>,
+}
+
+/// The checks every counter overwrite makes before it touches anything, in
+/// this order: a guarded pad, a map, the confirmation, the database, a
+/// connected pad. `mode` is read after taking `sync::counters_lock`.
+fn counter_overwrite_preflight(
+    state: &Arc<Mutex<DaemonState>>,
+    storage: &Arc<Mutex<Option<Storage>>>,
+    mode: RuntimeMode,
+    confirm: bool,
+    text: OverwriteText,
+) -> Result<CounterOverwrite, Box<IpcResponse>> {
+    let rejected = |reason: &str| {
+        Box::new(IpcResponse::OperationRejected {
+            reason: reason.to_string(),
+        })
+    };
+    if let Some(refused) = refuse_if_pad_guarded(state) {
+        return Err(Box::new(refused));
+    }
+    if mode == RuntimeMode::Playing || mode == RuntimeMode::Cooldown {
+        return Err(rejected(text.busy));
+    }
+    if !confirm {
+        return Err(rejected(text.unconfirmed));
+    }
+    if storage.lock().is_none() {
+        return Err(rejected(text.no_storage));
+    }
+    let (info, counters, connected) = {
+        let st = state.lock();
+        (
+            st.device_info.clone(),
+            st.counters.clone(),
+            st.device_connected,
+        )
+    };
+    let Some(info) = info else {
+        return Err(rejected("No device currently connected"));
+    };
+    if !connected {
+        return Err(rejected("Device is disconnected"));
+    }
+    let pc = storage
+        .lock()
+        .as_ref()
+        .and_then(|s| s.load_device_state(&info.device_id).unwrap_or(None));
+    Ok(CounterOverwrite { info, counters, pc })
+}
+
 /// Sends counters the pad must take as they are (force_restore) and waits
 /// for its CounterSyncResult. `Some` is the answer for the client when the pad
 /// was not reached, did not confirm, or refused; `None` means the pad has
@@ -1710,37 +1705,30 @@ async fn push_counters_to_pad<D: DeviceLink>(
             )))
         }
     };
-    let wait = async {
-        loop {
-            match events.recv().await {
-                Ok(DeviceEvent::CounterSyncResult {
-                    seq: r_seq,
-                    success,
-                    message,
-                    ..
-                }) if r_seq == seq => {
-                    return (!success).then(|| IpcResponse::OperationRejected {
-                        reason: format!(
-                            "The pad refused the counters ({message}). Nothing was changed."
-                        ),
-                    });
-                }
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => {
-                    return Some(IpcResponse::Error("Device event stream closed".to_string()))
-                }
-            }
+    let answer = await_event(&mut events, CONFIG_ACK_TIMEOUT, |e| match e {
+        DeviceEvent::CounterSyncResult {
+            seq: r_seq,
+            success,
+            message,
+            ..
+        } if r_seq == seq => Some((success, message)),
+        _ => None,
+    })
+    .await;
+    match answer {
+        Ok((true, _)) => None,
+        Ok((false, message)) => Some(IpcResponse::OperationRejected {
+            reason: format!("The pad refused the counters ({message}). Nothing was changed."),
+        }),
+        Err(AwaitError::Closed) => {
+            Some(IpcResponse::Error("Device event stream closed".to_string()))
         }
-    };
-    tokio::time::timeout(CONFIG_ACK_TIMEOUT, wait)
-        .await
-        .unwrap_or_else(|_| {
-            Some(IpcResponse::Error(
-                "The pad did not confirm the counters within 3 s. Nothing was changed; \
-                 check its USB cable and try again."
-                    .to_string(),
-            ))
-        })
+        Err(AwaitError::TimedOut) => Some(IpcResponse::Error(
+            "The pad did not confirm the counters within 3 s. Nothing was changed; \
+             check its USB cable and try again."
+                .to_string(),
+        )),
+    }
 }
 
 /// Sends a config to the pad and waits for its ConfigAck. `Some` is the
@@ -1756,32 +1744,27 @@ async fn push_config_to_pad<D: DeviceLink>(
             "The pad did not take the settings ({e}). Nothing was changed; try again."
         )));
     }
-    let wait = async {
-        loop {
-            match events.recv().await {
-                Ok(DeviceEvent::ConfigAck {
-                    success, message, ..
-                }) => {
-                    return (!success).then(|| IpcResponse::OperationRejected {
-                        reason: format!("The pad rejected the settings: {message}"),
-                    });
-                }
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => {
-                    return Some(IpcResponse::Error("Device event stream closed".to_string()))
-                }
-            }
+    let answer = await_event(&mut events, CONFIG_ACK_TIMEOUT, |e| match e {
+        DeviceEvent::ConfigAck {
+            success, message, ..
+        } => Some((success, message)),
+        _ => None,
+    })
+    .await;
+    match answer {
+        Ok((true, _)) => None,
+        Ok((false, message)) => Some(IpcResponse::OperationRejected {
+            reason: format!("The pad rejected the settings: {message}"),
+        }),
+        Err(AwaitError::Closed) => {
+            Some(IpcResponse::Error("Device event stream closed".to_string()))
         }
-    };
-    tokio::time::timeout(CONFIG_ACK_TIMEOUT, wait)
-        .await
-        .unwrap_or_else(|_| {
-            Some(IpcResponse::Error(
-                "The pad did not confirm the settings within 3 s. Nothing was saved; \
-                 check its USB cable and try again."
-                    .to_string(),
-            ))
-        })
+        Err(AwaitError::TimedOut) => Some(IpcResponse::Error(
+            "The pad did not confirm the settings within 3 s. Nothing was saved; \
+             check its USB cable and try again."
+                .to_string(),
+        )),
+    }
 }
 
 /// Ends a client's flash pause before the port is handed back. The daemon's
@@ -1843,19 +1826,14 @@ async fn flash_over_usb<D: DeviceLink>(
 
     // It restarts into the new slot: back within the trial boot's window, or
     // rolled back to the old one
-    let back = tokio::time::timeout(Duration::from_secs(45), async {
-        loop {
-            match events.recv().await {
-                Ok(DeviceEvent::Connected(info, _)) => return Some(info),
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => return None,
-            }
-        }
+    let back = await_event(&mut events, Duration::from_secs(45), |e| match e {
+        DeviceEvent::Connected(info, _) => Some(info),
+        _ => None,
     })
     .await;
     state.lock().flash = None;
     match back {
-        Ok(Some(info)) => {
+        Ok(info) => {
             if before.is_some() && info.running_partition == before {
                 return IpcResponse::Error(format!(
                     "The pad did not accept the new firmware and went back to the previous one on {}. It works as before.",
@@ -1895,39 +1873,34 @@ pub async fn wait_for_layout_ack(
     events: &mut tokio::sync::broadcast::Receiver<DeviceEvent>,
     screen: Screen,
 ) -> IpcResponse {
-    let wait = async {
-        loop {
-            match events.recv().await {
-                Ok(DeviceEvent::LayoutAck {
-                    screen: s,
-                    success,
-                    message,
-                }) if s == screen.to_wire() => {
-                    return if success {
-                        IpcResponse::LayoutApplied { screen, message }
-                    } else {
-                        // Firmware older than a data source (e.g. the KPM
-                        // ones) refuses the whole layout rather than one widget
-                        let hint = if message.contains("unknown source") {
-                            ". Its firmware predates that data source; update the pad's firmware to use it"
-                        } else {
-                            ""
-                        };
-                        IpcResponse::OperationRejected {
-                            reason: format!("The pad rejected the layout: {}{}", message, hint),
-                        }
-                    };
-                }
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => return IpcResponse::Error("Device event stream closed".to_string()),
+    let answer = await_event(events, Duration::from_secs(3), |e| match e {
+        DeviceEvent::LayoutAck {
+            screen: s,
+            success,
+            message,
+        } if s == screen.to_wire() => Some((success, message)),
+        _ => None,
+    })
+    .await;
+    match answer {
+        Ok((true, message)) => IpcResponse::LayoutApplied { screen, message },
+        Ok((false, message)) => {
+            // Firmware older than a data source (e.g. the KPM ones) refuses
+            // the whole layout rather than one widget
+            let hint = if message.contains("unknown source") {
+                ". Its firmware predates that data source; update the pad's firmware to use it"
+            } else {
+                ""
+            };
+            IpcResponse::OperationRejected {
+                reason: format!("The pad rejected the layout: {}{}", message, hint),
             }
         }
-    };
-    tokio::time::timeout(Duration::from_secs(3), wait)
-        .await
-        .unwrap_or_else(|_| {
+        Err(AwaitError::Closed) => IpcResponse::Error("Device event stream closed".to_string()),
+        Err(AwaitError::TimedOut) => {
             IpcResponse::Error("The pad did not confirm the layout within 3s".to_string())
-        })
+        }
+    }
 }
 
 /// What a request does to a flash pause the connection holds

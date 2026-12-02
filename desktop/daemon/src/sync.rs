@@ -228,6 +228,42 @@ impl DeviceLink for DeviceManager {
     }
 }
 
+/// Why [`await_event`] has no answer
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwaitError {
+    /// Nothing matched within the time given
+    TimedOut,
+    /// The device's event stream ended
+    Closed,
+}
+
+/// Waits up to `timeout` for the first device event `pick` turns into an
+/// answer. Every other event is skipped, and so are events a lagging
+/// receiver lost: the caller subscribes before it asks the pad, so its
+/// answer is never among them.
+pub async fn await_event<T>(
+    events: &mut broadcast::Receiver<DeviceEvent>,
+    timeout: Duration,
+    mut pick: impl FnMut(DeviceEvent) -> Option<T>,
+) -> Result<T, AwaitError> {
+    let wait = async {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if let Some(answer) = pick(event) {
+                        return Ok(answer);
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return Err(AwaitError::Closed),
+            }
+        }
+    };
+    tokio::time::timeout(timeout, wait)
+        .await
+        .unwrap_or(Err(AwaitError::TimedOut))
+}
+
 /// What a sync sets key 3's lifetime count to: 0 for a counter reset (the
 /// pad's own reset path is not used, so a sync to zeros must carry it), this
 /// PC's count for a pad whose NVS was erased and now counts less, and
@@ -313,24 +349,16 @@ pub async fn perform_sync<D: DeviceLink>(
 
     while Instant::now() < poll_deadline {
         let _ = device.request_status().await;
-        let wait_res = tokio::time::timeout(Duration::from_millis(100), async {
-            loop {
-                match events.recv().await {
-                    Ok(DeviceEvent::StatusUpdate(s)) => {
-                        return s.state == opad_device::proto::DeviceState::Idle as i32;
-                    }
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(_) => return false,
-                }
+        let idle = await_event(&mut events, Duration::from_millis(100), |e| match e {
+            DeviceEvent::StatusUpdate(s) => {
+                Some(s.state == opad_device::proto::DeviceState::Idle as i32)
             }
+            _ => None,
         })
         .await;
-
-        if let Ok(is_idle) = wait_res {
-            if is_idle {
-                idle_reached = true;
-                break;
-            }
+        if idle == Ok(true) {
+            idle_reached = true;
+            break;
         }
     }
 
@@ -409,32 +437,24 @@ pub async fn perform_sync<D: DeviceLink>(
             .await
         {
             Ok(seq) => {
-                let wait_resp = tokio::time::timeout(Duration::from_secs(2), async {
-                    loop {
-                        match resp_events.recv().await {
-                            Ok(DeviceEvent::CounterSyncResult {
-                                seq: r_seq,
-                                success,
-                                message,
-                                state,
-                            }) if r_seq == seq => {
-                                return Ok((success, message, state));
-                            }
-                            Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                continue
-                            }
-                            Err(_) => return Err("Event channel closed".to_string()),
-                        }
-                    }
-                })
-                .await;
+                let wait_resp =
+                    await_event(&mut resp_events, Duration::from_secs(2), |e| match e {
+                        DeviceEvent::CounterSyncResult {
+                            seq: r_seq,
+                            success,
+                            message,
+                            state,
+                        } if r_seq == seq => Some((success, message, state)),
+                        _ => None,
+                    })
+                    .await;
 
                 match wait_resp {
-                    Ok(Ok((true, _, _))) => {
+                    Ok((true, _, _)) => {
                         sync_success = true;
                         break;
                     }
-                    Ok(Ok((false, msg, device_now))) => {
+                    Ok((false, msg, device_now)) => {
                         last_error_msg = msg;
                         warn!(
                             "Device rejected CounterSync (attempt {}): {}",
@@ -463,15 +483,15 @@ pub async fn perform_sync<D: DeviceLink>(
                             }
                         }
                     }
-                    Ok(Err(e)) => {
-                        last_error_msg = e;
+                    Err(AwaitError::Closed) => {
+                        last_error_msg = "Event channel closed".to_string();
                         warn!(
                             "Error waiting for CounterSync response (attempt {}): {}",
                             attempt + 1,
                             last_error_msg
                         );
                     }
-                    Err(_) => {
+                    Err(AwaitError::TimedOut) => {
                         last_error_msg = "Timeout waiting for CounterSyncResponse (2s)".to_string();
                         warn!(
                             "Timeout waiting for CounterSync response (attempt {})",
@@ -642,5 +662,43 @@ impl SyncGate {
             st.0 = false;
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod await_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_first_matching_event_is_the_answer() {
+        let (tx, mut rx) = broadcast::channel(8);
+        tx.send(DeviceEvent::Disconnected).unwrap();
+        tx.send(DeviceEvent::KeyPressTimes(true)).unwrap();
+        tx.send(DeviceEvent::KeyPressTimes(false)).unwrap();
+        let got = await_event(&mut rx, Duration::from_secs(1), |e| match e {
+            DeviceEvent::KeyPressTimes(on) => Some(on),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn lost_events_are_skipped_and_silence_times_out() {
+        let (tx, mut rx) = broadcast::channel(1);
+        tx.send(DeviceEvent::Disconnected).unwrap();
+        tx.send(DeviceEvent::KeyPressTimes(true)).unwrap();
+        // The first was lost to the lag; the second still answers
+        let got = await_event(&mut rx, Duration::from_secs(1), |e| match e {
+            DeviceEvent::KeyPressTimes(on) => Some(on),
+            _ => None,
+        })
+        .await;
+        assert_eq!(got, Ok(true));
+        let none = await_event(&mut rx, Duration::from_millis(20), |_| Some(())).await;
+        assert_eq!(none, Err(AwaitError::TimedOut));
+        drop(tx);
+        let closed = await_event(&mut rx, Duration::from_secs(1), |_| Some(())).await;
+        assert_eq!(closed, Err(AwaitError::Closed));
     }
 }
