@@ -144,7 +144,8 @@ esp_err_t he_backend_finish_calibration(const he_calibration_t results[HE_KEYS_M
 
 /**
  * @brief Swap out the ordered samples and extrema accumulated since the last read.
- * Single reader (LVGL). The returned buffer belongs to it until its next call.
+ * Single reader (the calibration task, ui/he_cal_engine.c). The returned buffer
+ * belongs to it until its next call.
  * The empty replacement is prepared outside s_lock; the swap holds it briefly.
  */
 const he_cal_samples_t *he_backend_take_cal_samples(void);

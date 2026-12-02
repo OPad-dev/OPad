@@ -637,7 +637,7 @@ typedef struct _opad_BoardTestResult {
 
 /* Latest progress, periodically refreshed while calibrating and on transitions;
  intermediate updates may coalesce before CDC sends them. Refused starts
- (not IDLE, already calibrating, no HE backend, unavailable UI), save failures
+ (not IDLE, already calibrating, no HE backend), save failures
  and lost frame samples use stage = FAILED, error = NONE, with error_message. */
 typedef struct _opad_HeCalibrationProgress {
     opad_HeCalStage stage;

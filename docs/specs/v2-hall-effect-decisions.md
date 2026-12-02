@@ -275,7 +275,7 @@ does it itself only when no app is there.
   provisional factory thresholds when valid. Rapid trigger remains disabled
   (`HE_PARAMS_RT_NEEDS_CALIBRATION`) until valid calibration is saved.
 - **Wizard UI & Entry Point:**
-  Implemented in `firmware/main/ui/he_cal_ui.c` and `desktop/gui/src/pages.rs`.
+  Implemented in `firmware/main/ui/he_cal_engine.c` (the flow, a core-1 task that runs with or without a screen), `firmware/main/ui/he_cal_ui.c` (its screens) and `desktop/gui/src/pages.rs`.
   `firmware/main/protocol/protocol.c` sets `HelloAck.he_calibration` from
   `he_backend_running()` and reports calibration in `DeviceStatus` only for
   that backend. This is implemented behavior, not hardware sign-off; see

@@ -57,7 +57,7 @@ Los valores de `ui_ids.h` son formato de protocolo compartido con `protocol/opad
 
 ## Superposición de calibración Hall Effect (`he_cal_ui.c`)
 
-Se construye sobre `lv_layer_top()` con su propio temporizador de LVGL de 20 ms, y solo cuando `he_backend_running()` (los pads MX no tienen temporizador de calibración). Implementa la decisión D7 de [/docs/specs/v2-hall-effect-decisions.md](../../../specs/v2-hall-effect-decisions.md); el flujo de usuario está en [Calibrar Hall Effect](../../guides/calibrate-hall-effect.md).
+Se construye sobre `lv_layer_top()` con su propio temporizador de LVGL de 20 ms, y solo cuando `he_backend_running()` (los pads MX no tienen temporizador de calibración). El temporizador solo dibuja una instantánea del flujo de `he_cal_engine.c`: una tarea en el núcleo 1 (con prioridad por encima de LVGL) que `app_main` arranca en todo pad HE, tenga pantalla o no, y que cada 20 ms vacía las muestras de los frames, ejecuta la captura, guarda una calibración terminada e informa a la app. Así un pad cuya pantalla o LVGL fallaron al arrancar sigue calibrándose desde la app, y ninguna escritura en NVS ni la barrera de inicio corren con el bloqueo de LVGL tomado. <!-- src: /firmware/main/ui/he_cal_engine.c, /firmware/main/ui/he_cal_ui.c#he_cal_ui_timer_cb --> Implementa la decisión D7 de [/docs/specs/v2-hall-effect-decisions.md](../../../specs/v2-hall-effect-decisions.md); el flujo de usuario está en [Calibrar Hall Effect](../../guides/calibrate-hall-effect.md).
 
 | Pantalla | Se muestra cuando | Texto |
 |---|---|---|

@@ -13,7 +13,7 @@
 #include "input/he_cal.h"
 #include "input/he_backend.h"
 #include "input/he_debug.h"
-#include "ui/he_cal_ui.h"
+#include "ui/he_cal_engine.h"
 #include "counters/counters.h"
 #include "ui/ui.h"
 #include "ui/ui_store.h"
@@ -793,7 +793,7 @@ static void handle_host_message(const opad_HostToDevice *msg)
 {
     switch (msg->which_payload) {
     case opad_HostToDevice_hello_tag:
-        he_cal_ui_set_app_capable(msg->payload.hello.he_calibration);
+        he_cal_engine_set_app_capable(msg->payload.hello.he_calibration);
         s_host_config_revision = msg->payload.hello.config_revision > 0
                                      ? msg->payload.hello.config_revision
                                      : CONFIG_REVISION_BASE;
@@ -1046,13 +1046,13 @@ static void handle_host_message(const opad_HostToDevice *msg)
 
     case opad_HostToDevice_start_he_calibration_tag:
         if (msg->payload.start_he_calibration) {
-            he_cal_ui_start_calibration(true);
+            he_cal_engine_start_calibration(true);
         }
         break;
 
     case opad_HostToDevice_cancel_he_calibration_tag:
         if (msg->payload.cancel_he_calibration) {
-            he_cal_ui_cancel_calibration();
+            he_cal_engine_cancel_calibration();
         }
         break;
 
@@ -1167,7 +1167,7 @@ void protocol_reset_rx(void)
     s_tx_crc = false;
     s_crc_answer = false;
     s_host_claim_ack = false;
-    he_cal_ui_on_host_disconnect();
+    he_cal_engine_on_host_disconnect();
     s_live_until_us = 0;
     portENTER_CRITICAL(&s_progress_lock);
     s_progress_pending = false;

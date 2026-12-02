@@ -109,8 +109,9 @@ static he_backend_stats_t s_stats = {.raw = {-1, -1, -1}};
 // Keys whose readings are mirrored (he_params.h, magnet polarity)
 static bool s_mirror[HE_KEYS_MAX];
 
-// s_lock protects the flag and the sampler's buffer. Only LVGL swaps/drains;
-// start/cancel are serialized with that reader by the LVGL lock.
+// s_lock protects the flag and the sampler's buffer. Only the calibration task
+// (ui/he_cal_engine.c) swaps/drains; start/cancel are serialized with that
+// reader by the engine's lock.
 static bool s_calibrating;
 static he_cal_samples_t s_cal_buffers[2];
 static he_cal_samples_t *s_cal_write = &s_cal_buffers[0];

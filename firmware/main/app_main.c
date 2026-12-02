@@ -15,6 +15,7 @@
 #include "usb/usb_descriptors.h"
 #include "usb/usb_hid.h"
 #include "usb/usb_cdc.h"
+#include "ui/he_cal_engine.h"
 #include "counters/counters.h"
 #include "ui/ui.h"
 #include "runtime/runtime.h"
@@ -268,6 +269,12 @@ void app_main(void)
         }
     }
 
+    // The calibration flow, screen or not: a headless HE pad still calibrates
+    // from the app (ui/he_cal_engine.h). Nothing on an MX pad.
+    err = he_cal_engine_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "he_cal_engine_start failed: %s (an uncalibrated pad stays locked)", esp_err_to_name(err));
+    }
 
     // 6. Runtime Supervisor and State Machine (core 1, NON-FATAL)
     err = runtime_init();

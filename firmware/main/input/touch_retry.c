@@ -8,7 +8,7 @@
 #include "input/he_backend.h"
 #include "input/he_cal_runner.h"
 #include "input/he_cal_touch_guard.h"
-#include "ui/he_cal_ui.h"
+#include "ui/he_cal_engine.h"
 #include "config/device_config.h"
 #include "runtime/runtime.h"
 #include "ui/ui.h"
@@ -411,7 +411,7 @@ static void run_actions(const touch_actions_t *a, touch_fsm_t *f)
         he_cal_touch_end(&s_cal_guard);
     }
     if (a->cal_sample) {
-        he_cal_ui_touch_sample(a->cal_down, a->cal_x, a->cal_y);
+        he_cal_engine_touch_sample(a->cal_down, a->cal_x, a->cal_y);
     }
     if (a->activity) {
         ui_notify_activity();

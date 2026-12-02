@@ -57,7 +57,7 @@ The screen is optional: if `ui_init()` fails the pad logs `DIAG_EVENT_LCD_INIT_F
 
 ## Hall Effect Calibration Overlay (`he_cal_ui.c`)
 
-Built on `lv_layer_top()` with its own 20 ms LVGL timer, and only when `he_backend_running()` (MX pads have no calibration timer). It implements decision D7 of [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md); the user flow is in [Calibrating Hall Effect](../../guides/calibrate-hall-effect.md).
+Built on `lv_layer_top()` with its own 20 ms LVGL timer, and only when `he_backend_running()` (MX pads have no calibration timer). The timer only draws a snapshot of the flow in `he_cal_engine.c`: a core-1 task (priority above LVGL) that `app_main` starts on every HE pad, screen or not, and that drains the frame samples every 20 ms, runs the capture, saves a finished run and reports progress to the app. So a pad whose display or LVGL failed at boot still calibrates from the app, and no NVS write or start barrier runs under the LVGL lock. <!-- src: /firmware/main/ui/he_cal_engine.c, /firmware/main/ui/he_cal_ui.c#he_cal_ui_timer_cb --> It implements decision D7 of [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md); the user flow is in [Calibrating Hall Effect](../../guides/calibrate-hall-effect.md).
 
 | Screen | Shown when | Text |
 |---|---|---|
