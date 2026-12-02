@@ -39,6 +39,8 @@ pub enum InputModule {
     HallEffectV3,
     /// Three MX keys on the V3 FFC
     MxV3,
+    /// A module from firmware newer than this app, by its wire value
+    Other(u32),
 }
 
 impl InputModule {
@@ -49,6 +51,7 @@ impl InputModule {
             InputModule::Prototype => "prototype module",
             InputModule::HallEffectV3 => "Hall Effect V3 module",
             InputModule::MxV3 => "MX V3 module",
+            InputModule::Other(_) => "module this app does not know",
         }
     }
 
@@ -374,6 +377,15 @@ fn module_check(r: &BoardTestReport) -> BoardCheck {
                  2.24 V), so the keys are off. On a current module the ID line is wrong: \
                  check its ID divider and FFC contact 4 for a solder bridge. The \
                  prototype modules read this low and are not supported.",
+                volts(id)
+            ),
+        ),
+        InputModule::Other(_) => BoardCheck::new(
+            "Input module",
+            CheckStatus::Skip,
+            format!(
+                "The pad found a module this app does not know (ID {}): its firmware is \
+                 newer than the app. Update OPad to test it.",
                 volts(id)
             ),
         ),

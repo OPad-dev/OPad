@@ -950,6 +950,20 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
             ]
             .spacing(14),
         ),
+        opad_model::HeCalStage::Unknown(_) => card(
+            column![
+                text("Calibrating").size(16).font(theme::FONT_BOLD),
+                muted(
+                    "The pad is on a step this version of OPad does not know. Follow the \
+                     pad's screen, and update OPad.",
+                )
+                .size(14),
+                row![button(text("Cancel").size(13))
+                    .style(theme::danger)
+                    .on_press(Message::CancelCalibration),],
+            ]
+            .spacing(14),
+        ),
         opad_model::HeCalStage::Success => card(
             column![
                 text("Calibration done")

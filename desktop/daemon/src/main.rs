@@ -497,27 +497,8 @@ async fn main() -> Result<()> {
                     // Read by the update that asked for it (opad_device::ota)
                     DeviceEvent::OtaStatus(_) => {}
                     DeviceEvent::HeCalibrationProgress(prog) => {
-                        let stage = match prog.stage {
-                            1 => opad_model::HeCalStage::Rest,
-                            2 => opad_model::HeCalStage::Key1,
-                            3 => opad_model::HeCalStage::Key2,
-                            4 => opad_model::HeCalStage::Success,
-                            5 => opad_model::HeCalStage::Failed,
-                            6 => opad_model::HeCalStage::Key3,
-                            _ => opad_model::HeCalStage::None,
-                        };
-                        let error = match prog.error {
-                            1 => opad_model::HeCalError::RestNotStill,
-                            2 => opad_model::HeCalError::RestOutOfRange,
-                            3 => opad_model::HeCalError::RestPressed,
-                            4 => opad_model::HeCalError::SignalNotRising,
-                            5 => opad_model::HeCalError::SpanTooSmall,
-                            6 => opad_model::HeCalError::PeaksInconsistent,
-                            7 => opad_model::HeCalError::TooFewPeaks,
-                            8 => opad_model::HeCalError::TooManyPeaks,
-                            9 => opad_model::HeCalError::Timeout,
-                            _ => opad_model::HeCalError::None,
-                        };
+                        let stage = opad_model::HeCalStage::from_wire(prog.stage as u32);
+                        let error = opad_model::HeCalError::from_wire(prog.error as u32);
                         event_opt = Some(RuntimeEvent::DeviceHeCalibrationProgress(
                             opad_model::HeCalibrationProgress {
                                 stage,

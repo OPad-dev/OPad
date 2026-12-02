@@ -1331,7 +1331,10 @@ fn input_module_from(m: i32) -> InputModule {
         Ok(proto::InputModule::Mx | proto::InputModule::HallEffect) => InputModule::Prototype,
         Ok(proto::InputModule::HallEffectV3) => InputModule::HallEffectV3,
         Ok(proto::InputModule::MxV3) => InputModule::MxV3,
-        _ => InputModule::Unknown,
+        // 0: firmware that predates the field
+        Ok(proto::InputModule::Unknown) => InputModule::Unknown,
+        // Newer than this app (D7-I5)
+        Err(_) => InputModule::Other(m as u32),
     }
 }
 

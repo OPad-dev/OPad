@@ -3571,14 +3571,10 @@ impl App {
         // A calibration that is not running does not stay open behind the
         // other pages
         let calibration_running = self.cal_starting
-            || self.cal_progress.as_ref().is_some_and(|p| {
-                !matches!(
-                    p.stage,
-                    opad_model::HeCalStage::None
-                        | opad_model::HeCalStage::Success
-                        | opad_model::HeCalStage::Failed
-                )
-            });
+            || self
+                .cal_progress
+                .as_ref()
+                .is_some_and(|p| p.stage.is_running());
         if page != Page::Keys && !calibration_running {
             self.calibrating = false;
         }

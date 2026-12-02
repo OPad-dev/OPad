@@ -97,6 +97,7 @@ impl DeviceInfo {
             self.input_module,
             board_test::InputModule::None | board_test::InputModule::Unknown
         )
+        // Not Other: a module newer than this app has routed pins of its own (D7-I5)
     }
 }
 
@@ -562,6 +563,9 @@ pub struct HeEffective {
     pub top_reset_lowered: bool,
 }
 
+/// A Hall Effect setting's full scale: settings are in 0.1 % of the travel
+pub const HE_PCT_FULL: u32 = 1000;
+
 /// `he_params_build` on the host, so the app shows the real press point
 /// before saving. Keep in step with he_params.c (and, for the two older
 /// rules, with the firmware that had them); the test vectors below match
@@ -571,7 +575,7 @@ pub fn he_effective(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -> Op
         return None;
     }
     let span = (full - rest) as i64;
-    let counts = |pct: u32| (span * pct.min(1000) as i64 + 500) / 1000;
+    let counts = |pct: u32| (span * pct.min(HE_PCT_FULL) as i64 + 500) / HE_PCT_FULL as i64;
     let (floors, legacy, kept) = match rules {
         HeRules::Legacy => ((32, 32), true, false),
         HeRules::Floors(r, m) => ((r as i64, m as i64), false, false),
@@ -641,9 +645,9 @@ pub fn he_min_actuation(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -
         };
         he_effective(&k, rest, full, rules).map(|e| e.press_raised)
     };
-    raised(1000)?;
+    raised(HE_PCT_FULL)?;
     // press_raised is monotonic in the setting: binary search the first one kept
-    let (mut lo, mut hi) = (0u32, 1000u32);
+    let (mut lo, mut hi) = (0u32, HE_PCT_FULL);
     while lo < hi {
         let mid = (lo + hi) / 2;
         if raised(mid) == Some(true) {
@@ -656,16 +660,20 @@ pub fn he_min_actuation(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -
 }
 
 impl HeKeyConfig {
+    /// 0 is allowed: on the wire it means "keep current", and a pad whose
+    /// stored settings predate a field reports 0 for it, which must save back
     pub fn validate(&self, name: &str) -> Result<(), String> {
-        if self.actuation > 1000
-            || self.release_hyst > 1000
-            || self.top_reset > 1000
-            || self.rt_press > 1000
-            || self.rt_release > 1000
-            || self.bottom_dead_zone > 1000
-        {
+        let all = [
+            self.actuation,
+            self.release_hyst,
+            self.top_reset,
+            self.rt_press,
+            self.rt_release,
+            self.bottom_dead_zone,
+        ];
+        if all.iter().any(|&v| v > HE_PCT_FULL) {
             return Err(format!(
-                "HE settings for {} must be 0..1000 (0.1% steps)",
+                "HE settings for {} must be 0..{HE_PCT_FULL} (0.1% steps)",
                 name
             ));
         }
@@ -825,6 +833,32 @@ pub enum HeCalStage {
     Failed,
     /// Hall Effect V3 only, after Key2
     Key3,
+    /// A stage from firmware newer than this app, by its wire value. The
+    /// calibration is still running: the pad's screen says what to do.
+    Unknown(u32),
+}
+
+impl HeCalStage {
+    pub fn from_wire(value: u32) -> Self {
+        match value {
+            0 => HeCalStage::None,
+            1 => HeCalStage::Rest,
+            2 => HeCalStage::Key1,
+            3 => HeCalStage::Key2,
+            4 => HeCalStage::Success,
+            5 => HeCalStage::Failed,
+            6 => HeCalStage::Key3,
+            other => HeCalStage::Unknown(other),
+        }
+    }
+
+    /// Whether a calibration is under way (not idle and not finished)
+    pub fn is_running(self) -> bool {
+        !matches!(
+            self,
+            HeCalStage::None | HeCalStage::Success | HeCalStage::Failed
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -841,6 +875,27 @@ pub enum HeCalError {
     TooFewPeaks,
     TooManyPeaks,
     Timeout,
+    /// An error from firmware newer than this app, by its wire value; the
+    /// pad's own message says what went wrong
+    Unknown(u32),
+}
+
+impl HeCalError {
+    pub fn from_wire(value: u32) -> Self {
+        match value {
+            0 => HeCalError::None,
+            1 => HeCalError::RestNotStill,
+            2 => HeCalError::RestOutOfRange,
+            3 => HeCalError::RestPressed,
+            4 => HeCalError::SignalNotRising,
+            5 => HeCalError::SpanTooSmall,
+            6 => HeCalError::PeaksInconsistent,
+            7 => HeCalError::TooFewPeaks,
+            8 => HeCalError::TooManyPeaks,
+            9 => HeCalError::Timeout,
+            other => HeCalError::Unknown(other),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1379,6 +1434,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old.input_module, InputModule::Unknown);
+    }
+
+    /// D7-I5: a module newer than this app has routed pins of its own, so
+    /// hand-wired pin settings are not offered for it
+    #[test]
+    fn a_module_this_app_does_not_know_locks_the_key_pins() {
+        let info = DeviceInfo {
+            input_module: board_test::InputModule::Other(9),
+            ..Default::default()
+        };
+        assert!(!info.key_pins_configurable());
+    }
+
+    /// D7-01: a calibration stage or error from newer firmware is kept as
+    /// unknown, not read as "no calibration running"
+    #[test]
+    fn calibration_stages_and_errors_from_newer_firmware_stay_unknown() {
+        assert_eq!(HeCalStage::from_wire(0), HeCalStage::None);
+        assert_eq!(HeCalStage::from_wire(6), HeCalStage::Key3);
+        assert_eq!(HeCalStage::from_wire(7), HeCalStage::Unknown(7));
+        assert!(HeCalStage::Unknown(7).is_running());
+        assert!(HeCalStage::Key1.is_running());
+        for done in [HeCalStage::None, HeCalStage::Success, HeCalStage::Failed] {
+            assert!(!done.is_running(), "{done:?}");
+        }
+        assert_eq!(HeCalError::from_wire(0), HeCalError::None);
+        assert_eq!(HeCalError::from_wire(9), HeCalError::Timeout);
+        assert_eq!(HeCalError::from_wire(10), HeCalError::Unknown(10));
     }
 
     // Same settings and calibration as firmware/test/host/test_he_rt.c
