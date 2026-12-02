@@ -30,22 +30,74 @@ pub enum StorageError {
 /// The last migration this app applies (`migrate`)
 pub const LATEST_SCHEMA_VERSION: i64 = 19;
 
+/// SQLite says the file is not a database, or a damaged one
+fn is_corrupt(e: &StorageError) -> bool {
+    matches!(
+        e,
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(f, _))
+            if matches!(
+                f.code,
+                rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+            )
+    )
+}
+
 pub struct Storage {
     conn: Connection,
     writes_allowed: Arc<AtomicBool>,
 }
 
 impl Storage {
-    /// Opens or creates the SQLite database at the specified path and runs pending migrations.
+    /// Opens or creates the SQLite database at the specified path and runs
+    /// pending migrations. A file SQLite reports as corrupt or not a
+    /// database is moved aside as `<name>.corrupt-<unix time>` and a fresh
+    /// one is started (D8-13): the pad brings its counters back at the next
+    /// sync, and retrying the same broken file would keep the daemon without
+    /// storage for good.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, StorageError> {
-        if let Some(parent) = path.as_ref().parent() {
+        let path = path.as_ref();
+        match Self::open_once(path) {
+            Err(e) if is_corrupt(&e) => {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let aside = path.with_extension(format!("db.corrupt-{stamp}"));
+                tracing::warn!(
+                    "{} is damaged ({e}); moved to {} and starting a new database",
+                    path.display(),
+                    aside.display()
+                );
+                std::fs::rename(path, &aside).map_err(|e| {
+                    StorageError::Migration(format!("Cannot move the damaged database aside: {e}"))
+                })?;
+                for side in ["db-wal", "db-shm"] {
+                    let _ = std::fs::remove_file(path.with_extension(side));
+                }
+                Self::open_once(path)
+            }
+            other => other,
+        }
+    }
+
+    fn open_once(path: &Path) -> Result<Self, StorageError> {
+        if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 StorageError::Migration(format!("Failed to create storage directory: {}", e))
             })?;
         }
 
         let conn = Connection::open(path)?;
+        // A second reader (opadctl, say) waits for a write instead of failing
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            return Err(StorageError::Sqlite(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+                Some(check),
+            )));
+        }
 
         let storage = Self {
             conn,
@@ -857,6 +909,21 @@ pub fn reconcile_counters(pc: &CounterState, esp: &CounterState) -> CounterState
 
 #[cfg(test)]
 mod tests {
+    /// D8-13: a file that is not a database is moved aside, not retried
+    #[test]
+    fn a_damaged_database_is_moved_aside_and_a_new_one_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("opad.db");
+        std::fs::write(&path, vec![0x5a; 8192]).unwrap();
+        let s = super::Storage::open(&path).expect("a fresh database");
+        assert!(s.load_config().is_ok());
+        let aside: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("opad.db.corrupt-"))
+            .collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+    }
     /// D8-04: a database from a newer OPad is not used as if it were this
     /// one's: opening it fails, so nothing "repairs" it with defaults
     #[test]

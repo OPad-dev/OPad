@@ -334,6 +334,10 @@ impl Layout {
             if w.suffix.len() > SUFFIX_MAX_BYTES {
                 return fail(format!("suffix longer than {} bytes", SUFFIX_MAX_BYTES));
             }
+            // The pad keeps them as C strings: a NUL would end them there
+            if w.label.contains('\0') || w.suffix.contains('\0') {
+                return fail("text contains a NUL character".into());
+            }
         }
         Ok(())
     }
@@ -494,6 +498,21 @@ pub fn all_sources() -> Vec<SourceInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D8-15: the pad's strings are C strings; a NUL inside one would cut it
+    /// short there without a word, so it is refused
+    #[test]
+    fn a_label_with_an_interior_nul_is_refused() {
+        let mut layout = Layout {
+            background: 0,
+            widgets: vec![Widget::new(WidgetKind::Text)],
+        };
+        layout.widgets[0].label = "AB\0CD".to_string();
+        assert!(layout.validate().is_err());
+        layout.widgets[0].label.clear();
+        layout.widgets[0].suffix = "x\0".to_string();
+        assert!(layout.validate().is_err());
+    }
 
     #[test]
     fn json_round_trip() {

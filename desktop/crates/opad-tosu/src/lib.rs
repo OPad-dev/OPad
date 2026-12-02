@@ -1,4 +1,4 @@
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use opad_model::paths;
 use opad_model::tap_rate::{BeatmapRef, SongClock};
 pub use opad_model::tosu_source::{TosuOrigin, TosuSource};
@@ -156,6 +156,14 @@ async fn follow_keys(endpoint: String, keys_tx: broadcast::Sender<KeyCounts>) {
     loop {
         if let Ok((mut stream, _)) = connect_async(&endpoint).await {
             debug!("Following tosu key counters at {}", endpoint);
+            // Only the counters: the full frame carries hitErrors, which
+            // grows for the whole map, 100 times a second (D8-08). tosu
+            // reads "applyFilters:<json array>" (server/utils/commands.ts).
+            let _ = stream
+                .send(tokio_tungstenite::tungstenite::Message::text(
+                    PRECISE_FILTERS,
+                ))
+                .await;
             let mut last: Option<(u32, u32)> = None;
             while let Some(Ok(msg)) = stream.next().await {
                 if msg.is_close() {
@@ -181,6 +189,9 @@ async fn follow_keys(endpoint: String, keys_tx: broadcast::Sender<KeyCounts>) {
 }
 
 /// K1 and K2 key-down counts from a `/websocket/v2/precise` frame
+/// The precise socket's filter: just the key counters
+const PRECISE_FILTERS: &str = r#"applyFilters:["keys"]"#;
+
 pub fn parse_precise_keys(json_str: &str) -> Option<(u32, u32)> {
     let root: serde_json::Value = serde_json::from_str(json_str).ok()?;
     let count = |key: &str| {
@@ -987,7 +998,12 @@ fn pin_tosu_settings(dirs: &TosuDirs) {
     let content = std::fs::read_to_string(&env_file).unwrap_or_default();
     let updated = with_forced_settings(&content);
     if updated != content {
-        let _ = std::fs::write(&env_file, updated);
+        // Beside it, then renamed over it: tosu or the user never reads a
+        // half-written file (D8-16)
+        let tmp = dir.join("tosu.env.opad-tmp");
+        if std::fs::write(&tmp, updated).is_ok() && std::fs::rename(&tmp, &env_file).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 
@@ -1011,6 +1027,12 @@ fn claim_if_new(dir: &Path) {
 }
 
 fn with_forced_settings(content: &str) -> String {
+    // A file written on Windows keeps its CRLF (D8-16)
+    let eol = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
     for (key, value) in FORCED_SETTINGS {
         let wanted = format!("{key}={value}");
@@ -1023,8 +1045,8 @@ fn with_forced_settings(content: &str) -> String {
             None => lines.push(wanted),
         }
     }
-    let mut out = lines.join("\n");
-    out.push('\n');
+    let mut out = lines.join(eol);
+    out.push_str(eol);
     out
 }
 
@@ -1123,6 +1145,16 @@ mod tests {
             "a tosu install of the user's own"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// D8-16: a tosu.env written on Windows keeps its CRLF line ends
+    #[test]
+    fn forced_settings_keep_crlf_line_ends() {
+        let before = "DEBUG_LOG=false\r\nENABLE_AUTOUPDATE=true\r\n";
+        assert_eq!(
+            with_forced_settings(before),
+            "DEBUG_LOG=false\r\nENABLE_AUTOUPDATE=false\r\nOPEN_DASHBOARD_ON_STARTUP=false\r\n"
+        );
     }
 
     #[test]
