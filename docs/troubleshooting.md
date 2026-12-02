@@ -55,10 +55,10 @@ This keeps the system-wide protection on and exempts only tosu.
 
 ### Fix B: lower ptrace_scope (AppImage and source-built Arch package)
 
-The capability cannot work in two cases, and `opadctl doctor` tells you so: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access --> <!-- src: /packaging/linux/arch/PKGBUILD -->
+The capability cannot work in two cases, and `opadctl doctor` tells you so: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access --> <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 
 - the **AppImage**, because its files are mounted `nosuid`, which ignores file capabilities;
-- the Arch package built from the repository's **source `PKGBUILD`**, which runs tosu with the system `node`; giving `node` the capability would give it to every Node program.
+- the Arch package built from the repository with **`PKGBUILD-git`** (`opad-git`), which runs tosu with the system `node`; giving `node` the capability would give it to every Node program.
 
 There, lower the scope to 0. Until the next reboot:
 

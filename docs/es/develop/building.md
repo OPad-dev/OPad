@@ -32,11 +32,11 @@ o, desde la raíz del repositorio, `make all` ([Makefile](https://github.com/OPa
 
 Para instalar una compilación para tu usuario en Linux, `make install-user` copia los binarios a `~/.local/bin`, añade la unidad de usuario de systemd y la entrada de inicio automático, y escribe el marcador de origen de instalación `user`; `make install` hace lo mismo para todo el sistema bajo `PREFIX` (por defecto `/usr/local`) con el marcador `source`. [Empaquetado](packaging.md) explica qué cambia el marcador.
 
-En Arch Linux, el `PKGBUILD` de [`packaging/linux/arch/`](https://github.com/OPad-dev/OPad/blob/main/packaging/linux/arch/PKGBUILD) compila desde la copia del repositorio un paquete de Arch llamado `opad`. <!-- src: /packaging/linux/arch/PKGBUILD -->
+En Arch Linux, `PKGBUILD-git` de [`packaging/linux/arch/`](https://github.com/OPad-dev/OPad/blob/main/packaging/linux/arch/PKGBUILD-git) compila desde la rama `main` del repositorio un paquete de Arch llamado `opad-git`, con el marcador de origen de instalación `source`: OPad te avisa de una versión nueva y tu asistente de AUR la compila. <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 
 Hay dos diferencias con los paquetes de las versiones publicadas:
 
-- El `PKGBUILD` del código fuente ejecuta tosu con el `nodejs` del sistema, que no puede llevar `cap_sys_ptrace`; con `ptrace_scope` por encima de 0 tienes que bajarlo ([Solución de problemas §2](../troubleshooting.md#2-linux-tosu-no-puede-leer-osu-yama-ptrace_scope)). <!-- src: /packaging/linux/arch/PKGBUILD -->
+- `PKGBUILD-git` ejecuta tosu con el `nodejs` del sistema, que no puede llevar `cap_sys_ptrace`; con `ptrace_scope` por encima de 0 tienes que bajarlo ([Solución de problemas §2](../troubleshooting.md#2-linux-tosu-no-puede-leer-osu-yama-ptrace_scope)). <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 - `make install-user` no instala la regla udev (`make install` sí). Instálala una vez con: <!-- src: /Makefile#install-user --> <!-- src: /Makefile#install -->
 
   ```bash

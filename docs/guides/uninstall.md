@@ -21,9 +21,9 @@ Use the command for the package you installed:
 sudo apt remove opad        # .deb
 sudo dnf remove opad        # .rpm
 sudo pacman -R opad-bin     # Arch release package (opad-bin)
-sudo pacman -R opad         # Arch package built from the repository's PKGBUILD
+sudo pacman -R opad-git     # Arch package built from the repository (PKGBUILD-git)
 ```
-<!-- src: /desktop/gui/Cargo.toml#package.metadata.deb --> <!-- src: /packaging/linux/arch/PKGBUILD-bin.in --> <!-- src: /packaging/linux/arch/PKGBUILD -->
+<!-- src: /desktop/gui/Cargo.toml#package.metadata.deb --> <!-- src: /packaging/linux/arch/PKGBUILD-bin.in --> <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 
 On a real uninstall (never on an upgrade), the package runs `/usr/lib/opad/uninstall-cleanup`, which: <!-- src: /packaging/linux/uninstall-cleanup.sh --> <!-- src: /packaging/linux/deb/prerm --> <!-- src: /packaging/linux/arch/opad-bin.install -->
 

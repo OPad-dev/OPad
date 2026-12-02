@@ -40,7 +40,7 @@ So a tosu you installed yourself always wins over the bundled one.
 On Linux, the Yama setting `ptrace_scope` stops one program reading another's memory whenever it is above 0, so tosu needs permission. <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access -->
 
 - **`.deb`, `.rpm` and the Arch release package** give the bundled tosu the `cap_sys_ptrace` capability when they install. Nothing to do. <!-- src: /packaging/linux/deb/postinst --> <!-- src: /packaging/linux/arch/opad-bin.install -->
-- **The AppImage and the Arch package built from source** cannot carry that capability. There you lower `ptrace_scope` to 0 instead. <!-- src: /packaging/linux/arch/PKGBUILD -->
+- **The AppImage and the Arch package built from source** cannot carry that capability. There you lower `ptrace_scope` to 0 instead. <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 
 To see which case applies to you, run:
 

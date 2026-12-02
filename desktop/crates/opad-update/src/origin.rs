@@ -95,7 +95,11 @@ impl InstallOrigin {
             // The release's prebuilt opad-bin package, through pacman: the
             // same package yay or paru would build from the AUR
             Self::Aur => ApplyPolicy::Helper(PackageManager::Pacman),
-            Self::AppImage | Self::User => ApplyPolicy::DirectReplace,
+            Self::AppImage => ApplyPolicy::DirectReplace,
+            // `make install-user` and the source AUR package (opad-git, marker
+            // "source") are built from a checkout: no release carries an
+            // artifact for them, so they are told, not updated (D3-03, D3-04)
+            Self::User => ApplyPolicy::NotifyOnly,
             // A system prefix nobody's package manager tracks: the daemon runs
             // as the user and has no business writing there.
             Self::Source => ApplyPolicy::NotifyOnly,
@@ -109,7 +113,9 @@ impl InstallOrigin {
     /// would desynchronise the package database and the file would be reported
     /// as modified. Those installs report a new tosu; they never swap it.
     pub fn owns_bundled_tosu(self) -> bool {
-        matches!(self, Self::Windows | Self::User | Self::AppImage)
+        // A `make install-user` tree is rebuilt from a checkout, tosu with it,
+        // like every other notify-only install (D3-04)
+        matches!(self, Self::Windows | Self::AppImage)
     }
 
     /// The word a packager writes into the marker
@@ -200,9 +206,11 @@ mod tests {
             InstallOrigin::Aur.apply_policy(),
             ApplyPolicy::Helper(PackageManager::Pacman)
         );
+        // Built from a checkout: told, not updated (D3-03, D3-04)
+        assert_eq!(InstallOrigin::User.apply_policy(), ApplyPolicy::NotifyOnly);
         assert_eq!(
-            InstallOrigin::User.apply_policy(),
-            ApplyPolicy::DirectReplace
+            InstallOrigin::Source.apply_policy(),
+            ApplyPolicy::NotifyOnly
         );
         assert_eq!(
             InstallOrigin::AppImage.apply_policy(),
@@ -219,15 +227,12 @@ mod tests {
             InstallOrigin::Rpm,
             InstallOrigin::Aur,
             InstallOrigin::Source,
+            InstallOrigin::User,
             InstallOrigin::Unknown,
         ] {
             assert!(!origin.owns_bundled_tosu(), "{origin:?}");
         }
-        for origin in [
-            InstallOrigin::Windows,
-            InstallOrigin::User,
-            InstallOrigin::AppImage,
-        ] {
+        for origin in [InstallOrigin::Windows, InstallOrigin::AppImage] {
             assert!(origin.owns_bundled_tosu(), "{origin:?}");
         }
     }

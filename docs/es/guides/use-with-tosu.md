@@ -40,7 +40,7 @@ Así que un tosu que hayas instalado tú siempre tiene prioridad sobre el inclui
 En Linux, el ajuste `ptrace_scope` de Yama impide que un programa lea la memoria de otro siempre que está por encima de 0, así que tosu necesita permiso. <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access -->
 
 - **Los paquetes `.deb`, `.rpm` y el paquete de Arch de las versiones publicadas** dan al tosu incluido la capacidad `cap_sys_ptrace` al instalarse. No hay que hacer nada. <!-- src: /packaging/linux/deb/postinst --> <!-- src: /packaging/linux/arch/opad-bin.install -->
-- **La AppImage y el paquete de Arch compilado desde el código fuente** no pueden llevar esa capacidad. En ellos, baja `ptrace_scope` a 0. <!-- src: /packaging/linux/arch/PKGBUILD -->
+- **La AppImage y el paquete de Arch compilado desde el código fuente** no pueden llevar esa capacidad. En ellos, baja `ptrace_scope` a 0. <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 
 Para ver qué caso es el tuyo, ejecuta:
 

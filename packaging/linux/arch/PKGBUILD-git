@@ -28,6 +28,8 @@ makedepends=(
     'git'
     'pnpm'
     'nodejs'
+    'curl'
+    'unzip'
 )
 source=("$pkgname::git+$url.git")
 sha256sums=('SKIP')
@@ -41,6 +43,8 @@ build() {
     cd "$pkgname"
     make all
     make tosu TOSU_STANDALONE=0
+    # The pinned espflash opadctl flash uses (Makefile ESPFLASH_VERSION)
+    make espflash
 }
 
 check() {
@@ -50,7 +54,10 @@ check() {
 
 package() {
     cd "$pkgname"
-    make DESTDIR="$pkgdir" PREFIX=/usr INSTALL_ORIGIN=aur install
+    # "source": built from the checkout, so OPad tells about new versions and
+    # leaves updating to the AUR helper. "aur" is opad-bin's: it would have
+    # the daemon install the prebuilt package over this one.
+    make DESTDIR="$pkgdir" PREFIX=/usr INSTALL_ORIGIN=source install
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 desktop/gui/assets/fonts/Montserrat-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Montserrat-OFL.txt"
     install -Dm644 licenses/tosu/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.tosu"

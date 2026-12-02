@@ -70,8 +70,10 @@ pub fn wanted_artifact(
         ApplyPolicy::Helper(PackageManager::Pacman) => {
             return Some((PACMAN_TARGET.to_string(), ArtifactKind::Archive))
         }
+        // Only an AppImage replaces itself: it is one file, replaced by the
+        // new one
         ApplyPolicy::DirectReplace if origin == InstallOrigin::AppImage => ArtifactKind::Binary,
-        ApplyPolicy::DirectReplace => ArtifactKind::Archive,
+        ApplyPolicy::DirectReplace => return None,
         ApplyPolicy::NotifyOnly => return None,
     };
     Some((target.to_string(), kind))
@@ -115,12 +117,16 @@ pub fn plan(
         return Ok(AppAction::Defer { reason });
     }
 
-    let artifact = wanted_artifact(policy, origin, target)
+    // A newer version with no file for this install is still news: the user
+    // is told rather than shown an error on every check (D3-04)
+    let Some(artifact) = wanted_artifact(policy, origin, target)
         .and_then(|(target, kind)| manifest.artifact_for(APP, &target, Some(kind)))
-        .ok_or_else(|| UpdateError::NoArtifact {
-            component: APP.to_string(),
-            target: "this platform and packaging",
-        })?;
+    else {
+        return Ok(AppAction::NotifyOnly {
+            available: component.version.clone(),
+            notes: component.notes.clone(),
+        });
+    };
 
     Ok(AppAction::Available {
         installed: installed_version.to_string(),
@@ -283,13 +289,11 @@ mod tests {
             AppAction::Available { artifact, .. } => assert_eq!(artifact.kind, ArtifactKind::Rpm),
             other => panic!("{other:?}"),
         }
-        match available(InstallOrigin::User, "linux-x86_64") {
-            AppAction::Available { artifact, .. } => {
-                assert_eq!(artifact.kind, ArtifactKind::Archive);
-                assert!(artifact.url.ends_with(".tar.gz"), "{}", artifact.url);
-            }
-            other => panic!("{other:?}"),
-        }
+        // `make install-user` is told, not updated (D3-04)
+        assert!(matches!(
+            available(InstallOrigin::User, "linux-x86_64"),
+            AppAction::NotifyOnly { .. }
+        ));
         match available(InstallOrigin::Aur, "linux-x86_64") {
             AppAction::Available {
                 artifact, policy, ..
@@ -400,7 +404,7 @@ mod tests {
                 InstallOrigin::User,
                 "linux-x86_64"
             ),
-            Some(("linux-x86_64".to_string(), ArtifactKind::Archive))
+            None
         );
         // The Arch package's own target, which builds up to 1.0.0-rc.6 never
         // look at
@@ -415,17 +419,18 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_artifact_for_this_packaging_is_an_error_not_a_wrong_file() {
+    fn a_missing_artifact_for_this_packaging_is_news_not_a_wrong_file() {
         // A Windows install must never be handed a .deb because that is what
-        // the release happened to contain for another target.
-        let err = plan(
+        // the release happened to contain for another target. It is told
+        // that the version exists instead of shown an error (D3-04).
+        let action = plan(
             &manifest("1.1.0"),
             "1.0.0",
             InstallOrigin::Windows,
             "linux-x86_64",
             Ok(()),
         )
-        .unwrap_err();
-        assert!(matches!(err, UpdateError::NoArtifact { .. }));
+        .unwrap();
+        assert!(matches!(action, AppAction::NotifyOnly { .. }), "{action:?}");
     }
 }

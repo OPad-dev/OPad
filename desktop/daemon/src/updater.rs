@@ -795,7 +795,7 @@ async fn install_app(
     let file_name = match policy {
         ApplyPolicy::Installer => "opad-update.exe",
         ApplyPolicy::Helper(pm) => opad_update::helper::package_file_name(pm),
-        ApplyPolicy::DirectReplace => "opad-update.tar.gz",
+        ApplyPolicy::DirectReplace => "opad-update.AppImage",
         ApplyPolicy::NotifyOnly => "opad-update",
     };
     let target = staging.join(file_name);
@@ -1039,24 +1039,11 @@ fn apply_downloaded(
             replace_file(file, &current)?;
             Ok(())
         }
-        _ => {
-            let prefix = opad_model::paths::install_prefix()
-                .map_err(|e| UpdateError::Io(std::io::Error::other(e.to_string())))?;
-            let status = Command::new("tar")
-                .arg("-xzf")
-                .arg(file)
-                .arg("-C")
-                .arg(&prefix)
-                .status()
-                .map_err(|e| UpdateError::Io(std::io::Error::other(format!("tar: {e}"))))?;
-            if !status.success() {
-                return Err(UpdateError::Http(format!(
-                    "tar exited with {:?}; the running version is unchanged",
-                    status.code()
-                )));
-            }
-            Ok(())
-        }
+        // Nothing else replaces itself: `make install-user` and source
+        // installs are told about updates, never updated (D3-04, D3-09)
+        other => Err(UpdateError::Http(format!(
+            "a {other:?} install does not update itself; the running version is unchanged"
+        ))),
     }
 }
 

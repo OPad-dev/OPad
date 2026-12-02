@@ -55,10 +55,10 @@ Así la protección de todo el sistema sigue activa y solo tosu queda exento.
 
 ### Solución B: bajar ptrace_scope (AppImage y paquete de Arch compilado desde el código fuente)
 
-La capacidad no puede funcionar en dos casos, y `opadctl doctor` te lo indica: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access --> <!-- src: /packaging/linux/arch/PKGBUILD -->
+La capacidad no puede funcionar en dos casos, y `opadctl doctor` te lo indica: <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access --> <!-- src: /packaging/linux/arch/PKGBUILD-git -->
 
 - la **AppImage**, porque sus archivos se montan con `nosuid`, que ignora las capacidades de archivo;
-- el paquete de Arch compilado con el **`PKGBUILD` del código fuente** del repositorio, que ejecuta tosu con el `node` del sistema; dar la capacidad a `node` se la daría a todos los programas de Node.
+- el paquete de Arch compilado desde el repositorio con **`PKGBUILD-git`** (`opad-git`), que ejecuta tosu con el `node` del sistema; dar la capacidad a `node` se la daría a todos los programas de Node.
 
 En esos casos, baja el nivel a 0. Hasta el próximo reinicio:
 

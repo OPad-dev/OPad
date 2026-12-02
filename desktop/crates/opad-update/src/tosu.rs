@@ -287,7 +287,7 @@ mod tests {
             &manifest("4.1.0"),
             Some("4.1.0"),
             0,
-            InstallOrigin::User,
+            InstallOrigin::AppImage,
             "linux-x86_64",
             Ok(()),
         )
@@ -307,7 +307,7 @@ mod tests {
             &manifest("4.1.0"),
             Some("4.2.0"),
             0,
-            InstallOrigin::User,
+            InstallOrigin::AppImage,
             "linux-x86_64",
             Ok(()),
         )
@@ -324,7 +324,7 @@ mod tests {
                 &manifest(available),
                 Some(installed),
                 0,
-                InstallOrigin::User,
+                InstallOrigin::AppImage,
                 "linux-x86_64",
                 Ok(()),
             )
@@ -382,7 +382,7 @@ mod tests {
             &manifest("4.2.0"),
             Some("4.1.0"),
             0,
-            InstallOrigin::User,
+            InstallOrigin::AppImage,
             "linux-x86_64",
             Err(DeferReason::Playing),
         )
@@ -415,7 +415,7 @@ mod tests {
             &manifest("4.2.0"),
             Some("4.1.0"),
             0,
-            InstallOrigin::User,
+            InstallOrigin::AppImage,
             "linux-x86_64",
             Ok(()),
         )
@@ -452,7 +452,7 @@ mod tests {
             &manifest("4.2.0"),
             Some("4.1.0"),
             0,
-            InstallOrigin::User,
+            InstallOrigin::AppImage,
             "windows-aarch64",
             Ok(()),
         )
@@ -470,7 +470,7 @@ mod tests {
                 &m,
                 Some("4.2.0"),
                 installed_revision,
-                InstallOrigin::User,
+                InstallOrigin::AppImage,
                 target,
                 Ok(()),
             )
@@ -484,7 +484,15 @@ mod tests {
         assert!(matches!(install(3), TosuAction::UpToDate { .. }));
         // An older version is never installed, whatever its revision
         assert!(matches!(
-            plan(&m, Some("4.3.0"), 0, InstallOrigin::User, target, Ok(())).unwrap(),
+            plan(
+                &m,
+                Some("4.3.0"),
+                0,
+                InstallOrigin::AppImage,
+                target,
+                Ok(())
+            )
+            .unwrap(),
             TosuAction::UpToDate { .. }
         ));
     }
@@ -497,7 +505,7 @@ mod tests {
                 &m,
                 Some("4.2.0"),
                 0,
-                InstallOrigin::User,
+                InstallOrigin::AppImage,
                 "linux-x86_64",
                 Ok(())
             )
