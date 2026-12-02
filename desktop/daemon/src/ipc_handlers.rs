@@ -1167,7 +1167,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                     .ok()
                     .flatten()
                     .unwrap_or(kept.key3_hid_usage),
-                key3_he: kept.key3_he,
+                key3_he: backup.config.key3_he.or(kept.key3_he),
                 game_keys: backup.config.game_keys.unwrap_or(kept.game_keys),
                 key1_hid_usage: k1_usage,
                 key2_hid_usage: k2_usage,
@@ -1191,8 +1191,10 @@ pub async fn handle_ipc_request<D: DeviceLink>(
                 swipe_left_modifiers: backup.config.swipe_left_modifiers,
                 swipe_right_modifiers: backup.config.swipe_right_modifiers,
                 result_animations: backup.config.result_animations,
-                key1_he: None,
-                key2_he: None,
+                // From the backup when it has them; otherwise left as the
+                // pad has them (D7-I4)
+                key1_he: backup.config.key1_he,
+                key2_he: backup.config.key2_he,
             };
 
             let new_counters = CounterState {

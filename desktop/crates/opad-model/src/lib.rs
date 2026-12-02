@@ -1272,6 +1272,16 @@ pub struct JsonBackupConfig {
     /// The game keys (`DeviceConfig::game_keys`), with `key3`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_keys: Option<u32>,
+    /// A Hall Effect pad's key settings (actuation, rapid trigger, dead
+    /// zone). Absent in older backups and for MX pads: an import leaves the
+    /// pad's own as they are. Calibration is per sensor and never in a
+    /// backup (D7-I4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key1_he: Option<HeKeyConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key2_he: Option<HeKeyConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key3_he: Option<HeKeyConfig>,
 }
 
 impl JsonBackupConfig {
@@ -1329,6 +1339,9 @@ impl JsonBackup {
                 result_animations: config.result_animations,
                 key3: three.then(|| config.key3_char()),
                 game_keys: three.then_some(config.game_keys),
+                key1_he: config.key1_he,
+                key2_he: config.key2_he,
+                key3_he: config.key3_he,
             },
         }
     }
@@ -1367,6 +1380,15 @@ impl JsonBackup {
         }
         if self.exported_at > chrono::Utc::now() + chrono::Duration::days(1) {
             return Err("Backup timestamp is in the future".to_string());
+        }
+        for (name, he) in [
+            ("key 1", &self.config.key1_he),
+            ("key 2", &self.config.key2_he),
+            ("key 3", &self.config.key3_he),
+        ] {
+            if let Some(he) = he {
+                he.validate(name)?;
+            }
         }
         let key1_hid_usage = char_to_hid_usage(&self.config.key1)
             .ok_or_else(|| format!("Invalid key1 mapping: {}", self.config.key1))?;
@@ -1463,6 +1485,32 @@ mod tests {
         assert_eq!(HeCalError::from_wire(0), HeCalError::None);
         assert_eq!(HeCalError::from_wire(9), HeCalError::Timeout);
         assert_eq!(HeCalError::from_wire(10), HeCalError::Unknown(10));
+    }
+
+    /// D7-I4: a backup carries the Hall Effect settings, and one without
+    /// them (older, or an MX pad) still reads
+    #[test]
+    fn a_backup_keeps_the_hall_effect_settings() {
+        let he = HeKeyConfig {
+            actuation: 420,
+            ..Default::default()
+        };
+        let config = DeviceConfig {
+            key1_he: Some(he),
+            key2_he: Some(he),
+            ..Default::default()
+        };
+        let info = DeviceInfo {
+            device_id: "OPAD-HE".into(),
+            board_profile: "waveshare_esp32s3_touch_lcd_2".into(),
+            ..Default::default()
+        };
+        let backup = JsonBackup::new(&info, &CounterState::default(), &config);
+        let json = serde_json::to_string(&backup).unwrap();
+        let back: JsonBackup = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.config.key1_he, Some(he));
+        assert_eq!(back.config.key3_he, None);
+        assert!(!json.contains("key3_he"));
     }
 
     // Same settings and calibration as firmware/test/host/test_he_rt.c
