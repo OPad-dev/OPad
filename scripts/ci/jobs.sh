@@ -43,7 +43,10 @@ job_firmware-host-tests() {
 job_proto-check() {
     # The committed opad.pb.[ch] name the generator version: nanopb 0.4.9.1
     ./scripts/gen_proto.sh
-    git diff --exit-code firmware/main/protocol/
+    # status, not diff: a newly generated file is untracked, and diff
+    # would not see it
+    test -z "$(git status --porcelain firmware/main/protocol/)" ||
+        { git status --porcelain firmware/main/protocol/; exit 1; }
 }
 
 job_firmware-build() {

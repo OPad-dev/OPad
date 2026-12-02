@@ -1,5 +1,5 @@
 ; OPad Inno Setup Installer Script (§W2-1, §W2-3)
-; Produces: target/installer/OPad-Setup-<version>.exe
+; Produces: build/installer/opad-setup.exe (renamed when it is published)
 
 #define MyAppName "OPad"
 #ifndef MyAppVersion
@@ -70,7 +70,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 
 ; Upgrade behaviour: cleanly stop running instances before replacing binaries
 CloseApplications=yes
-CloseApplicationsFilter=opad-gui.exe,opad-daemon.exe,opadctl.exe,opad-gui.exe,opad-daemon.exe,opadctl.exe,tosu.exe
+CloseApplicationsFilter=opad-gui.exe,opad-daemon.exe,opadctl.exe,tosu.exe
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -128,10 +128,6 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; Flags: nowait; Check: I
 [UninstallDelete]
 ; Strong uninstall (§W2-3): remove entire install directory and disposable state
 Type: filesandordirs; Name: "{app}"
-Type: files; Name: "{userappdata}\opad\daemon.log"
-Type: files; Name: "{userappdata}\opad\tosu.log"
-Type: files; Name: "{userappdata}\opad\daemon.log"
-Type: files; Name: "{userappdata}\opad\tosu.log"
 
 [Code]
 // The in-app updater passes /RELAUNCH=1 (opad-update app::apply_command)
@@ -188,8 +184,6 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     // Unconditionally remove Run registry entries (may have been toggled by the app at runtime)
-    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'opad-daemon');
-    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'opad-gui');
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'opad-daemon');
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'opad-gui');
 

@@ -2,6 +2,14 @@
 # out with CRLF (Git for Windows' default) and copies scripts/lab/*.sh into
 # Linux VMs, where bash cannot run CRLF.
 *.sh text eol=lf
+# Shell scripts without the extension: the pre-push hook runs under Git for
+# Windows' bash, and the package scripts and AppRun run on Linux
+scripts/git-hooks/* text eol=lf
+packaging/linux/appimage/AppRun text eol=lf
+packaging/linux/deb/postinst text eol=lf
+packaging/linux/deb/prerm text eol=lf
+packaging/linux/deb/postrm text eol=lf
+packaging/linux/arch/opad-bin.install text eol=lf
 
 # Signed test fixtures are compared byte for byte against their minisign
 # signatures (opad-update's helper tests), so no line-ending conversion

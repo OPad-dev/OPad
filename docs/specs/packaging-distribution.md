@@ -409,7 +409,7 @@ Verified against tosu's manifests:
 
 ## 7. L: Linux distribution packages
 
-The current `packaging/linux/install.sh` is a per-user script (`~/.local/bin`). That stays as the from-source path, but it is not a distributable package.
+`make install-user` is the per-user from-source path (`~/.local/bin`); it is not a distributable package.
 
 ### L-0. Distribution channel: GitHub releases (owner decision)
 

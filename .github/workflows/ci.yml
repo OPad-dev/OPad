@@ -198,9 +198,9 @@ jobs:
           path: |
             firmware/managed_components
             .ccache
-          key: firmware-${{ hashFiles('firmware/dependencies.lock', 'firmware/sdkconfig.defaults') }}-${{ github.sha }}
-          restore-keys: |
-            firmware-${{ hashFiles('firmware/dependencies.lock', 'firmware/sdkconfig.defaults') }}-
+          # One entry per lock and defaults, not one per commit: a new
+          # multi-hundred-MB entry per run evicted the Rust caches
+          key: firmware-${{ hashFiles('firmware/dependencies.lock', 'firmware/sdkconfig.defaults') }}
 
       - name: Build firmware with ESP-IDF
         shell: bash

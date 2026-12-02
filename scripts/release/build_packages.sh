@@ -99,7 +99,7 @@ fi
 echo ""
 echo "--- Generating SHA256SUMS ---"
 cd "${DIST_DIR}"
-rm -f SHA256SUMS test.deb test.rpm
+rm -f SHA256SUMS
 sha256sum * > SHA256SUMS
 echo "✓ Checksums generated in dist/SHA256SUMS:"
 cat SHA256SUMS
