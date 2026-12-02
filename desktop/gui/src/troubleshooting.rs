@@ -491,6 +491,28 @@ pub struct KeyTrackerState {
     pub last_release_time: Option<Instant>,
 }
 
+/// How a key test log line is coloured, set where the line is made (D5-05)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// Chatter, phantoms, missed or stuck presses, keys off
+    Bad,
+    /// Flutter, double presses, late presses, keys back on
+    Warn,
+    /// A key let go
+    Released,
+    Normal,
+}
+
+/// Lines the key test log keeps
+const EVENT_LOG_LINES: usize = 25;
+
+fn push_line(log: &mut VecDeque<(Severity, String)>, severity: Severity, entry: String) {
+    if log.len() >= EVENT_LOG_LINES {
+        log.pop_front();
+    }
+    log.push_back((severity, entry));
+}
+
 pub struct DiagnosticsState {
     pub active_tab: Tab,
     pub sound_enabled: bool,
@@ -499,7 +521,7 @@ pub struct DiagnosticsState {
     /// Hall Effect V3's key 3
     pub k3: KeyTrackerState,
     pub simultaneous_press_count: u32,
-    pub event_log: VecDeque<String>,
+    pub event_log: VecDeque<(Severity, String)>,
     pub ping_in_progress: bool,
     pub last_ping_ms: Option<f64>,
     pub board_test_running: bool,
@@ -560,8 +582,10 @@ impl DiagnosticsState {
         self.he = Default::default();
         self.keys_off = 0;
         self.event_log.clear();
-        self.event_log
-            .push_back("Tester reset. Ready to monitor switch inputs.".to_string());
+        self.push_event(
+            Severity::Normal,
+            "Tester reset. Ready to monitor switch inputs.".to_string(),
+        );
     }
 
     pub fn handle_he_event(&mut self, event: HeMonitorEvent) {
@@ -575,67 +599,70 @@ impl DiagnosticsState {
                 if self.sound_enabled {
                     play_chatter_beep();
                 }
-                self.push_event(format!(
+                self.push_event(Severity::Bad, format!(
                     "🔴 KEYS OFF: the module check read the ID line at {mv} mV at {time}; both keys dead until it reads MX again"
                 ));
             }
             HeMonitorEvent::KeysOn { time, off_ms } => {
-                self.push_event(format!("🟡 KEYS ON at {time}, after {off_ms} ms off"));
+                self.push_event(
+                    Severity::Warn,
+                    format!("🟡 KEYS ON at {time}, after {off_ms} ms off"),
+                );
             }
             HeMonitorEvent::Press { key } => {
                 self.he[(key as usize - 1).min(2)].presses += 1;
             }
             HeMonitorEvent::Found { key, time, finding } => {
                 let counts = &mut self.he[(key as usize - 1).min(2)];
-                let entry = match finding {
+                let (severity, entry) = match finding {
                     HeFinding::Phantom { jump, frames } => {
                         counts.phantoms += 1;
                         if self.sound_enabled {
                             play_chatter_beep();
                         }
-                        format!("🔴 PHANTOM: Key {key} jumped +{jump} in one frame at {time} ({frames})")
+                        (Severity::Bad, format!("🔴 PHANTOM: Key {key} jumped +{jump} in one frame at {time} ({frames})"))
                     }
                     HeFinding::Short { ms } if self.he_mx => {
                         counts.short += 1;
                         if self.sound_enabled {
                             play_chatter_beep();
                         }
-                        format!("🔴 GHOST TAP: Key {key} sent a {ms} ms press at {time} (switch bounce)")
+                        (Severity::Bad, format!("🔴 GHOST TAP: Key {key} sent a {ms} ms press at {time} (switch bounce)"))
                     }
                     HeFinding::Short { ms } => {
                         counts.short += 1;
-                        format!("🔴 PHANTOM: Key {key} held only {ms} ms at {time}")
+                        (
+                            Severity::Bad,
+                            format!("🔴 PHANTOM: Key {key} held only {ms} ms at {time}"),
+                        )
                     }
                     HeFinding::Repress { ms } => {
                         counts.repress += 1;
-                        format!("🟡 DOUBLE PRESS: Key {key} pressed again {ms} ms after its release at {time}")
+                        (Severity::Warn, format!("🟡 DOUBLE PRESS: Key {key} pressed again {ms} ms after its release at {time}"))
                     }
                     HeFinding::Missed { ms } => {
                         counts.missed += 1;
                         if self.sound_enabled {
                             play_chatter_beep();
                         }
-                        format!("🔴 MISSED: Key {key} was down {ms} ms at {time} and the pad sent no press")
+                        (Severity::Bad, format!("🔴 MISSED: Key {key} was down {ms} ms at {time} and the pad sent no press"))
                     }
                     HeFinding::Late { ms } => {
                         counts.late += 1;
-                        format!("🟡 LATE: Key {key} press sent {ms} ms after the switch closed at {time}")
+                        (Severity::Warn, format!("🟡 LATE: Key {key} press sent {ms} ms after the switch closed at {time}"))
                     }
                     HeFinding::Stuck { ms } => {
                         counts.stuck += 1;
-                        format!("🔴 STUCK: Key {key} reported down {ms} ms after the switch opened at {time}")
+                        (Severity::Bad, format!("🔴 STUCK: Key {key} reported down {ms} ms after the switch opened at {time}"))
                     }
                 };
-                self.push_event(entry);
+                self.push_event(severity, entry);
             }
         }
     }
 
-    fn push_event(&mut self, entry: String) {
-        if self.event_log.len() >= 25 {
-            self.event_log.pop_front();
-        }
-        self.event_log.push_back(entry);
+    fn push_event(&mut self, severity: Severity, entry: String) {
+        push_line(&mut self.event_log, severity, entry);
     }
 
     pub fn handle_key_event(&mut self, key_idx: u8, is_down: bool) {
@@ -683,33 +710,21 @@ impl DiagnosticsState {
                         "🔴 CHATTER: {} bounced after only {:.2} ms!",
                         key_name, delta_ms
                     );
-                    if self.event_log.len() >= 25 {
-                        self.event_log.pop_front();
-                    }
-                    self.event_log.push_back(entry);
+                    push_line(&mut self.event_log, Severity::Bad, entry);
                 } else if delta_ms <= 35.0 {
                     target.fast_flutter_count += 1;
                     let entry = format!(
                         "🟡 FLUTTER: {} re-pressed in {:.2} ms (rapid twitch / wobble)",
                         key_name, delta_ms
                     );
-                    if self.event_log.len() >= 25 {
-                        self.event_log.pop_front();
-                    }
-                    self.event_log.push_back(entry);
+                    push_line(&mut self.event_log, Severity::Warn, entry);
                 } else {
                     let entry = format!("{} pressed (interval: {:.1} ms)", key_name, delta_ms);
-                    if self.event_log.len() >= 25 {
-                        self.event_log.pop_front();
-                    }
-                    self.event_log.push_back(entry);
+                    push_line(&mut self.event_log, Severity::Normal, entry);
                 }
             } else {
                 let entry = format!("{} pressed", key_name);
-                if self.event_log.len() >= 25 {
-                    self.event_log.pop_front();
-                }
-                self.event_log.push_back(entry);
+                push_line(&mut self.event_log, Severity::Normal, entry);
             }
 
             // Check simultaneous press with another key (within 10ms)
@@ -727,10 +742,7 @@ impl DiagnosticsState {
                 let hold_ms = (now - press).as_secs_f64() * 1000.0;
                 target.last_hold_ms = Some(hold_ms);
                 let entry = format!("{} released (held {:.1} ms)", key_name, hold_ms);
-                if self.event_log.len() >= 25 {
-                    self.event_log.pop_front();
-                }
-                self.event_log.push_back(entry);
+                push_line(&mut self.event_log, Severity::Released, entry);
             }
             target.last_release_time = Some(now);
         }
@@ -974,15 +986,12 @@ impl DiagnosticsState {
                 muted("No switch activity recorded yet. Tap Key 1 or Key 2 to test.").size(12),
             );
         } else {
-            for line in self.event_log.iter().rev().take(10) {
-                let color = if line.contains("CHATTER") || line.contains("PHANTOM") {
-                    theme::RED
-                } else if line.contains("FLUTTER") || line.contains("DOUBLE PRESS") {
-                    theme::YELLOW
-                } else if line.contains("released") {
-                    theme::MUTED
-                } else {
-                    theme::WHITE
+            for (severity, line) in self.event_log.iter().rev().take(10) {
+                let color = match severity {
+                    Severity::Bad => theme::RED,
+                    Severity::Warn => theme::YELLOW,
+                    Severity::Released => theme::MUTED,
+                    Severity::Normal => theme::WHITE,
                 };
                 events_col = events_col.push(text(line).size(12).color(color));
             }
@@ -1943,6 +1952,46 @@ mod beep_tests {
 mod tests {
     use super::*;
     use evdev::KeyCode;
+
+    /// Each log line carries its severity from where it is made: the MX
+    /// monitor's findings are coloured like chatter, not like a press (D5-05)
+    #[test]
+    fn the_key_test_log_keeps_each_lines_severity() {
+        let mut d = DiagnosticsState {
+            sound_enabled: false,
+            ..Default::default()
+        };
+        let last = |d: &DiagnosticsState| d.event_log.back().unwrap().0;
+        d.handle_he_event(HeMonitorEvent::KeysOff {
+            time: "t".into(),
+            mv: 150,
+        });
+        assert_eq!(last(&d), Severity::Bad);
+        d.handle_he_event(HeMonitorEvent::KeysOn {
+            time: "t".into(),
+            off_ms: 20,
+        });
+        assert_eq!(last(&d), Severity::Warn);
+        for (finding, severity) in [
+            (HeFinding::Missed { ms: 5 }, Severity::Bad),
+            (HeFinding::Stuck { ms: 5 }, Severity::Bad),
+            (HeFinding::Late { ms: 5 }, Severity::Warn),
+        ] {
+            d.handle_he_event(HeMonitorEvent::Found {
+                key: 1,
+                time: "t".into(),
+                finding,
+            });
+            assert_eq!(last(&d), severity);
+        }
+        let t0 = Instant::now();
+        d.handle_key_event_at(1, true, t0);
+        assert_eq!(last(&d), Severity::Normal);
+        d.handle_key_event_at(1, false, t0 + std::time::Duration::from_millis(50));
+        assert_eq!(last(&d), Severity::Released);
+        d.handle_key_event_at(1, true, t0 + std::time::Duration::from_millis(55));
+        assert_eq!(last(&d), Severity::Bad, "chatter");
+    }
 
     #[test]
     fn every_pad_interface_with_a_bound_key_is_read() {
