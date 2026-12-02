@@ -236,6 +236,16 @@ pub const DEFAULT_KEY3_HID_USAGE: u32 = 0x06;
 /// Keys 1 and 2 count toward totals and the tap rate
 pub const DEFAULT_GAME_KEYS: u32 = 0b011;
 
+/// Screen brightness the pad accepts, in percent
+pub const BRIGHTNESS_RANGE: std::ops::RangeInclusive<u32> = 0..=100;
+/// `display_sleep_seconds` for a screen that never turns off
+pub const DISPLAY_SLEEP_NEVER: u32 = 0;
+/// Screen sleep times the pad accepts besides `DISPLAY_SLEEP_NEVER`, in
+/// seconds (firmware/main/config/config_validate.c)
+pub const DISPLAY_SLEEP_RANGE: std::ops::RangeInclusive<u32> = 10..=86400;
+/// Screen updates per second during a map
+pub const GAMEPLAY_HZ_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
+
 fn default_key3_usage() -> u32 {
     DEFAULT_KEY3_HID_USAGE
 }
@@ -992,23 +1002,30 @@ impl DeviceConfig {
                 self.debounce_us
             ));
         }
-        if self.brightness > 100 {
+        if !BRIGHTNESS_RANGE.contains(&self.brightness) {
             return Err(format!(
-                "Brightness must be between 0 and 100 (got {})",
+                "Brightness must be between {} and {} (got {})",
+                BRIGHTNESS_RANGE.start(),
+                BRIGHTNESS_RANGE.end(),
                 self.brightness
             ));
         }
-        if self.display_sleep_seconds != 0
-            && (self.display_sleep_seconds < 10 || self.display_sleep_seconds > 86400)
+        if self.display_sleep_seconds != DISPLAY_SLEEP_NEVER
+            && !DISPLAY_SLEEP_RANGE.contains(&self.display_sleep_seconds)
         {
             return Err(format!(
-                "Display sleep must be 0 or 10..=86400 seconds (got {})",
+                "Display sleep must be {} or {}..={} seconds (got {})",
+                DISPLAY_SLEEP_NEVER,
+                DISPLAY_SLEEP_RANGE.start(),
+                DISPLAY_SLEEP_RANGE.end(),
                 self.display_sleep_seconds
             ));
         }
-        if self.gameplay_display_hz < 1 || self.gameplay_display_hz > 30 {
+        if !GAMEPLAY_HZ_RANGE.contains(&self.gameplay_display_hz) {
             return Err(format!(
-                "Gameplay display Hz must be between 1 and 30 (got {})",
+                "Gameplay display Hz must be between {} and {} (got {})",
+                GAMEPLAY_HZ_RANGE.start(),
+                GAMEPLAY_HZ_RANGE.end(),
                 self.gameplay_display_hz
             ));
         }

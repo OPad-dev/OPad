@@ -6,7 +6,7 @@
 use crate::theme::{caption, heading, muted};
 use crate::widgets::{help, pad_section, section, with_save_bar};
 use crate::{theme, App, Message, Page};
-use iced::widget::{button, column, container, pick_list, row, slider, text, Space};
+use iced::widget::{button, checkbox, column, container, pick_list, row, slider, text, Space};
 use iced::{Alignment, Element, Length};
 use opad_model::result_anim::{self, Trigger};
 use opad_model::swipe::{free_keys, swipe_choices, FreeKey, SwipeChoice, SwipeDir};
@@ -53,12 +53,46 @@ pub fn view(app: &App) -> Element<'_, Message> {
     with_save_bar(app, content.into())
 }
 
-fn display(app: &App) -> Element<'_, Message> {
-    let sleep_label = if app.sleep_seconds.is_multiple_of(60) {
-        format!("{} min", app.sleep_seconds / 60)
+/// The brightness slider: the pad takes 0, but a black screen is not
+/// offered here
+pub const BRIGHTNESS_SLIDER: std::ops::RangeInclusive<u32> =
+    10..=*opad_model::BRIGHTNESS_RANGE.end();
+/// The sleep slider, in whole minutes; "Never" is a checkbox beside it.
+/// opadctl can set other times the pad takes, shown in seconds.
+pub const SLEEP_SLIDER: std::ops::RangeInclusive<u32> = 60..=3600;
+pub const HZ_SLIDER: std::ops::RangeInclusive<u32> = opad_model::GAMEPLAY_HZ_RANGE;
+
+/// The screen sleep as the page reads it
+pub fn sleep_label(seconds: u32) -> String {
+    if seconds == opad_model::DISPLAY_SLEEP_NEVER {
+        "Never".to_string()
+    } else if seconds.is_multiple_of(60) {
+        format!("{} min", seconds / 60)
     } else {
-        format!("{} s", app.sleep_seconds)
-    };
+        format!("{seconds} s")
+    }
+}
+
+fn display(app: &App) -> Element<'_, Message> {
+    let never = app.sleep_seconds == opad_model::DISPLAY_SLEEP_NEVER;
+    let mut sleep = column![row![
+        caption("SLEEP AFTER"),
+        Space::new().width(Length::Fill),
+        text(sleep_label(app.sleep_seconds)).size(14)
+    ]]
+    .spacing(8);
+    if !never {
+        sleep =
+            sleep.push(slider(SLEEP_SLIDER, app.sleep_seconds, Message::SleepSeconds).step(60u32));
+    }
+    sleep = sleep.push(
+        checkbox(never)
+            .label("Never")
+            .on_toggle(Message::SleepNever),
+    );
+    sleep = sleep.push(help(
+        "The screen turns off after this long without a key press or a touch.",
+    ));
     column![
         column![
             row![
@@ -66,26 +100,21 @@ fn display(app: &App) -> Element<'_, Message> {
                 Space::new().width(Length::Fill),
                 text(format!("{}%", app.brightness)).size(14)
             ],
-            slider(10..=100, app.brightness, Message::Brightness),
+            slider(BRIGHTNESS_SLIDER, app.brightness, Message::Brightness),
         ]
         .spacing(8),
-        column![
-            row![
-                caption("SLEEP AFTER"),
-                Space::new().width(Length::Fill),
-                text(sleep_label).size(14)
-            ],
-            slider(60..=3600, app.sleep_seconds, Message::SleepSeconds).step(60u32),
-            help("The screen turns off after this long without a key press or a touch."),
-        ]
-        .spacing(8),
+        sleep,
         column![
             row![
                 caption("SCREEN UPDATES DURING A MAP"),
                 Space::new().width(Length::Fill),
                 text(format!("{} per second", app.gameplay_display_hz)).size(14)
             ],
-            slider(1..=30, app.gameplay_display_hz, Message::GameplayDisplayHz),
+            slider(
+                HZ_SLIDER,
+                app.gameplay_display_hz,
+                Message::GameplayDisplayHz
+            ),
             help("How often pp, progress and hit counts are refreshed while you play."),
         ]
         .spacing(8),
@@ -204,4 +233,39 @@ fn result_animations(app: &App) -> Element<'_, Message> {
     ]
     .spacing(14)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleep_reads_never_for_zero_and_minutes_or_seconds_otherwise() {
+        assert_eq!(sleep_label(0), "Never");
+        assert_eq!(sleep_label(600), "10 min");
+        assert_eq!(sleep_label(30), "30 s");
+    }
+
+    /// The sliders stay inside what the pad accepts (D4-14)
+    #[test]
+    fn the_sliders_stay_inside_the_models_ranges() {
+        use opad_model::{BRIGHTNESS_RANGE, DISPLAY_SLEEP_RANGE, GAMEPLAY_HZ_RANGE};
+        let inside = |gui: &std::ops::RangeInclusive<u32>,
+                      model: &std::ops::RangeInclusive<u32>| {
+            model.contains(gui.start()) && model.contains(gui.end())
+        };
+        assert!(inside(&BRIGHTNESS_SLIDER, &BRIGHTNESS_RANGE));
+        assert!(inside(&SLEEP_SLIDER, &DISPLAY_SLEEP_RANGE));
+        assert!(inside(&HZ_SLIDER, &GAMEPLAY_HZ_RANGE));
+        let mut config = opad_model::DeviceConfig {
+            display_sleep_seconds: opad_model::DISPLAY_SLEEP_NEVER,
+            ..Default::default()
+        };
+        assert!(
+            config.validate().is_ok(),
+            "Never is a setting the pad takes"
+        );
+        config.display_sleep_seconds = DISPLAY_SLEEP_RANGE.end() + 1;
+        assert!(config.validate().is_err());
+    }
 }

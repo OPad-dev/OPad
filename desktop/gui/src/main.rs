@@ -656,6 +656,8 @@ pub enum Message {
     Debounce(u32),
     Brightness(u32),
     SleepSeconds(u32),
+    /// The screen never sleeps (or sleeps again)
+    SleepNever(bool),
     GameplayDisplayHz(u32),
     ToggleAutostartTray(bool),
     StartDetectPin(u32),
@@ -1832,6 +1834,21 @@ impl App {
             Message::SleepSeconds(v) => {
                 if self.device_connected {
                     self.sleep_seconds = v;
+                }
+            }
+            Message::SleepNever(never) => {
+                if self.device_connected {
+                    self.sleep_seconds = if never {
+                        opad_model::DISPLAY_SLEEP_NEVER
+                    } else {
+                        // What the pad had, when the slider can show it
+                        let saved = self.config.display_sleep_seconds;
+                        if screen::SLEEP_SLIDER.contains(&saved) {
+                            saved
+                        } else {
+                            DeviceConfig::default().display_sleep_seconds
+                        }
+                    };
                 }
             }
             Message::GameplayDisplayHz(v) => {
@@ -4808,6 +4825,19 @@ mod tests {
             .unwrap();
         assert!(!take_restart_marker_at(&path), "a restart that never came");
         assert!(!path.exists());
+    }
+
+    /// "Never" turns the screen sleep off, and turning it back on restores a
+    /// time the slider can show (D4-14)
+    #[tokio::test]
+    async fn the_screen_sleep_can_be_never() {
+        let (mut app, _) = App::new(true, None);
+        app.device_connected = true;
+        app.sleep_seconds = 300;
+        let _ = app.update(Message::SleepNever(true));
+        assert_eq!(app.sleep_seconds, opad_model::DISPLAY_SLEEP_NEVER);
+        let _ = app.update(Message::SleepNever(false));
+        assert!(screen::SLEEP_SLIDER.contains(&app.sleep_seconds));
     }
 
     /// The key test listens for what the pad sends (the saved bindings), not
