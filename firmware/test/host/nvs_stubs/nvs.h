@@ -1,5 +1,5 @@
 #pragma once
-// The slice of ESP-IDF's NVS API config/nvs_ns.c uses, backed by the fake in test_nvs_ns.c
+// The slice of ESP-IDF's NVS API config/nvs_ns.c and counters/counters.c use, backed by fakes in their tests
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"

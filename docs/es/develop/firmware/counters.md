@@ -19,14 +19,14 @@ Los valores de un `CounterSyncRequest` entrante se comprueban con `counters_vali
 
 ```c
 bool counters_validate_sync_acceptance(
-    uint32_t current_gen, uint64_t current_k1, uint64_t current_k2,
-    uint32_t host_gen, uint64_t host_k1, uint64_t host_k2,
+    uint32_t current_gen, uint64_t current_k1, uint64_t current_k2, uint64_t current_k3,
+    uint32_t host_gen, uint64_t host_k1, uint64_t host_k2, const uint64_t *host_k3,
     bool force, char *err_msg, size_t err_msg_len);
 ```
 
 Salvo que `force` sea verdadero:
 1. `host_gen < current_gen` -> rechazada (`"stale generation"`).
-2. `host_gen == current_gen` y (`host_k1 < current_k1` o `host_k2 < current_k2`) -> rechazada (`"non-monotonic"`).
+2. `host_gen == current_gen` y (`host_k1 < current_k1`, `host_k2 < current_k2`, o un `host_k3` dado con `*host_k3 < current_k3`) -> rechazada (`"non-monotonic"`). `host_k3` es `NULL` cuando la sincronización no toca el recuento de la tecla 3.
 3. `host_gen > current_gen` -> aceptada sin condiciones (permite los reinicios autorizados y las restauraciones de copias de seguridad).
 
 `counters_sync_from_host` también rechaza las sincronizaciones cuando `runtime_get_state() != OPAD_STATE_IDLE` (`"not idle"`) o cuando la NVS no se pudo inicializar (`"nvs unavailable"`).
@@ -44,12 +44,12 @@ Cualquier pulsación aceptada entre `counters_get(&current)` y `rebase_lifetime_
 
 ## Checkpoints perezosos en reposo
 
-`checkpoint_locked` rechaza las escrituras siempre que `runtime_get_state() != OPAD_STATE_IDLE` y no escribe si la RAM coincide con `s_last_saved_key*` (salvo con `force`). En `IDLE`, `runtime_supervisor_task` guarda un checkpoint cuando:
+`checkpoint_locked` rechaza las escrituras siempre que `runtime_get_state() != OPAD_STATE_IDLE` y no escribe si la generación y los recuentos en RAM coinciden con `s_last_saved_generation` y `s_last_saved_key*` (salvo con `force`). Se comprueba cada `nvs_set_*` y el `nvs_commit`: ante un error los valores `s_last_saved_*` no cambian, así que los contadores siguen pendientes, y se devuelve el error. La tarea de ejecución espera entonces al siguiente periodo sin pulsaciones para reintentarlo (`s_checkpoint_failed_us` en [/firmware/main/runtime/runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)). En `IDLE`, `runtime_supervisor_task` guarda un checkpoint cuando:
 
 - `counters_checkpoint_due()` ([/firmware/main/counters/counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)) lo indica: ninguna pulsación durante `COUNTERS_CHECKPOINT_QUIET_US` (30 s), o el último checkpoint tiene más de `COUNTERS_CHECKPOINT_MAX_AGE_US` (300 s);
 - lo ha pedido una suspensión USB (`counters_request_checkpoint()` desde `usb_event_handler` en [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c));
 - está a punto de ejecutarse un reinicio pedido por el host.
 
-Una sincronización correcta con el host y `counters_reset()` (que incrementa la generación y lleva todas las teclas a 0) escriben al momento con `checkpoint_locked(true)`. Sin NVS disponible (`CONFIG_OPAD_TEST_FAIL_NVS` lo demuestra), los contadores siguen funcionando solo en RAM.
+Una sincronización correcta con el host y `counters_reset()` (que incrementa la generación y lleva todas las teclas a 0) escriben al momento con `checkpoint_locked(true)`. Una sincronización cuya escritura falla responde `success = false` con `"nvs write failed"`. Sin NVS disponible (`CONFIG_OPAD_TEST_FAIL_NVS` lo demuestra), los contadores siguen funcionando solo en RAM.
 
 Cómo decide el escritorio qué recuentos ganan está en [Contadores y propiedad](../../explanation/counters-and-ownership.md).

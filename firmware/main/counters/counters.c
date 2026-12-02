@@ -10,12 +10,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "counters";
 #define NVS_NAMESPACE nvs_ns_name(NVS_NS_COUNTERS)
 
 static uint32_t s_generation = 1;
+// What NVS holds: the counters are dirty until a checkpoint has committed them
+static uint32_t s_last_saved_generation = 1;
 static uint64_t s_last_saved_key1 = 0;
 static uint64_t s_last_saved_key2 = 0;
 static uint64_t s_last_saved_key3 = 0;
@@ -94,24 +97,31 @@ esp_err_t counters_init(void)
         s_lock = xSemaphoreCreateMutex();
     }
 
+    // A fresh pad's zeros; if they cannot be written, the next boot reads none
+    // and starts from the same zeros, so only a warning
+    esp_err_t write_err = ESP_OK;
     err = nvs_get_u32(handle, "generation", &s_generation);
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         s_generation = 1;
-        nvs_set_u32(handle, "generation", s_generation);
+        write_err = nvs_set_u32(handle, "generation", s_generation);
     }
 
     uint64_t k1 = 0;
     err = nvs_get_u64(handle, "key1_cnt", &k1);
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         k1 = 0;
-        nvs_set_u64(handle, "key1_cnt", k1);
+        if (write_err == ESP_OK) {
+            write_err = nvs_set_u64(handle, "key1_cnt", k1);
+        }
     }
 
     uint64_t k2 = 0;
     err = nvs_get_u64(handle, "key2_cnt", &k2);
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         k2 = 0;
-        nvs_set_u64(handle, "key2_cnt", k2);
+        if (write_err == ESP_OK) {
+            write_err = nvs_set_u64(handle, "key2_cnt", k2);
+        }
     }
 
     // Key 3 (HE V3): written by the first checkpoint that has a press to keep
@@ -120,8 +130,13 @@ esp_err_t counters_init(void)
         k3 = 0;
     }
 
-    nvs_commit(handle);
+    if (write_err == ESP_OK) {
+        write_err = nvs_commit(handle);
+    }
     nvs_close(handle);
+    if (write_err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not write the initial counters: %s", esp_err_to_name(write_err));
+    }
 
     // Keypad starts with RAM counters at 0. counters_init adds NVS values
     // (key_event_add_lifetime_presses) rather than overwriting, so any keypresses
@@ -129,6 +144,7 @@ esp_err_t counters_init(void)
     key_event_add_lifetime_presses(k1, k2);
     key_event_add_lifetime_key3(k3);
 
+    s_last_saved_generation = s_generation;
     s_last_saved_key1 = k1;
     s_last_saved_key2 = k2;
     s_last_saved_key3 = k3;
@@ -184,7 +200,8 @@ esp_err_t counters_sync_from_host(uint32_t generation, uint64_t k1, uint64_t k2,
     counters_get(&current);
 
     if (!counters_validate_sync_acceptance(current.generation, current.lifetime_key1, current.lifetime_key2,
-                                           generation, k1, k2, force, err_msg, err_msg_len)) {
+                                           current.lifetime_key3, generation, k1, k2, k3, force, err_msg,
+                                           err_msg_len)) {
         xSemaphoreGive(s_lock);
         ESP_LOGW(TAG, "Rejected sync: %s", err_msg ? err_msg : "invalid");
         return ESP_ERR_INVALID_ARG;
@@ -202,6 +219,9 @@ esp_err_t counters_sync_from_host(uint32_t generation, uint64_t k1, uint64_t k2,
 
     esp_err_t err = checkpoint_locked(true);
     xSemaphoreGive(s_lock);
+    if (err != ESP_OK && err_msg && err_msg_len > 0) {
+        snprintf(err_msg, err_msg_len, "nvs write failed");
+    }
     return err;
 }
 
@@ -209,7 +229,7 @@ bool counters_is_dirty(void)
 {
     uint64_t k1 = 0, k2 = 0;
     key_event_get_lifetime_presses(&k1, &k2);
-    return k1 != s_last_saved_key1 || k2 != s_last_saved_key2 ||
+    return s_generation != s_last_saved_generation || k1 != s_last_saved_key1 || k2 != s_last_saved_key2 ||
            key_event_get_lifetime_key3() != s_last_saved_key3;
 }
 
@@ -246,8 +266,8 @@ static esp_err_t checkpoint_locked(bool force)
     counters_snapshot_t current;
     counters_get(&current);
 
-    if (!force && current.lifetime_key1 == s_last_saved_key1 && current.lifetime_key2 == s_last_saved_key2 &&
-        current.lifetime_key3 == s_last_saved_key3) {
+    if (!force && current.generation == s_last_saved_generation && current.lifetime_key1 == s_last_saved_key1 &&
+        current.lifetime_key2 == s_last_saved_key2 && current.lifetime_key3 == s_last_saved_key3) {
         return ESP_OK; // Clean, no writes needed
     }
 
@@ -258,16 +278,28 @@ static esp_err_t checkpoint_locked(bool force)
         return err;
     }
 
-    nvs_set_u32(handle, "generation", current.generation);
-    nvs_set_u64(handle, "key1_cnt", current.lifetime_key1);
-    nvs_set_u64(handle, "key2_cnt", current.lifetime_key2);
-    if (current.lifetime_key3 != 0 || s_last_saved_key3 != 0) {
-        nvs_set_u64(handle, "key3_cnt", current.lifetime_key3);
+    err = nvs_set_u32(handle, "generation", current.generation);
+    if (err == ESP_OK) {
+        err = nvs_set_u64(handle, "key1_cnt", current.lifetime_key1);
     }
-    nvs_commit(handle);
+    if (err == ESP_OK) {
+        err = nvs_set_u64(handle, "key2_cnt", current.lifetime_key2);
+    }
+    if (err == ESP_OK && (current.lifetime_key3 != 0 || s_last_saved_key3 != 0)) {
+        err = nvs_set_u64(handle, "key3_cnt", current.lifetime_key3);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
     nvs_close(handle);
+    if (err != ESP_OK) {
+        // Still dirty: the runtime tries again, and nothing claims these were saved
+        ESP_LOGE(TAG, "Counters checkpoint failed: %s", esp_err_to_name(err));
+        return err;
+    }
 
     s_nvs_writes++;
+    s_last_saved_generation = current.generation;
     s_last_saved_key1 = current.lifetime_key1;
     s_last_saved_key2 = current.lifetime_key2;
     s_last_saved_key3 = current.lifetime_key3;

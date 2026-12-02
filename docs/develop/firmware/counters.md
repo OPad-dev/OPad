@@ -19,14 +19,14 @@ Incoming `CounterSyncRequest` values are checked by `counters_validate_sync_acce
 
 ```c
 bool counters_validate_sync_acceptance(
-    uint32_t current_gen, uint64_t current_k1, uint64_t current_k2,
-    uint32_t host_gen, uint64_t host_k1, uint64_t host_k2,
+    uint32_t current_gen, uint64_t current_k1, uint64_t current_k2, uint64_t current_k3,
+    uint32_t host_gen, uint64_t host_k1, uint64_t host_k2, const uint64_t *host_k3,
     bool force, char *err_msg, size_t err_msg_len);
 ```
 
 Unless `force` is true:
 1. `host_gen < current_gen` -> rejected (`"stale generation"`).
-2. `host_gen == current_gen` and (`host_k1 < current_k1` or `host_k2 < current_k2`) -> rejected (`"non-monotonic"`).
+2. `host_gen == current_gen` and (`host_k1 < current_k1`, `host_k2 < current_k2`, or a `host_k3` given and `*host_k3 < current_k3`) -> rejected (`"non-monotonic"`). `host_k3` is `NULL` when the sync leaves Key 3's count alone.
 3. `host_gen > current_gen` -> accepted unconditionally (supports authorized resets and backup restores).
 
 `counters_sync_from_host` also refuses syncs when `runtime_get_state() != OPAD_STATE_IDLE` (`"not idle"`) or when NVS failed initialization (`"nvs unavailable"`).
@@ -44,12 +44,12 @@ Any press accepted between `counters_get(&current)` and `rebase_lifetime_presses
 
 ## Lazy Quiescence Checkpointing
 
-`checkpoint_locked` refuses writes whenever `runtime_get_state() != OPAD_STATE_IDLE` and skips writing when RAM matches `s_last_saved_key*` (unless `force`). In `IDLE`, `runtime_supervisor_task` checkpoints when:
+`checkpoint_locked` refuses writes whenever `runtime_get_state() != OPAD_STATE_IDLE` and skips writing when the generation and RAM counts match `s_last_saved_generation` and `s_last_saved_key*` (unless `force`). Every `nvs_set_*` and the `nvs_commit` are checked: on an error the `s_last_saved_*` values stay as they were, so the counters stay dirty, and the error is returned. The runtime task then waits for the next quiet period before trying again (`s_checkpoint_failed_us` in [/firmware/main/runtime/runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)). In `IDLE`, `runtime_supervisor_task` checkpoints when:
 
 - `counters_checkpoint_due()` ([/firmware/main/counters/counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c)) says so: no press for `COUNTERS_CHECKPOINT_QUIET_US` (30 s), or the last checkpoint is older than `COUNTERS_CHECKPOINT_MAX_AGE_US` (300 s);
 - a USB suspend requested it (`counters_request_checkpoint()` from `usb_event_handler` in [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c));
 - a host-requested restart is about to run.
 
-A successful host sync and `counters_reset()` (which bumps the generation and rebases every key to 0) write at once with `checkpoint_locked(true)`. With NVS unavailable (`CONFIG_OPAD_TEST_FAIL_NVS` proves it) counters keep running in RAM only.
+A successful host sync and `counters_reset()` (which bumps the generation and rebases every key to 0) write at once with `checkpoint_locked(true)`. A sync whose write fails answers `success = false` with `"nvs write failed"`. With NVS unavailable (`CONFIG_OPAD_TEST_FAIL_NVS` proves it) counters keep running in RAM only.
 
 How the desktop decides which side's counts win is in [Counters and Ownership](../../explanation/counters-and-ownership.md).

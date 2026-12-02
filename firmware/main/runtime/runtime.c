@@ -20,6 +20,9 @@ static atomic_int s_state = ATOMIC_VAR_INIT(OPAD_STATE_IDLE);
 static int64_t s_boot_time_us = 0;
 static int64_t s_cooldown_start_us = 0;
 static int64_t s_last_checkpoint_us = 0;
+// A counters checkpoint that failed (NVS full) counts as a press, so the
+// retry waits for the next quiet period instead of running every tick
+static int64_t s_checkpoint_failed_us = 0;
 
 static atomic_llong s_last_gameplay_us = ATOMIC_VAR_INIT(0);
 static atomic_bool s_restart_requested = ATOMIC_VAR_INIT(false);
@@ -106,11 +109,16 @@ static void runtime_supervisor_task(void *pvParameters)
                     last_press = t;
                 }
             }
+            if (s_checkpoint_failed_us > last_press) {
+                last_press = s_checkpoint_failed_us;
+            }
             // Host suspend (PC sleeping, possibly losing power) writes at once
             bool requested = counters_take_checkpoint_request();
             if (requested ||
                 counters_checkpoint_due(counters_is_dirty(), now, last_press, s_last_checkpoint_us)) {
-                counters_checkpoint(false);
+                if (counters_checkpoint(false) != ESP_OK) {
+                    s_checkpoint_failed_us = now;
+                }
                 s_last_checkpoint_us = now;
             }
         }
