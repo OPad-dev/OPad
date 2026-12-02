@@ -57,6 +57,9 @@ esp_err_t protocol_send_status(void);
  */
 esp_err_t protocol_send_hello_ack(uint32_t seq);
 
+/** A host's Hello was answered since boot (any task). */
+bool protocol_hello_answered(void);
+
 /**
  * @brief Send ConfigAck response to host over CDC.
  */

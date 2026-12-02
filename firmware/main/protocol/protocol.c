@@ -32,6 +32,7 @@
 #include "frame_parser.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
+#include <stdatomic.h>
 #include <string.h>
 
 static const char *TAG = "protocol";
@@ -62,6 +63,14 @@ static bool s_crc_answer = false;
 // The host's Hello said claim_ownership_ack: ClaimOwnership gets an answer.
 // Off again when the port closes.
 static bool s_host_claim_ack = false;
+// A Hello was answered since boot: the trial boot's proof that the app can
+// still talk to this image (ota/ota_trial.h)
+static atomic_bool s_hello_answered = false;
+
+bool protocol_hello_answered(void)
+{
+    return atomic_load(&s_hello_answered);
+}
 static uint32_t s_out_sequence = 1;
 
 // Live key view (he_live_view): streamed until this time, 0 = off. Written and
@@ -802,7 +811,9 @@ static void handle_host_message(const opad_HostToDevice *msg)
         s_host_claim_ack = msg->payload.hello.claim_ownership_ack;
         s_crc_answer = msg->payload.hello.frame_crc && s_host_framing != FRAME_FORMAT_LEGACY;
         s_tx_crc = false;
-        protocol_send_hello_ack(msg->sequence_number);
+        if (protocol_send_hello_ack(msg->sequence_number) == ESP_OK) {
+            atomic_store(&s_hello_answered, true);
+        }
         s_tx_crc = s_crc_answer;
         break;
 

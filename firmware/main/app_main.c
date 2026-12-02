@@ -22,6 +22,8 @@
 #include "soc/rtc_cntl_reg.h"
 #include "esp_ota_ops.h"
 #include "ota/ota_usb.h"
+#include "ota/ota_trial.h"
+#include "protocol/protocol.h"
 #include "ui/flash_anim.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -36,37 +38,46 @@
 
 static const char *TAG = "app_main";
 
-// A new image has this long, from the host's first USB request, to be configured
-#define IMAGE_CONFIRM_TIMEOUT_US (20 * 1000 * 1000)
-
 /*
  * A freshly flashed image boots once as PENDING_VERIFY (opadctl writes it to
- * the other slot, see desktop/crates/opad-device/src/flash.rs). It is only
- * confirmed once the host has configured USB, so an image that boots but never
- * becomes a keyboard is rolled back: if a host starts talking to it (its first
- * SETUP packet: tud_connected) and does not configure it within
- * IMAGE_CONFIRM_TIMEOUT_US, restart, and the bootloader boots the previous
- * image. With no host (a charger) nothing confirms it, and the next reset of
- * any kind (unplugging a bus-powered pad is one) rolls it back too: the
- * bootloader marks an image still PENDING_VERIFY at boot as aborted. A crash
- * loop rolls back the same way. Runs at the end of app_main, so everything
- * has had its chance to start.
+ * the other slot, see desktop/crates/opad-device/src/flash.rs, or the app
+ * sends it over this connection, ota/ota_usb.c). ota_trial_step decides when
+ * it is kept: once the host has configured USB, and for an image the app
+ * installed also once the app's Hello was answered, so an image that boots
+ * but never becomes a keyboard the app can still update is rolled back.
+ * Giving up is a restart: the bootloader then boots the previous image. With
+ * no host (a charger) nothing confirms it, and the next reset of any kind
+ * (unplugging a bus-powered pad is one) rolls it back too: the bootloader
+ * marks an image still PENDING_VERIFY at boot as aborted. A crash loop rolls
+ * back the same way. Runs at the end of app_main, so everything has had its
+ * chance to start.
  */
 static void confirm_image_once_usb_works(void)
 {
+    bool expect_hello = ota_trial_take_expect_hello();  // asked once, at boot
     if (ota_running_image_confirmed()) {
         return;
     }
-    ESP_LOGI(TAG, "New image: confirmed once the host configures USB");
-    int64_t host_since_us = 0;
-    while (!tud_mounted()) {
+    ESP_LOGI(TAG, "New image: confirmed once the host configures USB%s",
+             expect_hello ? " and the app says Hello" : "");
+    int64_t talking_since_us = 0;  // first SETUP packet (tud_connected), not configured
+    int64_t mounted_since_us = 0;  // configured and awake
+    for (;;) {
         int64_t now = esp_timer_get_time();
-        if (!tud_connected()) {
-            host_since_us = 0;
-        } else if (host_since_us == 0) {
-            host_since_us = now;
-        } else if (now - host_since_us > IMAGE_CONFIRM_TIMEOUT_US) {
-            ESP_LOGE(TAG, "The host never configured this image's USB: rolling back");
+        bool mounted = tud_mounted() && !tud_suspended();
+        talking_since_us = !tud_connected() || mounted ? 0 : talking_since_us ? talking_since_us : now;
+        mounted_since_us = !mounted ? 0 : mounted_since_us ? mounted_since_us : now;
+        const ota_trial_input_t in = {
+            .expect_hello = expect_hello,
+            .hello = protocol_hello_answered(),
+            .talking_us = talking_since_us ? now - talking_since_us + 1 : 0,
+            .mounted_us = mounted_since_us ? now - mounted_since_us + 1 : 0,
+        };
+        ota_trial_action_t action = ota_trial_step(&in);
+        if (action == OTA_TRIAL_CONFIRM) break;
+        if (action == OTA_TRIAL_ROLLBACK) {
+            ESP_LOGE(TAG, "%s: rolling back", mounted ? "The app never said Hello to this image"
+                                                      : "The host never configured this image's USB");
             esp_restart();
         }
         vTaskDelay(pdMS_TO_TICKS(100));

@@ -67,6 +67,7 @@ idf_component_register(
         "diag/ui_perf_test.c"
         "assets/asset_pack.c"
         "ota/ota_usb.c"
+        "ota/ota_trial.c"
     INCLUDE_DIRS
         "."
         ".."

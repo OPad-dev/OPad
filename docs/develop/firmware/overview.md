@@ -32,7 +32,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 2. `key_event_init()`, `keypad_init()` and `usb_hid_init()`, then `tinyusb_driver_install()` with the TinyUSB task on core 0 at `configMAX_PRIORITIES - 2`. **Failures up to here are fatal** (`ESP_ERROR_CHECK`).
 3. Non-fatal from here on: `counters_init()` (adds the NVS totals to whatever was pressed since boot; before the protocol task, so the first HelloAck already carries them), `usb_cdc_start_task()`, `he_backend_start()` for a Hall Effect module, `runtime_init()`, `board_backlight_init()` and `ui_init()`, `touch_retry_init()`, and `module_monitor_start()` (not on an MX pad, whose ID is read once at boot).
 4. `DIAG_EVENT_MEMORY` records free internal RAM and the largest DMA-capable block.
-5. `confirm_image_once_usb_works()`: a freshly flashed OTA image stays `ESP_OTA_IMG_PENDING_VERIFY` until the host configures USB; if a host is present but never configures it within 20 s (`IMAGE_CONFIRM_TIMEOUT_US`) the pad restarts and the bootloader rolls back (see [Updates and Automatic Rollback](../../explanation/updates-and-rollback.md)).
+5. `confirm_image_once_usb_works()`: a freshly flashed OTA image stays `ESP_OTA_IMG_PENDING_VERIFY` until the host configures USB and, for an image the app installed over USB, the app's `Hello` is answered (`ota_trial_step` in `ota/ota_trial.h`); if a host is present but never configures it within 20 s (`OTA_TRIAL_MOUNT_US`), or the app never says `Hello` within 120 s of it (`OTA_TRIAL_HELLO_US`), the pad restarts and the bootloader rolls back (see [Updates and Automatic Rollback](../../explanation/updates-and-rollback.md)).
 
 `CONFIG_OPAD_BENCH_HID_ONLY` stops after step 2; `CONFIG_OPAD_BENCH_NO_DISPLAY` skips the display and touch.
 

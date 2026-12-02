@@ -71,12 +71,13 @@ Antes de escribir nada, el daemon comprueba que el teclado está conectado y en 
 
 ## Reversión automática
 
-El firmware nuevo arranca a prueba. Solo se confirma a sí mismo cuando tu PC ha configurado su conexión USB, lo que demuestra que el teclado vuelve a funcionar como teclado. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
+El firmware nuevo arranca a prueba. Solo se confirma a sí mismo cuando tu PC ha configurado su conexión USB, lo que demuestra que el teclado vuelve a funcionar como teclado; tras una actualización desde la app, además cuando la app se ha vuelto a conectar a él. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
 
 - **Funciona:** se conserva la ranura nueva.
-- **El PC nunca lo configura:** tras 20 segundos conectado a un PC sin que eso ocurra, el teclado se reinicia y vuelve al firmware anterior. <!-- src: /firmware/main/app_main.c#IMAGE_CONFIRM_TIMEOUT_US -->
+- **El PC nunca lo configura:** tras 20 segundos conectado a un PC sin que eso ocurra, el teclado se reinicia y vuelve al firmware anterior. <!-- src: /firmware/main/ota/ota_trial.h#OTA_TRIAL_MOUNT_US -->
+- **Tras una actualización desde la app, la app nunca se conecta:** 2 minutos después de que el PC lo configure, el teclado vuelve al firmware anterior de la misma manera. Deja la app abierta hasta que vuelva a mostrar el teclado. <!-- src: /firmware/main/ota/ota_trial.h#OTA_TRIAL_HELLO_US -->
 - **Falla antes de confirmarse:** el teclado vuelve al firmware anterior de la misma manera.
-- **En un cargador, sin PC:** no se decide nada; la prueba espera hasta que conectes el teclado a un ordenador.
+- **En un cargador, sin PC:** nada lo confirma, y la próxima vez que se desconecte o reinicie el teclado vuelve al firmware anterior.
 
 ## Comprueba que ha funcionado
 

@@ -71,12 +71,13 @@ Before the daemon writes anything, it checks that the pad is connected and idle,
 
 ## Automatic rollback
 
-New firmware starts on trial. It confirms itself only once your PC has set up its USB connection, which proves the pad works as a keyboard again. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
+New firmware starts on trial. It confirms itself only once your PC has set up its USB connection, which proves the pad works as a keyboard again; after an update from the app, also once the app has connected to it again. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
 
 - **It works:** the new slot is kept.
-- **The PC never sets it up:** after 20 seconds connected to a PC without that, the pad restarts and goes back to the previous firmware. <!-- src: /firmware/main/app_main.c#IMAGE_CONFIRM_TIMEOUT_US -->
+- **The PC never sets it up:** after 20 seconds connected to a PC without that, the pad restarts and goes back to the previous firmware. <!-- src: /firmware/main/ota/ota_trial.h#OTA_TRIAL_MOUNT_US -->
+- **After an update from the app, the app never connects:** 2 minutes after the PC set it up, the pad goes back to the previous firmware the same way. Keep the app running until it shows the pad again. <!-- src: /firmware/main/ota/ota_trial.h#OTA_TRIAL_HELLO_US -->
 - **It crashes before confirming:** the pad goes back to the previous firmware the same way.
-- **On a charger, with no PC:** nothing is decided; the trial waits until you plug the pad into a computer.
+- **On a charger, with no PC:** nothing confirms it, and the next time the pad is unplugged or restarted it goes back to the previous firmware.
 
 ## Check that it worked
 

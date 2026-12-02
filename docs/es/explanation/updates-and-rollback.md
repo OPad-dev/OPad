@@ -44,7 +44,7 @@ Dos casos quedan fuera de esto. Un teclado que no informa de ninguna ranura OTA 
 
 El bootloader arranca una vez una ranura `OTA_IMG_NEW` y la marca como `ESP_OTA_IMG_PENDING_VERIFY`. A partir de ahí, la imagen tiene que confirmarse a sí misma; una imagen que sigue pendiente en el siguiente reinicio se marca como abortada y arranca la ranura `VALID` anterior.
 
-Qué cuenta como "funcionar" es la decisión importante. Arrancar no basta: una imagen que arranca, ejecuta sus tareas y nunca se convierte en un teclado USB es justo la imagen que dejaría inservible un teclado. Por eso [`confirm_image_once_usb_works()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c), lo último que hace `app_main`, solo confirma cuando **un anfitrión ha configurado el USB**:
+Qué cuenta como "funcionar" es la decisión importante. Arrancar no basta: una imagen que arranca, ejecuta sus tareas y nunca se convierte en un teclado USB es justo la imagen que dejaría inservible un teclado. Por eso [`confirm_image_once_usb_works()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c), lo último que hace `app_main`, solo confirma cuando **un anfitrión ha configurado el USB** y, si la imagen la instaló la app por USB (`ota_usb_end` deja una marca que sobrevive al reinicio), solo cuando además se ha respondido al `Hello` de la app, en los 120 s siguientes a la configuración (`OTA_TRIAL_HELLO_US`, [ota_trial.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ota/ota_trial.h)). Una imagen que se enumera pero no sabe hablar el protocolo nunca podría sustituirse desde la app, así que también se revierte; una imagen flasheada por el bootloader de la ROM conserva la regla de solo USB:
 
 ```mermaid
 flowchart TD
@@ -59,7 +59,7 @@ flowchart TD
     R --> O["Bootloader: sigue pendiente, marcar abortada,<br/>arrancar la ranura anterior"]
 ```
 
-- La ventana de 20 s (`IMAGE_CONFIRM_TIMEOUT_US`) empieza con la primera petición USB del anfitrión (`tud_connected()` pasa a verdadero con el primer paquete SETUP), no en el arranque ni al conectar.
+- La ventana de 20 s (`OTA_TRIAL_MOUNT_US`) empieza con la primera petición USB del anfitrión (`tud_connected()` pasa a verdadero con el primer paquete SETUP), no en el arranque ni al conectar.
 - En un cargador o una batería externa ningún anfitrión le habla, así que nada confirma la imagen mientras funciona ahí. El siguiente reinicio de cualquier tipo la revierte, y desconectar un teclado alimentado por el bus es uno: el bootloader marca como abortada una imagen que sigue a prueba al arrancar y arranca la ranura anterior. Por eso una actualización tiene que funcionar primero en un PC que la configure. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
 - Un bucle de fallos se revierte del mismo modo, porque cada fallo es un reinicio de una imagen sin confirmar.
 - Un reinicio pedido por el anfitrión espera a que la imagen esté confirmada (`image_confirmed()` en [runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)); si no, el propio reinicio la revertiría.

@@ -1,4 +1,5 @@
 #include "ota/ota_usb.h"
+#include "ota/ota_trial.h"
 
 #include <string.h>
 #include "esp_log.h"
@@ -163,8 +164,8 @@ ota_usb_reply_t ota_usb_end(void)
         return fail("SHA-256 does not match");
     }
     // Checks the image itself (header, chip, checksum) and makes it boot once
-    // on trial: confirmed only when the host configures USB (app_main.c),
-    // else the bootloader rolls back to the running image
+    // on trial: confirmed only when the host configures USB and the app says
+    // Hello (ota_trial.h), else the bootloader rolls back to the running image
     esp_err_t err = esp_ota_set_boot_partition(s.part);
     if (err == ESP_ERR_OTA_VALIDATE_FAILED) {
         return fail("not a valid image for this pad");
@@ -175,6 +176,7 @@ ota_usb_reply_t ota_usb_end(void)
     }
     ESP_LOGI(TAG, "%s verified; restarting into it", s.part->label);
     s.done = true;
+    ota_trial_expect_hello();
     // Counters, config and layouts are saved first, by the runtime task
     runtime_request_restart_then(s.animating ? before_restart : NULL);
     return reply(opad_OtaStage_OTA_STAGE_DONE, NULL);

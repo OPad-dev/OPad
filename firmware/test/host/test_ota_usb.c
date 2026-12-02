@@ -25,6 +25,7 @@ static opad_state_t state = OPAD_STATE_IDLE;
 static int64_t now_us;
 
 const char *esp_err_to_name(esp_err_t err) { (void)err; return "err"; }
+void ota_trial_expect_hello(void) {}
 int64_t esp_timer_get_time(void) { return now_us; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t o, size_t n) { (void)p; (void)o; (void)n; erases++; return ESP_OK; }
 esp_err_t esp_partition_write(const esp_partition_t *p, size_t o, const void *s, size_t n) { (void)p; (void)o; (void)s; (void)n; writes++; return ESP_OK; }

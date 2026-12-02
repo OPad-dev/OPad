@@ -44,7 +44,7 @@ Two cases fall outside this. A pad that reports no OTA slot (firmware too old to
 
 The bootloader boots an `OTA_IMG_NEW` slot once and marks it `ESP_OTA_IMG_PENDING_VERIFY`. From then on, the image has to confirm itself; an image still pending at the next reset is marked aborted and the previous `VALID` slot boots.
 
-What counts as "working" is the important decision. Booting is not enough: an image that boots, runs its tasks and never becomes a USB keyboard is exactly the image that would strand a pad. So [`confirm_image_once_usb_works()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c), the last thing `app_main` does, confirms only once a **host has configured USB**:
+What counts as "working" is the important decision. Booting is not enough: an image that boots, runs its tasks and never becomes a USB keyboard is exactly the image that would strand a pad. So [`confirm_image_once_usb_works()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c), the last thing `app_main` does, confirms only once a **host has configured USB**, and for an image the app installed over USB (`ota_usb_end` leaves a mark that survives the restart) only once the app's `Hello` has been answered too, within 120 s of configuring (`OTA_TRIAL_HELLO_US`, [ota_trial.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/ota/ota_trial.h)). An image that enumerates but cannot speak the protocol could never be replaced from the app, so it rolls back as well; an image flashed through the ROM bootloader keeps the USB-only rule:
 
 ```mermaid
 flowchart TD
@@ -59,7 +59,7 @@ flowchart TD
     R --> O["Bootloader: still pending, mark aborted,<br/>boot the previous slot"]
 ```
 
-- The 20 s window (`IMAGE_CONFIRM_TIMEOUT_US`) starts with the host's first USB request (`tud_connected()` turns true on the first SETUP packet), not at boot or attach.
+- The 20 s window (`OTA_TRIAL_MOUNT_US`) starts with the host's first USB request (`tud_connected()` turns true on the first SETUP packet), not at boot or attach.
 - On a charger or power bank no host ever talks to it, so nothing confirms the image while it runs there. The next reset of any kind rolls it back, and unplugging a bus-powered pad is one: the bootloader marks an image still on trial at boot as aborted and boots the previous slot. So an update must first run on a PC that configures it. <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works -->
 - A crash loop rolls back the same way, since each crash is a reset of an unconfirmed image.
 - A restart the host asks for waits until the image is confirmed (`image_confirmed()` in [runtime.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.c)); otherwise the restart itself would roll it back.

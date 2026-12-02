@@ -442,8 +442,9 @@ keyboard.
 The pad has two app slots (`firmware/partitions.csv`: `ota_0`, `ota_1`).
 `opad-device/src/flash.rs` writes the new image to the slot the pad is **not**
 running, then `otadata` to select it for one trial boot. The new firmware must
-configure USB with the host within 20 s (`IMAGE_CONFIRM_TIMEOUT_US`,
-`firmware/main/app_main.c:30`) or it restarts and the bootloader rolls back
+configure USB with the host within 20 s (`OTA_TRIAL_MOUNT_US`,
+`firmware/main/ota/ota_trial.h`), and after an update the app sent over USB
+also answer the app's Hello within 120 s (`OTA_TRIAL_HELLO_US`), or it restarts and the bootloader rolls back
 (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, `firmware/sdkconfig.defaults:92`).
 NVS (lifetime counters, owner) is never erased.
 
