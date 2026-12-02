@@ -38,11 +38,11 @@ static const char *TAG = "protocol";
 // PSRAM, as the decoded message and layout below: the protocol task only, off
 // the key path
 EXT_RAM_BSS_ATTR static frame_parser_t s_parser;
-// Host frames are written in one go, so a partial frame that sits this long is
-// a false start (stray AA 55 + length): drop it rather than wait for bytes
-// that swallow the real frames behind it
+// Host frames are written in one go, so a partial frame that started this
+// long ago is a false start (stray AA 55 + length), however many bytes came
+// since: drop it rather than wait for bytes that swallow the real frames
+// behind it
 #define RX_STALE_US 500000
-static int64_t s_last_rx_us = 0;
 // Framing of the host on the other end, so a host that predates the AA 55
 // marker is answered in the framing it parses. Latched once per connection from
 // the first frame that decodes to a message we know, then the parser is locked
@@ -1160,12 +1160,14 @@ static void on_frame_received(const uint8_t *payload, size_t payload_len, void *
 
 static void expire_stale_partial(int64_t now)
 {
-    if (!frame_parser_is_idle(&s_parser) && (now - s_last_rx_us) > RX_STALE_US) {
-        ESP_LOGW(TAG, "Dropping stale partial frame (%u bytes)", (unsigned)s_parser.rx_len);
-        diag_record(DIAG_EVENT_FRAME_TOO_LARGE, 2 /* WARN */, (uint32_t)s_parser.rx_len,
+    if (frame_parser_stale(&s_parser, now, RX_STALE_US)) {
+        size_t before = s_parser.rx_len;
+        ESP_LOGW(TAG, "Dropping stale partial frame (%u bytes)", (unsigned)before);
+        diag_record(DIAG_EVENT_FRAME_TOO_LARGE, 2 /* WARN */, (uint32_t)before,
                     DIAG_FRAME_DROP_STALE);
         // A checked partial is dropped by one byte: whole frames behind it still arrive
         frame_parser_expire(&s_parser, current_accept(), on_frame_received, NULL);
+        frame_parser_track_head(&s_parser, before, 0, esp_timer_get_time());
     }
 }
 
@@ -1173,14 +1175,14 @@ void protocol_feed_cdc_bytes(const uint8_t *data, size_t len)
 {
     int64_t now = esp_timer_get_time();
     expire_stale_partial(now);
-    s_last_rx_us = now;
 
     uint32_t prev_resync = s_parser.resync_bytes;
     uint32_t prev_crc = s_parser.crc_errors;
+    size_t before = s_parser.rx_len;
     frame_parser_feed(&s_parser, data, len, current_accept(), on_frame_received, NULL);
     // A frame handled above can take long (a firmware update erasing flash):
-    // a partial behind it is stale from now on, not from when it arrived
-    s_last_rx_us = esp_timer_get_time();
+    // a partial behind it is timed from now, not from when it arrived
+    frame_parser_track_head(&s_parser, before, len, esp_timer_get_time());
     uint32_t bad_crc = s_parser.crc_errors - prev_crc;
     if (bad_crc > 0) {
         diag_record(DIAG_EVENT_FRAME_TOO_LARGE, 2 /* WARN */, bad_crc, DIAG_FRAME_DROP_CRC);

@@ -10,6 +10,7 @@ void frame_parser_init(frame_parser_t *parser)
     parser->resync_bytes = 0;
     parser->crc_errors = 0;
     parser->last_format = FRAME_FORMAT_MARKED;
+    parser->head_since_us = 0;
 }
 
 void frame_parser_reset(frame_parser_t *parser)
@@ -21,6 +22,20 @@ void frame_parser_reset(frame_parser_t *parser)
 bool frame_parser_is_idle(const frame_parser_t *parser)
 {
     return parser ? (parser->rx_len == 0) : true;
+}
+
+void frame_parser_track_head(frame_parser_t *parser, size_t len_before, size_t fed_len,
+                             int64_t now_us)
+{
+    if (!parser || parser->rx_len == 0) return;
+    if (len_before == 0 || len_before + fed_len > parser->rx_len) {
+        parser->head_since_us = now_us;
+    }
+}
+
+bool frame_parser_stale(const frame_parser_t *parser, int64_t now_us, int64_t max_age_us)
+{
+    return parser && parser->rx_len > 0 && (now_us - parser->head_since_us) > max_age_us;
 }
 
 uint16_t frame_crc16(const uint8_t *data, size_t len)

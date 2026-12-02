@@ -559,12 +559,18 @@ impl DeviceManager {
                         handshake.restart();
                     }
 
+                    // A frame that did not all go out this pass
+                    let mut write_failure: Option<WriteFailed> = None;
+
                     // Periodic Hello retry until HelloAck is received (§6.1)
                     let connected = is_conn_clone.load(Ordering::SeqCst);
                     match handshake.step(Instant::now(), connected, held) {
                         HelloStep::Wait => {}
                         HelloStep::Send(hello_as) => {
-                            let _ = write_hello(&mut port, hello_as);
+                            if let Err(e) = write_hello(&mut port, hello_as) {
+                                debug!("Failed to write Hello: {}", e);
+                                write_failure = Some(e);
+                            }
                         }
                         HelloStep::ReopenHeld => {
                             warn!(
@@ -591,8 +597,12 @@ impl DeviceManager {
                     // 1. Drain incoming command queue to transmit to device.
                     // Held until the framing is known: commands queue here only
                     // while a held connection is being reopened, and belong to
-                    // the pad once it answers in its own framing.
-                    while let Some(cmd) = framing.and_then(|_| cmd_rx.try_recv().ok()) {
+                    // the pad once it answers in its own framing. Also held
+                    // this pass after a Hello failed to go out.
+                    while let Some(cmd) = framing
+                        .filter(|_| write_failure.is_none())
+                        .and_then(|_| cmd_rx.try_recv().ok())
+                    {
                         let as_framing = handshake.send_framing().unwrap_or(Framing::Marked);
                         if let Ok(encoded) = encode_host_message_as(&cmd, as_framing) {
                             if let Err(e) = write_frame(&mut *port, &encoded, WRITE_DEADLINE) {
@@ -601,6 +611,24 @@ impl DeviceManager {
                                 // resends its state rather than leave the pad
                                 // without it
                                 lost_writes_clone.store(true, Ordering::SeqCst);
+                                write_failure = Some(e);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(e) = write_failure.take() {
+                        match after_write_failure(e.partial, connected, held) {
+                            WriteRecovery::Keep => {}
+                            WriteRecovery::ReopenHeld => {
+                                warn!(
+                                    "A frame to {} was cut short; reopening the port to reset the pad's reader",
+                                    port_path
+                                );
+                                reopen_held = true;
+                                break;
+                            }
+                            WriteRecovery::Reopen => {
+                                debug!("A frame to {} was cut short; reopening it", port_path);
                                 break;
                             }
                         }
@@ -609,6 +637,7 @@ impl DeviceManager {
                     // 2. Read incoming serial bytes
                     match port.read(&mut raw_buf) {
                         Ok(n) if n > 0 => {
+                            let len_before = read_buf.len();
                             read_buf.extend_from_slice(&raw_buf[..n]);
 
                             // Parse all ready frames; a bad one is skipped, not fatal
@@ -685,11 +714,13 @@ impl DeviceManager {
                                     Err(e) => debug!("Skipping undecodable frame: {}", e),
                                 }
                             }
-                            if read_buf.is_empty() {
-                                partial_since = None;
-                            } else if partial_since.is_none() {
-                                partial_since = Some(Instant::now());
-                            }
+                            partial_since = track_partial(
+                                partial_since,
+                                len_before,
+                                n,
+                                read_buf.len(),
+                                Instant::now(),
+                            );
                         }
                         Ok(_) => {}
                         Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {}
@@ -1708,7 +1739,7 @@ fn probe_handshake(
         match handshake.step(now, false, false) {
             HelloStep::Wait => {}
             HelloStep::Send(framing) => {
-                if !write_hello(port, framing) {
+                if write_hello(port, framing).is_err() {
                     return None;
                 }
             }
@@ -1739,15 +1770,36 @@ fn probe_handshake(
     }
 }
 
-/// Sends a Hello in `framing`; false if it could not be written
+/// A frame that did not all go out. `partial`: some of it did, so the pad's
+/// parser holds half a frame that the next bytes would complete.
+#[derive(Debug)]
+struct WriteFailed {
+    error: std::io::Error,
+    partial: bool,
+}
+
+impl std::fmt::Display for WriteFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.partial {
+            write!(f, "{} (frame cut short)", self.error)
+        } else {
+            self.error.fmt(f)
+        }
+    }
+}
+
 /// Writes a whole frame, continuing after the port's short timeout until
 /// `deadline` has passed
-fn write_frame(port: &mut dyn Write, frame: &[u8], deadline: Duration) -> std::io::Result<()> {
+fn write_frame(port: &mut dyn Write, frame: &[u8], deadline: Duration) -> Result<(), WriteFailed> {
     let until = Instant::now() + deadline;
     let mut rest = frame;
+    let failed = |error: std::io::Error, rest: &[u8]| WriteFailed {
+        error,
+        partial: !rest.is_empty() && rest.len() < frame.len(),
+    };
     while !rest.is_empty() {
         match port.write(rest) {
-            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(0) => return Err(failed(std::io::ErrorKind::WriteZero.into(), rest)),
             Ok(n) => rest = &rest[n..],
             Err(e)
                 if matches!(
@@ -1756,16 +1808,70 @@ fn write_frame(port: &mut dyn Write, frame: &[u8], deadline: Duration) -> std::i
                         | std::io::ErrorKind::WouldBlock
                         | std::io::ErrorKind::Interrupted
                 ) && Instant::now() < until => {}
-            Err(e) => return Err(e),
+            Err(e) => return Err(failed(e, rest)),
         }
     }
-    port.flush()
+    port.flush().map_err(|error| WriteFailed {
+        error,
+        partial: false,
+    })
 }
 
-fn write_hello(port: &mut Box<dyn serialport::SerialPort>, framing: Framing) -> bool {
-    encode_host_message_as(&hello_message(), framing)
-        .map(|hello| port.write_all(&hello).is_ok())
-        .unwrap_or(false)
+/// What the worker does after a frame failed to go out
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriteRecovery {
+    /// Nothing went out: the pad's parser is still at a frame boundary
+    Keep,
+    /// See [`HelloDue::ReopenHeld`]: close and reopen the port, whose DTR drop
+    /// resets the pad's parser, still reporting the pad as connected
+    ReopenHeld,
+    /// Close and reopen the port, as [`HelloDue::Drop`]
+    Reopen,
+}
+
+/// Half a frame on the wire would make the pad read the next frames as the
+/// rest of it, so the port is reopened before anything else is written. A
+/// connected pad gets one held reopen, as an unanswered Hello does.
+fn after_write_failure(partial: bool, connected: bool, held: bool) -> WriteRecovery {
+    if !partial {
+        WriteRecovery::Keep
+    } else if connected && !held {
+        WriteRecovery::ReopenHeld
+    } else {
+        WriteRecovery::Reopen
+    }
+}
+
+/// When the partial frame left at the head of the read buffer started:
+/// `len_before` bytes were buffered, `fed` were added and `len_after` remain
+/// after decoding. A frame (or junk) consumed means the bytes now at the head
+/// are a new partial, so the stale timer starts again (D1-03).
+fn track_partial(
+    since: Option<Instant>,
+    len_before: usize,
+    fed: usize,
+    len_after: usize,
+    now: Instant,
+) -> Option<Instant> {
+    if len_after == 0 {
+        None
+    } else if since.is_none() || len_before == 0 || len_before + fed > len_after {
+        Some(now)
+    } else {
+        since
+    }
+}
+
+/// Sends a Hello in `framing`, with the same deadline as any other frame
+fn write_hello(
+    port: &mut Box<dyn serialport::SerialPort>,
+    framing: Framing,
+) -> Result<(), WriteFailed> {
+    let hello = encode_host_message_as(&hello_message(), framing).map_err(|e| WriteFailed {
+        error: std::io::Error::other(e.to_string()),
+        partial: false,
+    })?;
+    write_frame(&mut **port, &hello, WRITE_DEADLINE)
 }
 
 fn hello_message() -> HostToDevice {
@@ -2582,9 +2688,9 @@ mod tests {
 
 #[cfg(test)]
 mod write_tests {
-    use super::{write_frame, WRITE_DEADLINE};
+    use super::{after_write_failure, track_partial, write_frame, WriteRecovery, WRITE_DEADLINE};
     use std::io::Write;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// A port that times out a few times, then takes 3 bytes per write
     struct BusyPort {
@@ -2622,7 +2728,79 @@ mod write_tests {
             written: Vec::new(),
         };
         let err = write_frame(&mut stuck, b"x", Duration::from_millis(30)).unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(err.error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(
+            !err.partial,
+            "nothing went out: the frame boundary is intact"
+        );
+    }
+
+    /// A port that takes 3 bytes, then times out forever
+    struct StallsMidFrame {
+        took: bool,
+        written: Vec<u8>,
+    }
+
+    impl Write for StallsMidFrame {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.took {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            self.took = true;
+            let n = buf.len().min(3);
+            self.written.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_frame_cut_short_is_reported_as_partial() {
+        let mut port = StallsMidFrame {
+            took: false,
+            written: Vec::new(),
+        };
+        let err = write_frame(&mut port, b"0123456789", Duration::from_millis(30)).unwrap_err();
+        assert!(err.partial);
+        assert_eq!(port.written, b"012");
+    }
+
+    /// Half a frame on the wire would swallow the next ones on the pad: the
+    /// port is reopened (DTR drop resets the pad's parser) before anything
+    /// else is written (D1-01)
+    #[test]
+    fn a_partial_write_reopens_the_port() {
+        // A connected pad keeps being reported as connected across the reopen
+        assert_eq!(
+            after_write_failure(true, true, false),
+            WriteRecovery::ReopenHeld
+        );
+        // Not handshaken yet, or already reopened once and still failing
+        assert_eq!(
+            after_write_failure(true, false, false),
+            WriteRecovery::Reopen
+        );
+        assert_eq!(after_write_failure(true, true, true), WriteRecovery::Reopen);
+        // Nothing went out: the stream is still in step, keep the port
+        assert_eq!(after_write_failure(false, true, false), WriteRecovery::Keep);
+    }
+
+    /// The stale-partial timer starts again whenever a frame is consumed, so
+    /// a steady stream of frames split across reads is never dropped (D1-03)
+    #[test]
+    fn the_partial_timer_restarts_when_a_frame_is_consumed() {
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_millis(300);
+        // Bytes left over after an empty buffer: a new partial
+        assert_eq!(track_partial(None, 0, 10, 10, t0), Some(t0));
+        // More bytes of the same frame: it keeps its start
+        assert_eq!(track_partial(Some(t0), 10, 5, 15, t1), Some(t0));
+        // A frame was consumed and bytes of the next are left: new start
+        assert_eq!(track_partial(Some(t0), 15, 20, 7, t1), Some(t1));
+        // Nothing left: no partial
+        assert_eq!(track_partial(Some(t0), 15, 20, 0, t1), None);
     }
 }
 

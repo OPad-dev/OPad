@@ -35,7 +35,7 @@ The framings cannot be confused: a legacy header that starts `AA 55` or `AA 5A` 
 | Largest payload | 8186 bytes (8192 − 4 − 2) | `MAX_PAYLOAD_BYTES`, `FRAME_MAX_PAYLOAD` |
 | Smallest legacy payload | 2 bytes, so runs of zero bytes never read as empty frames | `LEGACY_MIN_PAYLOAD`, `FRAME_LEGACY_MIN_PAYLOAD` |
 | Largest frame the pad sends | 1024 bytes including header and CRC, so a frame always fits the CDC TX FIFO whole | `send_envelope` |
-| Stale partial frame | Dropped after 500 ms without bytes | `RX_STALE_US`, `STALE_PARTIAL_FRAME` |
+| Stale partial frame | Dropped 500 ms after it started, even while other bytes keep arriving | `RX_STALE_US`, `STALE_PARTIAL_FRAME` |
 <!-- src: /desktop/crates/opad-protocol/src/lib.rs#MAX_PAYLOAD_BYTES, /firmware/main/protocol/frame_parser.h#FRAME_MAX_PAYLOAD, /firmware/main/protocol/protocol.c#send_envelope, /firmware/main/protocol/protocol.c#RX_STALE_US, /desktop/crates/opad-device/src/lib.rs#STALE_PARTIAL_FRAME -->
 
 ### CRC-16

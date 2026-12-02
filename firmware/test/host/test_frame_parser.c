@@ -481,6 +481,67 @@ static void test_an_expired_checked_partial_keeps_the_frames_behind_it(void)
     printf("✓ test_an_expired_checked_partial_keeps_the_frames_behind_it passed\n");
 }
 
+// protocol.c's receive loop, with a clock the test sets
+#define TEST_STALE_US 500000
+static void feed_at(frame_parser_t *parser, const uint8_t *data, size_t len, int64_t now,
+                    test_context_t *ctx)
+{
+    if (frame_parser_stale(parser, now, TEST_STALE_US)) {
+        size_t before = parser->rx_len;
+        frame_parser_expire(parser, FRAME_ACCEPT_MARKED, test_handler, ctx);
+        frame_parser_track_head(parser, before, 0, now);
+    }
+    size_t before = parser->rx_len;
+    frame_parser_feed(parser, data, len, FRAME_ACCEPT_MARKED, test_handler, ctx);
+    frame_parser_track_head(parser, before, len, now);
+}
+
+// A false header claiming 4000 bytes, then a real frame every 100 ms: the
+// host keeps talking, but the header is stale 500 ms after it arrived, so
+// the frames behind it get through instead of waiting for 4000 bytes (F5-01)
+static void test_a_false_header_expires_from_when_it_started(void)
+{
+    frame_parser_t parser;
+    frame_parser_init(&parser);
+    test_context_t ctx = {0};
+    const uint8_t false_header[] = {0xAA, 0x55, 0xA0, 0x0F};
+    const uint8_t ping[] = {0xAA, 0x55, 0x04, 0x00, 'P', 'I', 'N', 'G'};
+    feed_at(&parser, false_header, sizeof(false_header), 0, &ctx);
+    int64_t first_delivery = -1;
+    for (int64_t t = 100000; t <= 2000000; t += 100000) {
+        feed_at(&parser, ping, sizeof(ping), t, &ctx);
+        if (ctx.call_count > 0 && first_delivery < 0) {
+            first_delivery = t;
+        }
+    }
+    assert(first_delivery >= 0 && first_delivery <= TEST_STALE_US + 100000);
+    assert(memcmp(ctx.last_payload, "PING", 4) == 0);
+    printf("✓ test_a_false_header_expires_from_when_it_started passed\n");
+}
+
+// Frames that keep arriving split across reads are never stale: each one
+// consumed starts the clock again for the one behind it
+static void test_split_frames_in_a_steady_stream_never_expire(void)
+{
+    frame_parser_t parser;
+    frame_parser_init(&parser);
+    test_context_t ctx = {0};
+    const uint8_t ping[] = {0xAA, 0x55, 0x04, 0x00, 'P', 'I', 'N', 'G'};
+    uint8_t stream[2 * sizeof(ping)];
+    memcpy(stream, ping, sizeof(ping));
+    memcpy(stream + sizeof(ping), ping, sizeof(ping));
+    // Every read ends half-way through a frame, for 3 s
+    feed_at(&parser, ping, 4, 0, &ctx);
+    uint32_t reads = 0;
+    for (int64_t t = 100000; t <= 3000000; t += 100000) {
+        feed_at(&parser, stream + 4, sizeof(ping), t, &ctx);
+        reads++;
+        assert(!frame_parser_is_idle(&parser));
+    }
+    assert(ctx.call_count == reads);
+    printf("✓ test_split_frames_in_a_steady_stream_never_expire passed\n");
+}
+
 int main(void)
 {
     test_header_encoding();
@@ -502,6 +563,8 @@ int main(void)
     test_a_bad_crc_drops_only_that_frame();
     test_a_cut_short_frame_does_not_take_the_next_one();
     test_an_expired_checked_partial_keeps_the_frames_behind_it();
+    test_a_false_header_expires_from_when_it_started();
+    test_split_frames_in_a_steady_stream_never_expire();
     printf("All frame parser unit tests passed successfully!\n");
     return 0;
 }

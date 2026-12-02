@@ -62,6 +62,7 @@ typedef struct {
     uint32_t resync_bytes;   // bytes skipped looking for a frame start
     uint32_t crc_errors;     // checked frames dropped for a CRC mismatch
     frame_format_t last_format; // framing of the frame last handed to the handler
+    int64_t head_since_us;   // when the partial frame at rx_buf[0] started
 } frame_parser_t;
 
 /** Writes the 4-byte header for a payload of payload_len bytes. */
@@ -94,6 +95,22 @@ void frame_parser_reset(frame_parser_t *parser);
 void frame_parser_expire(frame_parser_t *parser, frame_accept_t accept,
                          frame_handler_t handler, void *user_data);
 bool frame_parser_is_idle(const frame_parser_t *parser);
+
+/**
+ * Call after every feed or expire with rx_len from before it and the bytes
+ * fed (0 for an expire). When the bytes at the head changed (a frame or junk
+ * was consumed, or the buffer was empty), the partial frame now at the head
+ * started at now_us; otherwise it keeps its start time.
+ */
+void frame_parser_track_head(frame_parser_t *parser, size_t len_before, size_t fed_len,
+                             int64_t now_us);
+
+/**
+ * True when a partial frame has waited longer than max_age_us since it
+ * started (frame_parser_track_head), however many bytes arrived meanwhile:
+ * hosts write a frame in one go, so it is a false start.
+ */
+bool frame_parser_stale(const frame_parser_t *parser, int64_t now_us, int64_t max_age_us);
 
 void frame_parser_feed(frame_parser_t *parser, const uint8_t *data, size_t len,
                        frame_accept_t accept, frame_handler_t handler, void *user_data);

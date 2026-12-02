@@ -35,7 +35,7 @@ Los entramados no se pueden confundir: una cabecera heredada que empiece por `AA
 | Carga útil máxima | 8186 bytes (8192 − 4 − 2) | `MAX_PAYLOAD_BYTES`, `FRAME_MAX_PAYLOAD` |
 | Carga útil heredada mínima | 2 bytes, para que las rachas de bytes a cero nunca se lean como tramas vacías | `LEGACY_MIN_PAYLOAD`, `FRAME_LEGACY_MIN_PAYLOAD` |
 | Trama máxima que envía el teclado | 1024 bytes con cabecera y CRC, para que una trama siempre quepa entera en la FIFO de TX del CDC | `send_envelope` |
-| Trama parcial obsoleta | Se descarta tras 500 ms sin bytes | `RX_STALE_US`, `STALE_PARTIAL_FRAME` |
+| Trama parcial obsoleta | Se descarta 500 ms después de empezar, aunque sigan llegando otros bytes | `RX_STALE_US`, `STALE_PARTIAL_FRAME` |
 <!-- src: /desktop/crates/opad-protocol/src/lib.rs#MAX_PAYLOAD_BYTES, /firmware/main/protocol/frame_parser.h#FRAME_MAX_PAYLOAD, /firmware/main/protocol/protocol.c#send_envelope, /firmware/main/protocol/protocol.c#RX_STALE_US, /desktop/crates/opad-device/src/lib.rs#STALE_PARTIAL_FRAME -->
 
 ### CRC-16
