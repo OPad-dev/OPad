@@ -54,6 +54,8 @@ bool he_cal_ui_start_calibration(bool from_app);
 
 /**
  * @brief Cancel active calibration (from protocol command), keeping old calibration.
+ * Ignored while a run started with the pad's button is in progress: the app
+ * cancels only a run it started.
  */
 void he_cal_ui_cancel_calibration(void);
 

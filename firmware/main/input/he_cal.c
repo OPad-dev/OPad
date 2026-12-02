@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 #include "freertos/semphr.h"
+#include <stddef.h>
 #include <string.h>
 
 static const char *TAG = "he_cal";
@@ -19,7 +20,12 @@ static const char *TAG = "he_cal";
 static nvs_ns_id_t s_namespace = NVS_NS_CAL;
 // Keys 1 and 2 in one A/B record pair, as always. Key 3 (V3) in a second pair
 // of the same record type (its keys[0]), so the first pair's format never
-// changes and older firmware still reads keys 1 and 2.
+// changes and older firmware still reads keys 1 and 2. One save writes both
+// records with the same pairing number in `reserved`, and key 3 loads only
+// when its number matches: a cut between the two writes leaves key 3
+// uncalibrated (the pad asks for a calibration) instead of pairing new keys
+// 1-2 with an old key 3. Firmware before the pairing wrote 0 in both, which
+// still pairs; it never checks the field, so it reads either kind.
 typedef struct {
     const char *key_a;
     const char *key_b;
@@ -107,7 +113,7 @@ esp_err_t he_cal_init(void)
     if (rec12) {
         he_cal_record_unpack(rec12, s_active_cal);
     }
-    if (rec3) {
+    if (rec3 && rec12 && rec3->reserved == rec12->reserved) {
         he_calibration_t k3[2];
         he_cal_record_unpack(rec3, k3);
         s_active_cal[2] = k3[0];
@@ -120,7 +126,9 @@ esp_err_t he_cal_init(void)
     ESP_LOGI(TAG, "Calibration (%s): K1=[%ld..%ld, v=%d], K2=[%ld..%ld, v=%d], K3=[%ld..%ld, v=%d]%s",
              nvs_ns_name(s_namespace), (long)loaded[0].rest, (long)loaded[0].full, loaded[0].valid,
              (long)loaded[1].rest, (long)loaded[1].full, loaded[1].valid, (long)loaded[2].rest,
-             (long)loaded[2].full, loaded[2].valid, rec12 ? "" : " (no keys 1-2 record)");
+             (long)loaded[2].full, loaded[2].valid,
+             !rec12 ? " (no keys 1-2 record)" :
+             rec3 && rec3->reserved != rec12->reserved ? " (key 3 record from another save)" : "");
     (void)loaded;  // host tests build ESP_LOGI as nothing
 
     return ESP_OK;
@@ -155,7 +163,8 @@ bool he_cal_is_dirty(void)
 }
 
 // Write one store's next A/B slot; its slot and seq move on success
-static esp_err_t persist_store(nvs_handle_t handle, cal_store_t *st, const he_calibration_t pair[2])
+static esp_err_t persist_store(nvs_handle_t handle, cal_store_t *st, const he_calibration_t keys[2],
+                               uint16_t pair)
 {
     portENTER_CRITICAL(&s_cal_lock);
     int cur_slot = st->slot;
@@ -165,7 +174,9 @@ static esp_err_t persist_store(nvs_handle_t handle, cal_store_t *st, const he_ca
     int next_slot = he_cal_record_next_slot(cur_slot);
     uint32_t next_seq = he_cal_record_next_seq(cur_slot, cur_seq);
     he_cal_record_t rec;
-    he_cal_record_pack(&rec, next_seq, pair);
+    he_cal_record_pack(&rec, next_seq, keys);
+    rec.reserved = pair;
+    rec.crc32 = he_cal_crc32(&rec, offsetof(he_cal_record_t, crc32));
 
     esp_err_t err = nvs_set_blob(handle, next_slot == 0 ? st->key_a : st->key_b, &rec, sizeof(rec));
     if (err == ESP_OK) {
@@ -191,10 +202,16 @@ static esp_err_t persist_locked(const he_calibration_t snapshot[HE_KEYS_MAX])
         ESP_LOGE(TAG, "Failed to open NVS namespace '%s' for writing: %s", nvs_ns_name(s_namespace), esp_err_to_name(err));
         return err;
     }
-    err = persist_store(handle, &s_store12, snapshot);
+    // Never 0 (the number of records written before the pairing), and never
+    // the previous save's: consecutive sequence numbers give different ones
+    portENTER_CRITICAL(&s_cal_lock);
+    uint32_t seq12 = he_cal_record_next_seq(s_store12.slot, s_store12.seq);
+    portEXIT_CRITICAL(&s_cal_lock);
+    uint16_t pair = (uint16_t)(1u + seq12 % 0xFFFFu);
+    err = persist_store(handle, &s_store12, snapshot, pair);
     if (err == ESP_OK && s_keys > 2) {
         const he_calibration_t k3[2] = {snapshot[2], snapshot[2]};
-        err = persist_store(handle, &s_store3, k3);
+        err = persist_store(handle, &s_store3, k3, pair);
     }
     nvs_close(handle);
     if (err == ESP_OK) {
@@ -282,8 +299,10 @@ esp_err_t he_cal_save(const he_calibration_t in[HE_KEYS_MAX])
     for (int k = 0; k < s_keys; k++) {
         full[k] = in[k];
     }
-    esp_err_t err = runtime_get_state() == OPAD_STATE_IDLE ?
-        persist_locked(full) : ESP_ERR_INVALID_STATE;
+    // No runtime state check: the only caller finishes a calibration, which
+    // started in IDLE and keeps every key suppressed until this returns, so
+    // a map tosu reports mid-run (a replay, autoplay) has no key to delay
+    esp_err_t err = persist_locked(full);
     if (err == ESP_OK) {
         // Publish only after both NVS calls succeed. An error keeps old RAM
         // and the other slot; set_blob may already have persisted the candidate,

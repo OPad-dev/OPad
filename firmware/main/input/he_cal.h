@@ -7,8 +7,8 @@
  * sequence numbers and CRC32 checks (he_cal_record.h).
  *
  * Missing or corrupted records fall back to factory defaults (valid=false)
- * without erasing NVS. Writes are allowed only in IDLE, and are deferred
- * during PLAYING and COOLDOWN states.
+ * without erasing NVS. On V3, key 3's record pairs with the keys 1-2 record
+ * of the same save (he_cal.c); an unpaired key 3 loads uncalibrated.
  */
 
 #include <stdbool.h>
@@ -55,7 +55,9 @@ esp_err_t he_cal_set(const he_calibration_t in[HE_KEYS_MAX]);
 
 /**
  * @brief Commit interactive calibration before publishing it in RAM.
- * IDLE only; a write failure keeps the previous active calibration.
+ * Any runtime state: the caller finishes a calibration, whose keys stay
+ * suppressed until this returns. A write failure keeps the previous active
+ * calibration.
  * Reboot still selects the newest valid NVS record, including a candidate
  * that set_blob persisted before a later error was reported.
  * The caller reloads backend thresholds after checking the result.

@@ -597,6 +597,13 @@ bool he_cal_ui_start_calibration(bool from_app)
 void he_cal_ui_cancel_calibration(void)
 {
     if (!ui_lock()) return;
+    // The app cancels only a run it started (D7): a run started with the
+    // pad's own button belongs to the person pressing the keys
+    if (he_backend_is_calibrating() && !s_app_started) {
+        ESP_LOGI(TAG, "Cancel ignored: the calibration was started on the pad");
+        ui_unlock();
+        return;
+    }
     he_cal_runner_cancel(&s_runner);
     he_backend_cancel_calibration();
     s_success_until_us = 0;

@@ -254,9 +254,13 @@ does it itself only when no app is there.
   Stored in NVS namespace `"opad_cal3"` (`osupad_cal3` on firmware up to 1.0.0-rc, copied over at boot by `config/nvs_ns.c`; `cal_a` / `cal_b` hold keys 1–2, `cal3_a` / `cal3_b` key 3) using an A/B slot ping-pong scheme with
   32-bit monotonic sequence numbers. An interrupted write leaves the other slot intact.
   Corrupt or missing records fall back to uncalibrated factory defaults (`valid = false`)
-  without erasing NVS. Writes are gated by runtime mode: deferred during `PLAYING` or
-  `COOLDOWN`, executed only when `IDLE` (matching `device_config.c` and `counters.c`).
-  Tested in `firmware/test/host/test_he_cal.c`.
+  without erasing NVS. On V3, key 3 has its own A/B pair (`cal3_a`/`cal3_b`) written
+  after keys 1–2; both records of one save carry the same non-zero pairing number in
+  `reserved`, and key 3 loads only when it matches (0 in both, from older firmware,
+  also matches), so a cut between the two writes leaves key 3 uncalibrated instead of
+  mixing two calibrations (review F3-04). A finished run is saved whatever the runtime
+  state, since its keys stay suppressed until the save returns (review F3-05).
+  Tested in `firmware/test/host/test_he_cal.c` and `test_he_cal_storage.c`.
 - **Capture algorithm (`firmware/main/input/he_cal_capture.c`):**
   Pure C state machine (`he_cal_capture_t`). Captures rest over a still window
   (default 64 frame samples / 16 ms at 4 kHz in the UI flow, noise spread ≤ 36 counts, rejected if reading is out
