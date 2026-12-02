@@ -18,3 +18,6 @@ opad-model = { path = "../opad-model" }
 opad-layout = { path = "../opad-layout" }
 opad-protocol = { path = "../opad-protocol" }
 sha2 = "0.10"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

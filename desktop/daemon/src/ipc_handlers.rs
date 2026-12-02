@@ -137,7 +137,7 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             let daemon_version = env!("CARGO_PKG_VERSION");
             if client_version != daemon_version {
                 // `reason` keeps its wording: an app of the previous release
-                // finds the versions in it (daemon_tests pins it). Remove that
+                // finds the versions in it (tests/ipc_tests.rs pins it). Remove that
                 // promise one release after `daemon_version` shipped.
                 return IpcResponse::HandshakeRejected {
                     daemon_protocol: IPC_PROTOCOL_VERSION,

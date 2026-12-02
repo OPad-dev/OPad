@@ -5009,6 +5009,33 @@ mod tests {
         app
     }
 
+    /// Every page and tab builds with a pad, without one and with the daemon
+    /// away, so a view that panics on missing data shows up here
+    #[tokio::test]
+    async fn every_page_builds_in_every_state() {
+        let id = window::Id::unique();
+        type MakeApp = fn() -> App;
+        let states: [(&str, MakeApp); 3] = [
+            ("pad", app_with_pad),
+            ("no pad", || {
+                let (mut app, _) = App::new(true, None);
+                app.daemon_online = true;
+                app
+            }),
+            ("daemon away", || App::new(true, None).0),
+        ];
+        for (state, make) in states {
+            for (name, target) in Target::TOKENS {
+                let mut app = make();
+                app.show(target);
+                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = app.view(id);
+                }));
+                assert!(built.is_ok(), "{name} with {state}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn the_pages_show_the_pads_settings_as_saved() {
         // What the pages read from the pad's settings and build back is the

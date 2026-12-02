@@ -609,16 +609,24 @@ impl DeviceManager {
                         .and_then(|_| cmd_rx.try_recv().ok())
                     {
                         let as_framing = handshake.send_framing().unwrap_or(Framing::Marked);
-                        if let Ok(encoded) = encode_host_message_as(&cmd, as_framing) {
-                            if let Err(e) = write_frame(&mut *port, &encoded, WRITE_DEADLINE) {
-                                warn!("Failed to write to device: {}", e);
-                                // Whatever it carried is gone: the owner
-                                // resends its state rather than leave the pad
-                                // without it
+                        let encoded = match encode_host_message_as(&cmd, as_framing) {
+                            Ok(encoded) => encoded,
+                            Err(e) => {
+                                // Never reaches the pad: said, and counted as
+                                // a lost write so the owner resends its state
+                                warn!("A message for the pad could not be encoded: {}", e);
                                 lost_writes_clone.store(true, Ordering::SeqCst);
-                                write_failure = Some(e);
-                                break;
+                                continue;
                             }
+                        };
+                        if let Err(e) = write_frame(&mut *port, &encoded, WRITE_DEADLINE) {
+                            warn!("Failed to write to device: {}", e);
+                            // Whatever it carried is gone: the owner
+                            // resends its state rather than leave the pad
+                            // without it
+                            lost_writes_clone.store(true, Ordering::SeqCst);
+                            write_failure = Some(e);
+                            break;
                         }
                     }
                     if let Some(e) = write_failure.take() {
