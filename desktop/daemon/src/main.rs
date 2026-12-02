@@ -478,15 +478,28 @@ fn spawn_firmware_auto_updates(
         let mut ticker = tokio::time::interval(Duration::from_secs(60));
         loop {
             ticker.tick().await;
-            if !updater::read_flag(&storage, updater::FIRMWARE_AUTO_KEY) {
-                continue;
-            }
             let Some(manifest) = update_service.manifest() else {
                 continue;
             };
+            // The newer firmware with the setting on. A pad on the debug
+            // firmware keeps it for one newer version and is put back on
+            // the normal one at the second, setting or not.
+            let Some(want) = firmware_update::unasked(
+                &manifest,
+                &daemon_state,
+                &storage,
+                updater::read_flag(&storage, updater::FIRMWARE_AUTO_KEY),
+            ) else {
+                continue;
+            };
             let offer = firmware_update::offer(Some(&manifest), &daemon_state, true, true);
-            let (Some(available), true) = (offer.available.clone(), offer.blockers.is_empty())
-            else {
+            let available = match want {
+                firmware_update::Want::Update => offer.available.clone(),
+                firmware_update::Want::Switch(_) => {
+                    offer.debug.as_ref().and_then(|d| d.leave.clone())
+                }
+            };
+            let (Some(available), true) = (available, offer.blockers.is_empty()) else {
                 continue;
             };
             // Kept in storage: a restart does not retry a flash that
@@ -516,6 +529,7 @@ fn spawn_firmware_auto_updates(
             );
             let outcome = firmware_update::install(
                 Some(&manifest),
+                want,
                 true,
                 &daemon_state,
                 &storage,

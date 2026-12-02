@@ -252,6 +252,23 @@ pub(crate) async fn show_update_status(conn: &mut IpcStream) -> Result<()> {
                     "off".to_string()
                 }
             );
+            if let Some(debug) = offer.debug.as_ref().filter(|d| d.installed) {
+                println!(
+                    "Debug firmware:   installed, adds latency; \
+                     `opadctl update debug-firmware off` goes back"
+                );
+                if debug.leaving_by_itself {
+                    println!(
+                        "                  two versions behind: OPad installs the normal \
+                         firmware once the pad is unused"
+                    );
+                } else if let Some(newer) = &debug.held_back {
+                    println!(
+                        "                  {newer} is out; the version after it ends the \
+                         debug firmware"
+                    );
+                }
+            }
             if offer.available.is_some() {
                 for blocker in &offer.blockers {
                     println!("  ⚠ {}", blocker);
@@ -370,7 +387,100 @@ async fn install_firmware(conn: &mut IpcStream, yes: bool) -> Result<()> {
     }
 
     say!("Flashing. Do not unplug the pad.");
-    let request = IpcRequest::InstallFirmwareUpdate { confirm: true };
+    flash_and_report(conn, IpcRequest::InstallFirmwareUpdate { confirm: true }).await
+}
+
+/// `update debug-firmware on|off`: the debug build of the published firmware,
+/// or the normal one from a pad on a debug build
+pub(crate) async fn switch_firmware_build(
+    conn: &mut IpcStream,
+    debug: bool,
+    yes: bool,
+) -> Result<()> {
+    let offer = match send_request(conn, &IpcRequest::GetFirmwareUpdate).await? {
+        IpcResponse::FirmwareUpdateOffer(o) => o,
+        IpcResponse::Error(e) => bail!("{}", e),
+        other => bail!("Unexpected response from daemon: {:?}", other),
+    };
+    let Some(build) = offer.debug.clone() else {
+        bail!("The OPad service predates the debug firmware; update OPad first");
+    };
+
+    say!("=== OPad Debug Firmware ===");
+    say!(
+        "Installed:        {}{}",
+        offer.installed.as_deref().unwrap_or("unknown (no pad?)"),
+        if build.installed { " (debug)" } else { "" }
+    );
+    for blocker in &offer.blockers {
+        say!("  ⚠ {}", blocker);
+    }
+
+    // Asking for the build the pad already runs is not a failure
+    if debug == build.installed {
+        if let (true, Some(newer)) = (build.installed, &build.held_back) {
+            say!("Firmware {newer} is out; the version after it ends the debug firmware.");
+        }
+        say!(
+            "{}",
+            if debug {
+                "The pad already runs the debug firmware."
+            } else {
+                "The pad already runs the normal firmware."
+            }
+        );
+        emit(serde_json::json!({ "ok": true, "updated": false, "installed": offer.installed }));
+        return Ok(());
+    }
+    let available = if debug { &build.install } else { &build.leave };
+    let Some(available) = available else {
+        let reason = build
+            .unavailable
+            .clone()
+            .unwrap_or_else(|| "It is not on offer for this pad right now".to_string());
+        return Err(refusal(conn, Fault::Rejected, reason).await);
+    };
+    say!("Would install:    {}", available);
+    if !offer.blockers.is_empty() {
+        let message = format!(
+            "The pad cannot be flashed right now: {}",
+            offer.blockers.join(" ")
+        );
+        return Err(refusal(conn, Fault::Rejected, message).await);
+    }
+    let consent = if debug {
+        &build.install_consent
+    } else {
+        &build.leave_consent
+    };
+    if let Some(text) = consent {
+        say!();
+        say!("{}", text);
+    }
+    if !yes
+        && !confirm(
+            "\nFlash the pad now? [y/N]: ",
+            "Changing the pad's firmware needs confirmation. Re-run with --yes.",
+        )?
+    {
+        say!("Cancelled. Nothing was written to the pad.");
+        emit(serde_json::json!({ "ok": true, "updated": false, "installed": offer.installed }));
+        return Ok(());
+    }
+
+    say!("Flashing. Do not unplug the pad.");
+    flash_and_report(
+        conn,
+        IpcRequest::SwitchFirmwareBuild {
+            debug,
+            confirm: true,
+        },
+    )
+    .await
+}
+
+/// Sends a request that flashes the pad and reports how it came back
+async fn flash_and_report(conn: &mut IpcStream, request: IpcRequest) -> Result<()> {
     match send_request(conn, &request).await? {
         IpcResponse::FirmwareUpdateFinished {
             from,

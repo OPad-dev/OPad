@@ -203,6 +203,16 @@ pub enum IpcRequest {
         #[serde(default)]
         confirm: bool,
     },
+    /// Move the pad to the debug build of the published firmware (`debug:
+    /// true`) or from a debug build back to the release one (`FirmwareOffer::
+    /// debug` says what either would do). A flash like `InstallFirmwareUpdate`,
+    /// with the same consent flag and the same checks. Added after IPC v1
+    /// shipped, like `CheckForUpdates`.
+    SwitchFirmwareBuild {
+        debug: bool,
+        #[serde(default)]
+        confirm: bool,
+    },
     DetectPin {
         key_id: u32,
         #[serde(default)]
@@ -383,6 +393,37 @@ pub struct FirmwareOffer {
     /// How long the pad has gone unused, as far as the daemon knows
     #[serde(default)]
     pub idle_minutes: Option<u32>,
+    /// The debug build of the firmware (`SwitchFirmwareBuild`). `None` from a
+    /// daemon that predates it.
+    #[serde(default)]
+    pub debug: Option<DebugBuildOffer>,
+}
+
+/// The debug build of the pad's firmware: the one a person installs to record
+/// what their keys do for a bug report, and then leaves again
+/// (`opad_update::firmware::plan_switch`)
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebugBuildOffer {
+    /// The pad runs a debug build now
+    pub installed: bool,
+    /// What the pad would report after "Install debug firmware"
+    /// (`1.2.0+hedebug`); `None` when that is not on offer
+    pub install: Option<String>,
+    /// The wording a person agrees to before it is installed
+    pub install_consent: Option<String>,
+    /// The release version "Back to normal firmware" would install; `None`
+    /// when the pad is not on a debug build or that is not on offer
+    pub leave: Option<String>,
+    /// The wording a person agrees to before going back
+    pub leave_consent: Option<String>,
+    /// Why the one that would apply is not on offer, as a sentence
+    pub unavailable: Option<String>,
+    /// On a debug build: a newer firmware version that is out and was left
+    /// alone. The version after it ends the debug build.
+    pub held_back: Option<String>,
+    /// On a debug build two versions behind: the daemon goes back to the
+    /// release build by itself once the pad is unused
+    pub leaving_by_itself: bool,
 }
 
 /// The three independently-updatable things (§U). The firmware updates by

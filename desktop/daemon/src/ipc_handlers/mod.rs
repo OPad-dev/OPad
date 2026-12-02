@@ -125,8 +125,35 @@ pub async fn handle_ipc_request<D: DeviceLink>(
         }
         IpcRequest::GetFirmwareUpdate => updates::get_firmware_update(state, storage, updates),
         IpcRequest::InstallFirmwareUpdate { confirm } => {
-            updates::install_firmware_update(confirm, state, storage, device, pending_ops, updates)
-                .await
+            let want = crate::firmware_update::Want::Update;
+            updates::install_firmware_update(
+                want,
+                confirm,
+                state,
+                storage,
+                device,
+                pending_ops,
+                updates,
+            )
+            .await
+        }
+        IpcRequest::SwitchFirmwareBuild { debug, confirm } => {
+            use opad_update::firmware::Build;
+            let want = crate::firmware_update::Want::Switch(if debug {
+                Build::Debug
+            } else {
+                Build::Normal
+            });
+            updates::install_firmware_update(
+                want,
+                confirm,
+                state,
+                storage,
+                device,
+                pending_ops,
+                updates,
+            )
+            .await
         }
 
         IpcRequest::ForceSync => {

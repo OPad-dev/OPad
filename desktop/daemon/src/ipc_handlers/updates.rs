@@ -145,16 +145,23 @@ pub(super) fn get_firmware_update(
     updates: Option<&UpdateService>,
 ) -> IpcResponse {
     let storage_available = storage.lock().is_some();
-    IpcResponse::FirmwareUpdateOffer(crate::firmware_update::offer(
+    let debug_first_newer = storage.lock().as_ref().and_then(|s| {
+        s.get_app_state(crate::firmware_update::DEBUG_FIRST_NEWER_KEY)
+            .ok()
+            .flatten()
+    });
+    IpcResponse::FirmwareUpdateOffer(crate::firmware_update::offer_on_debug(
         updates.and_then(|u| u.manifest()).as_ref(),
         state,
         storage_available,
         crate::updater::read_flag(storage, crate::updater::FIRMWARE_AUTO_KEY),
+        debug_first_newer.as_deref(),
     ))
 }
 
-/// `InstallFirmwareUpdate`
+/// `InstallFirmwareUpdate` and `SwitchFirmwareBuild`
 pub(super) async fn install_firmware_update<D: DeviceLink>(
+    want: crate::firmware_update::Want,
     confirm: bool,
     state: &Arc<Mutex<DaemonState>>,
     storage: &Arc<Mutex<Option<Storage>>>,
@@ -165,6 +172,7 @@ pub(super) async fn install_firmware_update<D: DeviceLink>(
     let manifest = updates.and_then(|u| u.manifest());
     match crate::firmware_update::install(
         manifest.as_ref(),
+        want,
         confirm,
         state,
         storage,

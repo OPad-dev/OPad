@@ -164,6 +164,14 @@ pub(crate) enum UpdateCmd {
         )]
         yes: bool,
     },
+    /// Install the debug firmware (`on`), which records every key press for
+    /// a bug report and adds latency, or go back to the normal one (`off`)
+    DebugFirmware {
+        #[arg(value_enum)]
+        state: Switch,
+        #[arg(long, help = "Consent without the interactive prompt")]
+        yes: bool,
+    },
     /// Show the update channel, or follow another one from now on
     Channel {
         #[arg(help = "stable, or beta for release candidates")]
@@ -346,6 +354,10 @@ pub(crate) enum Action {
         part: Part,
         yes: bool,
     },
+    UpdateDebugFirmware {
+        on: bool,
+        yes: bool,
+    },
     UpdateChannel {
         channel: Option<String>,
     },
@@ -401,6 +413,10 @@ impl From<Cmd> for Action {
                 UpdateCmd::Status => Action::UpdateStatus,
                 UpdateCmd::Check => Action::UpdateCheck,
                 UpdateCmd::Install { part, yes } => Action::UpdateInstall { part, yes },
+                UpdateCmd::DebugFirmware { state, yes } => Action::UpdateDebugFirmware {
+                    on: state == Switch::On,
+                    yes,
+                },
                 UpdateCmd::Channel { channel } => Action::UpdateChannel { channel },
                 UpdateCmd::Auto { part, state } => Action::UpdateAuto {
                     part,

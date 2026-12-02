@@ -32,11 +32,12 @@ use tracing::{info, warn};
 
 use opad_device::app_flash::{self, PadWatcher};
 use opad_device::flash;
-use opad_ipc::FirmwareOffer;
+use opad_ipc::{DebugBuildOffer, FirmwareOffer};
 use opad_storage::Storage;
 use opad_update::firmware::{
-    blockers, consent_text, is_ota_slot, Blocker, FirmwareAction, Preconditions,
-    TYPICAL_OUTAGE_SECONDS,
+    blockers, consent_text, debug_consent_text, debug_stay, is_debug, is_ota_slot,
+    leave_debug_consent_text, plan_switch, Blocker, Build, DebugStay, FirmwareAction,
+    Preconditions, SwitchAction, TYPICAL_OUTAGE_SECONDS,
 };
 use opad_update::{may_update_now, DeferReason, ReleaseManifest, UpdateError};
 
@@ -45,6 +46,20 @@ use crate::sync::DeviceLink;
 
 /// How long the pad must go unused before an automatic firmware update
 pub const AUTO_IDLE: Duration = Duration::from_secs(30 * 60);
+
+/// App state: the first firmware version published after the pad's debug
+/// build, which that build was allowed to outlast (`debug_stay`)
+pub const DEBUG_FIRST_NEWER_KEY: &str = "update.firmware.debug_first_newer";
+
+/// Which image an install is for
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    /// The newer release build (`opad_update::firmware::plan`)
+    Update,
+    /// The debug build of the published version, or the release build from
+    /// a pad on a debug one (`plan_switch`)
+    Switch(Build),
+}
 
 /// Why an automatic firmware update must wait, or `None` when the pad has
 /// gone unused long enough: no key press for [`AUTO_IDLE`] and, unless the
@@ -134,6 +149,49 @@ pub fn offer(
     storage_available: bool,
     auto: bool,
 ) -> FirmwareOffer {
+    offer_on_debug(manifest, state, storage_available, auto, None)
+}
+
+/// Why a move to the other build is not on offer, as a sentence to show
+fn switch_refusal(action: &SwitchAction, to: Build) -> Option<String> {
+    Some(match action {
+        SwitchAction::Available { .. } => return None,
+        SwitchAction::Unknown => {
+            "No pad is connected, or it does not report its firmware".to_string()
+        }
+        SwitchAction::AlreadyThere { version } => match to {
+            Build::Debug => format!("The pad already runs the debug firmware {version}"),
+            Build::Normal => format!("The pad already runs the normal firmware {version}"),
+        },
+        SwitchAction::NotPublished => match to {
+            Build::Debug => "The published firmware has no debug build yet; it comes with the \
+                             next firmware release"
+                .to_string(),
+            Build::Normal => "No firmware has been published for this pad".to_string(),
+        },
+        SwitchAction::WouldDowngrade {
+            installed,
+            published,
+        } => format!(
+            "The pad runs {installed}, newer than the published firmware {published}; \
+             OPad does not install an older one"
+        ),
+        SwitchAction::NeedsNewerApp { available, min_app } => {
+            format!("Firmware {available} needs OPad {min_app} or newer; update the app first")
+        }
+        SwitchAction::Defer { reason } => capitalise(&reason.to_string()),
+    })
+}
+
+/// [`offer`], knowing the first newer version a pad on the debug build was
+/// allowed to outlast ([`DEBUG_FIRST_NEWER_KEY`])
+pub fn offer_on_debug(
+    manifest: Option<&ReleaseManifest>,
+    state: &Arc<Mutex<DaemonState>>,
+    storage_available: bool,
+    auto: bool,
+    debug_first_newer: Option<&str>,
+) -> FirmwareOffer {
     let (mode, pad, guard, idle) = {
         let st = state.lock();
         (
@@ -184,9 +242,75 @@ pub fn offer(
         out.blockers.push(reason.to_string());
     }
 
+    let on_debug = installed.as_deref().is_some_and(is_debug);
     let Some(manifest) = manifest else {
+        out.debug = Some(DebugBuildOffer {
+            installed: on_debug,
+            unavailable: Some("OPad has not read the list of published firmware yet".to_string()),
+            ..Default::default()
+        });
         return out;
     };
+
+    // The debug build: installing it from a release build, leaving it from
+    // a debug one. A pad left alone (another protocol) is offered neither:
+    // its update is the release build.
+    let to = if on_debug {
+        Build::Normal
+    } else {
+        Build::Debug
+    };
+    let switch = plan_switch(
+        manifest,
+        installed.as_deref(),
+        board.as_deref(),
+        env!("CARGO_PKG_VERSION"),
+        may_update_now(mode, true),
+        to,
+    );
+    let mut debug = DebugBuildOffer {
+        installed: on_debug,
+        unavailable: switch_refusal(&switch, to),
+        ..Default::default()
+    };
+    if other_protocol.is_some() && !on_debug {
+        debug.unavailable = Some("This pad needs its firmware update first".to_string());
+    } else if let SwitchAction::Available {
+        installed,
+        available,
+        ..
+    } = &switch
+    {
+        match to {
+            Build::Debug => {
+                debug.install_consent = Some(debug_consent_text(installed, available));
+                debug.install = Some(available.clone());
+            }
+            Build::Normal => {
+                debug.leave_consent = Some(leave_debug_consent_text(installed, available));
+                debug.leave = Some(available.clone());
+            }
+        }
+    }
+    if let (Some(installed), Some(component)) = (
+        installed.as_deref(),
+        manifest.component(opad_update::FIRMWARE),
+    ) {
+        match debug_stay(installed, &component.version, debug_first_newer) {
+            // The automatic update leaves this one alone, setting or not
+            DebugStay::Hold { .. } => {
+                debug.held_back = Some(component.version.clone());
+                out.auto = false;
+            }
+            DebugStay::Force => {
+                debug.leaving_by_itself = other_protocol.is_none();
+                out.auto = other_protocol.is_none();
+            }
+            DebugStay::NotDebug | DebugStay::Current => {}
+        }
+    }
+    out.debug = Some(debug);
+
     let action = match opad_update::firmware::plan(
         manifest,
         installed.as_deref(),
@@ -264,10 +388,56 @@ pub enum FirmwareUpdateError {
     RolledBack(String),
 }
 
+/// What the daemon's own firmware loop should install now, if anything,
+/// before the unused-pad wait: the newer release build with the automatic
+/// setting on, nothing for a pad on a debug build one version behind, and
+/// the release build for one two versions behind whatever the setting says
+/// (`opad_update::firmware::debug_stay`). Remembers the first newer version
+/// under [`DEBUG_FIRST_NEWER_KEY`].
+pub fn unasked(
+    manifest: &ReleaseManifest,
+    state: &Arc<Mutex<DaemonState>>,
+    storage: &Arc<Mutex<Option<Storage>>>,
+    auto: bool,
+) -> Option<Want> {
+    let installed = {
+        let st = state.lock();
+        if !may_install_unasked(&st) {
+            return None;
+        }
+        target(&st).installed?
+    };
+    let published = &manifest.component(opad_update::FIRMWARE)?.version;
+    let remembered = storage
+        .lock()
+        .as_ref()
+        .and_then(|s| s.get_app_state(DEBUG_FIRST_NEWER_KEY).ok().flatten());
+    match debug_stay(&installed, published, remembered.as_deref()) {
+        DebugStay::NotDebug => auto.then_some(Want::Update),
+        DebugStay::Current => None,
+        DebugStay::Hold { first_newer } => {
+            if remembered.as_deref() != Some(first_newer.as_str()) {
+                info!(
+                    "Firmware {first_newer} is out; the pad keeps its debug firmware {installed} \
+                     until the version after it"
+                );
+                if let Some(s) = storage.lock().as_ref() {
+                    if let Err(e) = s.set_app_state(DEBUG_FIRST_NEWER_KEY, &first_newer) {
+                        warn!("Could not remember firmware {first_newer}: {e}");
+                    }
+                }
+            }
+            None
+        }
+        DebugStay::Force => Some(Want::Switch(Build::Normal)),
+    }
+}
+
 /// Flash the pad. `consented` is the person's answer and there is no default.
 #[allow(clippy::too_many_arguments)]
 pub async fn install<D: DeviceLink>(
     manifest: Option<&ReleaseManifest>,
+    want: Want,
     consented: bool,
     state: &Arc<Mutex<DaemonState>>,
     storage: &Arc<Mutex<Option<Storage>>>,
@@ -331,25 +501,59 @@ pub async fn install<D: DeviceLink>(
     let manifest = manifest.ok_or_else(|| {
         UpdateError::Http("No verified release manifest yet; check for updates first".to_string())
     })?;
-    let action = opad_update::firmware::plan(
-        manifest,
-        installed.as_deref(),
-        board.as_deref(),
-        env!("CARGO_PKG_VERSION"),
-        may_update_now(mode, true),
-    )?;
-    let FirmwareAction::Available {
-        installed,
-        available,
-        artifact,
-        ..
-    } = action
-    else {
-        return Ok(FirmwareUpdateOutcome::Refused {
-            reasons: vec![format!(
-                "There is no firmware update to install ({action:?})"
-            )],
-        });
+    let (installed, available, artifact) = match want {
+        Want::Update => {
+            let action = opad_update::firmware::plan(
+                manifest,
+                installed.as_deref(),
+                board.as_deref(),
+                env!("CARGO_PKG_VERSION"),
+                may_update_now(mode, true),
+            )?;
+            let FirmwareAction::Available {
+                installed,
+                available,
+                artifact,
+                ..
+            } = action
+            else {
+                return Ok(FirmwareUpdateOutcome::Refused {
+                    reasons: vec![format!(
+                        "There is no firmware update to install ({action:?})"
+                    )],
+                });
+            };
+            (installed, available, artifact)
+        }
+        Want::Switch(to) => {
+            // A pad left alone is flashed to make it usable again, with the
+            // release build: the debug one is for a pad this app can read
+            if other_protocol.is_some() && to == Build::Debug {
+                return Ok(FirmwareUpdateOutcome::Refused {
+                    reasons: vec!["This pad needs its firmware update first".to_string()],
+                });
+            }
+            let action = plan_switch(
+                manifest,
+                installed.as_deref(),
+                board.as_deref(),
+                env!("CARGO_PKG_VERSION"),
+                may_update_now(mode, true),
+                to,
+            );
+            match action {
+                SwitchAction::Available {
+                    installed,
+                    available,
+                    artifact,
+                } => (installed, available, artifact),
+                other => {
+                    return Ok(FirmwareUpdateOutcome::Refused {
+                        reasons: switch_refusal(&other, to).into_iter().collect(),
+                    })
+                }
+            }
+        }
     };
 
     // Step 2. Before a single byte is written to the pad, this PC has its
@@ -799,6 +1003,124 @@ mod tests {
         // Unplugged: back to "not connected"
         st.lock().incompatible = None;
         assert!(still_safe_to_flash(&st).is_err());
+    }
+
+    /// `manifest(version)` with the debug build a firmware release now carries
+    fn manifest_with_debug(version: &str) -> ReleaseManifest {
+        let mut m = manifest(version);
+        let fw = m.components.get_mut(opad_update::FIRMWARE).unwrap();
+        let mut debug = fw.artifacts[0].clone();
+        debug.target = opad_update::firmware::FIRMWARE_DEBUG_TARGET.to_string();
+        debug.url = "https://x/opad-firmware-debug.bin".to_string();
+        fw.artifacts.push(debug);
+        m
+    }
+
+    #[test]
+    fn a_pad_on_release_firmware_is_offered_the_debug_build_of_the_published_version() {
+        let st = state_with(RuntimeMode::Idle, true, "1.1.0");
+        let offer = offer(Some(&manifest_with_debug("1.1.0")), &st, true, true);
+        assert!(offer.available.is_none(), "it is not an update");
+        let debug = offer.debug.expect("this daemon knows the debug build");
+        assert!(!debug.installed);
+        assert_eq!(debug.install.as_deref(), Some("1.1.0+hedebug"));
+        assert!(debug.install_consent.unwrap().contains("latency"));
+        assert_eq!(debug.leave, None);
+        assert_eq!(debug.unavailable, None);
+
+        // A firmware release from before debug builds: said, not offered
+        let offer = super::offer(Some(&manifest("1.1.0")), &st, true, true);
+        let debug = offer.debug.unwrap();
+        assert_eq!(debug.install, None);
+        assert!(debug.unavailable.unwrap().contains("no debug build"));
+
+        // Not mid-map
+        st.lock().mode = RuntimeMode::Playing;
+        let offer = super::offer(Some(&manifest_with_debug("1.1.0")), &st, true, true);
+        let debug = offer.debug.unwrap();
+        assert_eq!(debug.install, None);
+        assert!(debug.unavailable.is_some());
+    }
+
+    #[test]
+    fn a_pad_on_the_debug_build_is_offered_the_way_back_and_no_update() {
+        let st = state_with(RuntimeMode::Idle, true, "1.1.0+hedebug");
+        let offer = offer(Some(&manifest_with_debug("1.1.0")), &st, true, true);
+        assert!(
+            offer.available.is_none(),
+            "the same version is not an update"
+        );
+        let debug = offer.debug.unwrap();
+        assert!(debug.installed);
+        assert_eq!(debug.leave.as_deref(), Some("1.1.0"));
+        assert_eq!(debug.install, None);
+        assert_eq!(debug.held_back, None);
+        assert!(!debug.leaving_by_itself);
+    }
+
+    #[test]
+    fn the_debug_build_outlasts_one_newer_version_and_is_ended_by_the_second() {
+        let st = state_with(RuntimeMode::Idle, true, "1.1.0+hedebug");
+        let storage = Arc::new(Mutex::new(Some(Storage::open_in_memory().unwrap())));
+        let remembered = || {
+            storage
+                .lock()
+                .as_ref()
+                .unwrap()
+                .get_app_state(DEBUG_FIRST_NEWER_KEY)
+                .unwrap()
+        };
+
+        // Nothing newer: nothing to do, nothing remembered
+        assert_eq!(
+            unasked(&manifest_with_debug("1.1.0"), &st, &storage, true),
+            None
+        );
+        assert_eq!(remembered(), None);
+
+        // The first newer version: left alone, with automatic updates on,
+        // and remembered. A person can still take it.
+        let first = manifest_with_debug("1.2.0");
+        assert_eq!(unasked(&first, &st, &storage, true), None);
+        assert_eq!(remembered().as_deref(), Some("1.2.0"));
+        assert_eq!(unasked(&first, &st, &storage, true), None, "and again");
+        let offer = offer_on_debug(Some(&first), &st, true, true, remembered().as_deref());
+        assert!(!offer.auto, "the automatic update does not take this one");
+        assert_eq!(offer.available.as_deref(), Some("1.2.0"));
+        let debug = offer.debug.unwrap();
+        assert_eq!(debug.held_back.as_deref(), Some("1.2.0"));
+        assert_eq!(debug.leave.as_deref(), Some("1.2.0"));
+        assert!(!debug.leaving_by_itself);
+
+        // The second: back to the release build, even with the setting off
+        let second = manifest_with_debug("1.3.0");
+        assert_eq!(
+            unasked(&second, &st, &storage, false),
+            Some(Want::Switch(Build::Normal))
+        );
+        let offer = offer_on_debug(Some(&second), &st, true, false, remembered().as_deref());
+        assert!(offer.auto);
+        let debug = offer.debug.unwrap();
+        assert!(debug.leaving_by_itself);
+        assert_eq!(debug.leave.as_deref(), Some("1.3.0"));
+    }
+
+    #[test]
+    fn a_release_build_follows_the_automatic_setting_and_nothing_else() {
+        let st = state_with(RuntimeMode::Idle, true, "1.0.0");
+        let storage = Arc::new(Mutex::new(Some(Storage::open_in_memory().unwrap())));
+        let m = manifest_with_debug("1.1.0");
+        assert_eq!(unasked(&m, &st, &storage, true), Some(Want::Update));
+        assert_eq!(unasked(&m, &st, &storage, false), None);
+        // A pad left alone is never flashed unasked, debug build or not
+        st.lock().incompatible = Some(opad_model::IncompatibleDevice {
+            firmware_version: "0.9.0+hedebug".to_string(),
+            protocol_version: 0,
+            device_id: "OPAD-OLD".to_string(),
+            board_profile: "waveshare_esp32s3_touch_lcd_2".to_string(),
+            running_partition: Some("ota_1".to_string()),
+        });
+        assert_eq!(unasked(&m, &st, &storage, true), None);
     }
 
     #[test]

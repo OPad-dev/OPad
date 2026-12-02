@@ -120,6 +120,9 @@ async fn run(action: Action) -> Result<()> {
         Action::UpdateInstall { part, yes } => {
             update::install(daemon(&mut stream)?, part, yes).await
         }
+        Action::UpdateDebugFirmware { on, yes } => {
+            update::switch_firmware_build(daemon(&mut stream)?, on, yes).await
+        }
         Action::UpdateFlags {
             channel,
             check,
