@@ -6,7 +6,6 @@
 #include "input/touch_fsm.h"
 #include "input/swipe_labels.h"
 #include "input/he_backend.h"
-#include "input/he_cal_runner.h"
 #include "input/he_cal_touch_guard.h"
 #include "ui/he_cal_engine.h"
 #include "config/device_config.h"
@@ -451,9 +450,9 @@ static void touch_retry_task(void *arg)
             s_touch_pressed = true;
             bool start_reserved = he_cal_touch_begin(&s_cal_guard);
             cal_gate = start_reserved ||
-                       he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating());
+                       he_backend_input_suppressed();
         } else {
-            cal_gate = he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating());
+            cal_gate = he_backend_input_suppressed();
         }
         touch_actions_t actions;
         touch_fsm_step(&fsm, &s, esp_timer_get_time(), touch_mode_now(), cal_gate, &actions);

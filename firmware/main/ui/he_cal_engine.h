@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include "esp_err.h"
 #include "input/he_cal_runner.h"
+#include "input/he_cal_policy.h"
 
 #ifdef __cplusplus
 extern "C" {

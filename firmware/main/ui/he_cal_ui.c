@@ -2,6 +2,7 @@
 #include "ui/he_cal_engine.h"
 #include "input/he_backend.h"
 #include "input/he_cal_runner.h"
+#include "input/he_cal_policy.h"
 #include "ui/core/ui_core.h"
 #include "lvgl.h"
 #include "esp_timer.h"

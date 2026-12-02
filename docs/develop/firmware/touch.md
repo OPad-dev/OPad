@@ -74,6 +74,6 @@ Each direction has an action, key and modifiers from the device config (`touch_r
 
 On an uncalibrated Hall Effect pad, or while calibration runs, touch belongs to the calibration screen (decision D7 in [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md)):
 
-- At touch-down `he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating())` gates the touch: samples go only to `he_cal_engine_touch_sample()`, no Quick Retry, no swipe, no key.
+- At touch-down `he_backend_input_suppressed()` (locked or calibrating) gates the touch: samples go only to `he_cal_engine_touch_sample()`, no Quick Retry, no swipe, no key.
 - A lock that starts mid-touch (checked on every read, up or down) releases Quick Retry and clears the touch key without the F24 sequence, and latches until the finger lifts.
 - `he_cal_touch_guard.h` interlocks a calibration start with a touch in flight: `touch_retry_reserve_calibration()` fails while a contact or its release cleanup is running.

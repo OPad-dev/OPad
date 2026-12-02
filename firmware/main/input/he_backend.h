@@ -112,6 +112,12 @@ bool he_backend_is_locked(void);
 bool he_backend_is_calibrating(void);
 
 /**
+ * @brief True while key and touch output must not reach the PC: the pad is
+ * locked (uncalibrated) or calibrating (D7).
+ */
+bool he_backend_input_suppressed(void);
+
+/**
  * @brief The noise floors thresholds are built with (he_limits_t), in raw
  * counts, for the app to show where a key really presses.
  */

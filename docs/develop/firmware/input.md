@@ -56,7 +56,7 @@ For HE and unsupported modules the keypad is disabled before its ISR is armed (`
 
 ### Calibration and the lock (decision D7)
 
-An uncalibrated HE pad is locked: `he_backend_reload_params()` gives every key `HE_PARAMS_NEVER` (thresholds that never press) while `he_cal_is_locked_decision()` is true or calibration runs, the screen shows the lock overlay ([UI](ui.md#hall-effect-calibration-overlay-he_cal_uic)), and touch only drives that screen's button ([touch](touch.md#calibration-gating)). No key is sent while locked.
+An uncalibrated HE pad is locked: `he_backend_reload_params()` gives every key `HE_PARAMS_NEVER` (thresholds that never press) while `he_cal_is_locked_decision()` ([/firmware/main/input/he_cal_policy.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_policy.h), with the lock screen and start policy) is true or calibration runs, the screen shows the lock overlay ([UI](ui.md#hall-effect-calibration-overlay-he_cal_uic)), and touch only drives that screen's button ([touch](touch.md#calibration-gating)). No key is sent while locked.
 
 | File | Role |
 |---|---|

@@ -9,12 +9,6 @@ static inline bool feed2(he_cal_runner_t *r, int32_t raw0, int32_t raw1)
     const int32_t raw[HE_KEYS_MAX] = {raw0, raw1, 0};
     return he_cal_runner_feed(r, raw);
 }
-static inline bool locked2(bool running, bool v1, bool v2)
-{
-    he_calibration_t cal[HE_KEYS_MAX] = {{.valid = v1}, {.valid = v2}, {.valid = false}};
-    return he_cal_is_locked_decision(running, cal, 2);
-}
-
 static uint32_t rng = 42;
 
 // Rounded sum of 12 uniform nibbles: sd = sqrt(255) * .35 ~= 5.6 counts.

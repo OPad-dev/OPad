@@ -56,7 +56,7 @@ En los módulos HE y en los no soportados, el teclado se desactiva antes de arma
 
 ### Calibración y el bloqueo (decisión D7)
 
-Un pad HE sin calibrar está bloqueado: `he_backend_reload_params()` da a cada tecla `HE_PARAMS_NEVER` (umbrales que nunca pulsan) mientras `he_cal_is_locked_decision()` sea verdadero o haya una calibración en curso, la pantalla muestra la superposición de bloqueo ([UI](ui.md#superposición-de-calibración-hall-effect-he_cal_uic)) y el táctil solo maneja el botón de esa pantalla ([táctil](touch.md#bloqueo-por-calibración)). Mientras está bloqueado no se envía ninguna tecla.
+Un pad HE sin calibrar está bloqueado: `he_backend_reload_params()` da a cada tecla `HE_PARAMS_NEVER` (umbrales que nunca pulsan) mientras `he_cal_is_locked_decision()` ([/firmware/main/input/he_cal_policy.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_cal_policy.h), con la política de pantalla de bloqueo y de inicio) sea verdadero o haya una calibración en curso, la pantalla muestra la superposición de bloqueo ([UI](ui.md#superposición-de-calibración-hall-effect-he_cal_uic)) y el táctil solo maneja el botón de esa pantalla ([táctil](touch.md#bloqueo-por-calibración)). Mientras está bloqueado no se envía ninguna tecla.
 
 | Archivo | Función |
 |---|---|

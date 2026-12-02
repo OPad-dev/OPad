@@ -74,6 +74,6 @@ Cada dirección tiene una acción, tecla y modificadores tomados de la configura
 
 En un pad Hall Effect sin calibrar, o mientras se calibra, el táctil pertenece a la pantalla de calibración (decisión D7 en [/docs/specs/v2-hall-effect-decisions.md](../../../specs/v2-hall-effect-decisions.md)):
 
-- Al apoyar el dedo, `he_cal_suppress_input(he_backend_is_locked(), he_backend_is_calibrating())` filtra el toque: las muestras solo van a `he_cal_engine_touch_sample()`, sin Quick Retry, sin deslizamiento, sin tecla.
+- Al apoyar el dedo, `he_backend_input_suppressed()` (bloqueado o calibrando) filtra el toque: las muestras solo van a `he_cal_engine_touch_sample()`, sin Quick Retry, sin deslizamiento, sin tecla.
 - Un bloqueo que empieza a mitad de un toque (se comprueba en cada lectura, con el dedo arriba o abajo) suelta Quick Retry y borra la tecla táctil sin la secuencia de F24, y se mantiene hasta que se levanta el dedo.
 - `he_cal_touch_guard.h` impide que coincidan un inicio de calibración y un toque en curso: `touch_retry_reserve_calibration()` falla mientras haya un contacto o su limpieza tras la suelta esté en marcha.

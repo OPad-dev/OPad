@@ -35,6 +35,7 @@
 #include "config/he_config_record.h"
 #include "input/he_cal.h"
 #include "input/he_cal_runner.h"
+#include "input/he_cal_policy.h"
 #include "input/he_cal_barrier.h"
 #include "input/he_health.h"
 #include "input/he_debug.h"
@@ -456,9 +457,7 @@ void he_backend_reload_params(void)
     xSemaphoreTakeRecursive(s_params_mutex, portMAX_DELAY);
     he_calibration_t cal[HE_KEYS_MAX];
     he_cal_get_all(cal);
-    bool suppress = he_cal_suppress_input(
-        he_cal_is_locked_decision(s_running, cal, HE_KEYS_MAX),
-        he_backend_is_calibrating());
+    bool suppress = he_cal_is_locked_decision(s_running, cal, HE_KEYS_MAX) || he_backend_is_calibrating();
     bool released = false;
     for (int k = 0; k < HE_KEYS_MAX; k++) {
         he_rt_params_t p;
@@ -488,6 +487,11 @@ bool he_backend_is_locked(void)
     he_calibration_t cal[HE_KEYS_MAX];
     he_cal_get_all(cal);
     return he_cal_is_locked_decision(s_running, cal, HE_KEYS_MAX);
+}
+
+bool he_backend_input_suppressed(void)
+{
+    return he_backend_is_locked() || he_backend_is_calibrating();
 }
 
 he_limits_t he_backend_noise_floors(void)
