@@ -236,8 +236,19 @@ void app_main(void)
     }
 #else
 
-    // 4. USB CDC-ACM and protocol task (core 1)
-    esp_err_t err = usb_cdc_init();
+    // 5. Persistent NVS Lifetime Counters (NON-FATAL)
+    // Keypad starts with RAM counters at 0. counters_init adds NVS values
+    // (key_event_add_lifetime_presses) rather than overwriting, so any keypresses
+    // that occurred between HID-ready and counters_init are preserved.
+    // Before the protocol task: a HelloAck sent earlier would report
+    // generation 1 and counts without NVS, which the host reconciles from
+    esp_err_t err = counters_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "counters_init failed: %s (continuing with RAM counters)", esp_err_to_name(err));
+    }
+
+    // 5b. USB CDC-ACM and protocol task (core 1), after the counters
+    err = usb_cdc_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "usb_cdc_init failed: %s (continuing)", esp_err_to_name(err));
     } else {
@@ -257,15 +268,6 @@ void app_main(void)
         }
     }
 
-
-    // 5. Persistent NVS Lifetime Counters (NON-FATAL)
-    // Keypad starts with RAM counters at 0. counters_init adds NVS values
-    // (key_event_add_lifetime_presses) rather than overwriting, so any keypresses
-    // that occurred between HID-ready and counters_init are preserved.
-    err = counters_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "counters_init failed: %s (continuing with RAM counters)", esp_err_to_name(err));
-    }
 
     // 6. Runtime Supervisor and State Machine (core 1, NON-FATAL)
     err = runtime_init();

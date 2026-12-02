@@ -12,6 +12,7 @@
 #include "nvs.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "diag/diag.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -88,6 +89,26 @@ static bool s_he_dirty = false;
 // runtime task (flush) and others. Only copies happen under it, never NVS I/O.
 static portMUX_TYPE s_config_lock = portMUX_INITIALIZER_UNLOCKED;
 
+// Serialises "store in RAM + write to NVS + clear dirty" between the protocol
+// task's setters and the runtime task's deferred flush: without it a flush
+// could write a snapshot taken before a SetConfig after that SetConfig's own
+// write, leaving NVS older than RAM with nothing dirty (review F5-04). NVS
+// blocks, so never the spinlock. No ISR or key task takes it.
+static StaticSemaphore_t s_write_mutex_buf;
+static SemaphoreHandle_t s_write_mutex;
+
+static void write_lock(void)
+{
+    // The first writer is the boot task, before any other task can write
+    if (!s_write_mutex) s_write_mutex = xSemaphoreCreateMutexStatic(&s_write_mutex_buf);
+    xSemaphoreTake(s_write_mutex, portMAX_DELAY);
+}
+
+static void write_unlock(void)
+{
+    xSemaphoreGive(s_write_mutex);
+}
+
 static device_config_data_t config_snapshot(void)
 {
     portENTER_CRITICAL(&s_config_lock);
@@ -128,6 +149,8 @@ static bool he_equal_all(const he_key_settings_t a[HE_KEYS_MAX], const he_key_se
 }
 
 
+static esp_err_t persist_cfg(const device_config_data_t *cfg);
+
 static esp_err_t write_to_nvs(const device_config_data_t *cfg)
 {
     // STRICT SPEC INVARIANT: zero NVS writes during PLAYING and COOLDOWN
@@ -136,7 +159,12 @@ static esp_err_t write_to_nvs(const device_config_data_t *cfg)
         set_dirty(true);
         return ESP_OK;
     }
+    return persist_cfg(cfg);
+}
 
+// The "cfg" record, whatever the runtime state; clears dirty once committed
+static esp_err_t persist_cfg(const device_config_data_t *cfg)
+{
     nvs_handle_t handle;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) {
@@ -239,15 +267,18 @@ esp_err_t device_config_set_ext(const device_config_ext_t *ext)
     device_config_ext_t next = *ext;
     next.version = DEVICE_CONFIG_EXT_VERSION;
     next.reserved = 0;
+    write_lock();
     portENTER_CRITICAL(&s_config_lock);
     bool unchanged = !s_ext_dirty && memcmp(&s_current_ext, &next, sizeof(next)) == 0;
     s_current_ext = next;
     portEXIT_CRITICAL(&s_config_lock);
-    if (unchanged) {
-        return ESP_OK;
+    esp_err_t err = ESP_OK;
+    if (!unchanged) {
+        apply_ext(&next);
+        err = write_ext_to_nvs(&next);
     }
-    apply_ext(&next);
-    return write_ext_to_nvs(&next);
+    write_unlock();
+    return err;
 }
 
 void device_config_apply_he(const he_key_settings_t in[HE_KEYS_MAX])
@@ -314,11 +345,13 @@ esp_err_t device_config_set_he(const he_key_settings_t in[HE_KEYS_MAX])
     if (!in) return ESP_ERR_INVALID_ARG;
 
     he_key_settings_t next[HE_KEYS_MAX];
+    write_lock();
     portENTER_CRITICAL(&s_config_lock);
     // The app echoes the HE fields back in every SetConfig: no write when unchanged
     bool unchanged = !s_he_dirty && he_equal_all(s_current_he_keys, in);
     if (unchanged) {
         portEXIT_CRITICAL(&s_config_lock);
+        write_unlock();
         return ESP_OK;
     }
     memcpy(s_current_he_keys, in, sizeof(s_current_he_keys));
@@ -327,7 +360,9 @@ esp_err_t device_config_set_he(const he_key_settings_t in[HE_KEYS_MAX])
 
     device_config_apply_he(next);
 
-    return write_he_to_nvs(next);
+    esp_err_t err = write_he_to_nvs(next);
+    write_unlock();
+    return err;
 }
 
 esp_err_t device_config_init(void)
@@ -433,11 +468,14 @@ esp_err_t device_config_set(const device_config_data_t *cfg)
     if (!cfg) return ESP_ERR_INVALID_ARG;
 
     device_config_data_t next = *cfg;
+    write_lock();
     config_store(&next);
     device_config_apply(&next);
 
     // Outside IDLE this only marks the config dirty for the supervisor
-    return write_to_nvs(&next);
+    esp_err_t err = write_to_nvs(&next);
+    write_unlock();
+    return err;
 }
 
 void device_config_get_owner(uint8_t out_owner[OWNER_ID_LEN])
@@ -454,33 +492,52 @@ esp_err_t device_config_claim_owner(const uint8_t owner[OWNER_ID_LEN])
                                       ? OWNER_STATE_IDLE
                                       : OWNER_STATE_ACTIVE;
 
+    write_lock();
     device_config_data_t next = config_snapshot();
+    esp_err_t err = ESP_OK;
     switch (owner_claim_decide(next.owner_id, owner, state)) {
     case OWNER_CLAIM_ALREADY_OWNED:
         // Every connect would otherwise cost a flash write for no change
-        return ESP_OK;
+        break;
 
     case OWNER_CLAIM_REJECT_ACTIVE:
         ESP_LOGW(TAG, "Ownership claim refused: a map is running (P1-3)");
-        return ESP_ERR_INVALID_STATE;
+        err = ESP_ERR_INVALID_STATE;
+        break;
 
     case OWNER_CLAIM_REJECT_INVALID:
         ESP_LOGW(TAG, "Ownership claim refused: missing or all-zero owner id");
-        return ESP_ERR_INVALID_ARG;
+        err = ESP_ERR_INVALID_ARG;
+        break;
 
     case OWNER_CLAIM_APPLY:
+        memcpy(next.owner_id, owner, OWNER_ID_LEN);
+        // IDLE was checked by the decision above, so this writes rather than
+        // deferring: the host claims at connect time and expects it to stick.
+        // RAM takes the new owner only once NVS has it, so a failed write
+        // never reports an owner the next boot forgets (review F5-08).
+        err = persist_cfg(&next);
+        if (err == ESP_OK) {
+            config_store(&next);
+            ESP_LOGI(TAG, "Pad claimed by a new host install");
+        }
         break;
     }
-
-    memcpy(next.owner_id, owner, OWNER_ID_LEN);
-    config_store(&next);
-    ESP_LOGI(TAG, "Pad claimed by a new host install");
-    // IDLE is guaranteed by the decision above, so this writes rather than
-    // deferring — the host claims at connect time and expects it to stick.
-    return write_to_nvs(&next);
+    write_unlock();
+    return err;
 }
 
+static esp_err_t flush_locked(void);
+
 esp_err_t device_config_flush(void)
+{
+    write_lock();
+    esp_err_t res = flush_locked();
+    write_unlock();
+    return res;
+}
+
+static esp_err_t flush_locked(void)
 {
     portENTER_CRITICAL(&s_config_lock);
     bool dirty = s_dirty;
