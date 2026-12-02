@@ -489,9 +489,9 @@ script imprime lo que debería marcar cada número. Juégalo con el pad, tocando
 
 Cada dirección ejecuta su acción configurada (por defecto: arriba/abajo volumen,
 izquierda/derecha pista anterior / siguiente). Durante un mapa, un dedo apoyado es
-Quick Retry: se pulsa cuando el dedo se queda dentro de 12 px durante 60 ms, o 250 ms
-después de apoyarlo si no ha empezado ningún deslizamiento, y se mantiene hasta
-que se levanta el dedo; un toque rápido sigue enviando pulsación y suelta. Fuera
+Quick Retry: se pulsa cuando el dedo se queda dentro de 12 px de un punto durante 60 ms,
+y se mantiene hasta que se levanta el dedo; un toque rápido que nunca se movió
+12 px sigue enviando pulsación y suelta, y un golpe corto o una diagonal no envían nada. Fuera
 de un mapa, un toque no envía nada. Sin daemon o sin tosu, todo toque es Quick
 Retry ([táctil del firmware](develop/firmware/touch.md)). Firmware: `firmware/main/input/touch_retry.c`,
 `firmware/main/input/gesture.c`; los controles multimedia son una segunda interfaz HID
@@ -506,7 +506,7 @@ salvo que la fila diga otra cosa.
 | SWP-04 | Volumen de osu! en los menús | osu! (lazer en Linux) abierto y en primer plano, en la selección de canción. Deslizar arriba y abajo. | Se mueve la superposición de volumen de osu!; la lista de beatmaps no se desplaza; log del daemon: "osu! active". En Windows: ningún menú de ventana ni tecla perdida tras el deslizamiento. | n/r | n/r |
 | SWP-05 | Volumen de osu! durante un mapa | Empezar un mapa y deslizar arriba/abajo a mitad. | Cambia el volumen de osu! (requiere desactivar "disable mouse wheel in play mode"); no se dibuja nada en el pad; el mapa no se reinicia. | n/r | n/r |
 | SWP-06 | Un deslizamiento nunca envía ` | A mitad de un mapa, deslizar en todas las direcciones, rápido y despacio. | El mapa continúa; el log del daemon/pad no muestra "Quick Retry pressed" para ningún deslizamiento. | n/r | n/r |
-| SWP-07 | Quick Retry sigue funcionando | A mitad de un mapa, mantener un dedo quieto en la pantalla. | El mapa se reinicia como antes de los deslizamientos, como mucho unos 60 ms después (la espera con el dedo quieto; 250 ms para un dedo que se sigue moviendo sin deslizar). | n/r | n/r |
+| SWP-07 | Quick Retry sigue funcionando | A mitad de un mapa, mantener un dedo quieto en la pantalla. | El mapa se reinicia como antes de los deslizamientos, como mucho unos 60 ms después (la espera con el dedo quieto; un dedo que se sigue moviendo solo mantiene cuando se queda quieto 60 ms). | n/r | n/r |
 | SWP-08 | Sin daemon, sin tosu | Parar tosu (y después el daemon). Tocar y deslizar. | Todo toque es Quick Retry, como antes de los deslizamientos; los deslizamientos no hacen nada. | n/r | n/r |
 | SWP-09 | Sin coste en la latencia de teclas | Reiniciar `opadctl latency`, jugar un mapa sin deslizar; reiniciar y volver a jugarlo deslizando varias veces a mitad. | p50/p99.9/máx. sin cambios dentro del ruido; ningún report diferido de más. | n/r | n/r |
 | SWP-10 | Acciones configurables | Configurar cada dirección en Screen → Touchscreen: volumen invertido en arriba/abajo, "osu!: Random beatmap (F2)" y "osu!: Settings (Ctrl+O)" en la selección de canción, y una "Other key" (F15) asignada a algo en osu!. | Cada una hace lo que dice su nombre; el volumen se repite a lo largo de un arrastre largo y las demás acciones se disparan una vez; un deslizamiento de tecla a mitad de mapa no envía nada. `opadctl status` nombra los atajos de osu!. | n/r | n/r |

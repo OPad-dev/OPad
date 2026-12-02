@@ -485,9 +485,9 @@ what every number should read. Play it with the pad, hitting every note once.
 
 Each direction runs its configured action (default: up/down volume, left/right
 previous / next track). During a map a resting finger is Quick Retry: it is
-pressed after the finger stays within 12 px for 60 ms, or 250 ms after touch-down
-if no swipe started, and held until the finger lifts; a quick tap still sends a
-press and release. Outside a map a tap sends nothing. With no daemon or no tosu
+pressed after the finger stays within 12 px of one spot for 60 ms, and held until
+the finger lifts; a quick tap that never moved 12 px still sends a press and
+release, and a short flick or diagonal sends nothing. Outside a map a tap sends nothing. With no daemon or no tosu
 every touch is Quick Retry ([firmware touch](develop/firmware/touch.md)). Firmware: `firmware/main/input/touch_retry.c`,
 `firmware/main/input/gesture.c`; the media controls are a second HID interface
 (`firmware/main/usb/usb_descriptors.c`). Run with the daemon and tosu up unless a
@@ -501,7 +501,7 @@ row says otherwise.
 | SWP-04 | osu! volume in menus | osu! (lazer on Linux) open and in front, in song select. Swipe up and down. | osu!'s volume overlay moves; the beatmap list does not scroll; daemon log: "osu! active". On Windows: no window menu or lost key after the swipe. | n/r | n/r |
 | SWP-05 | osu! volume during a map | Start a map, swipe up/down mid-map. | osu!'s volume changes (needs "disable mouse wheel in play mode" off); nothing is drawn on the pad; the map does not restart. | n/r | n/r |
 | SWP-06 | A swipe never sends ` | Mid-map, swipe in every direction, fast and slow. | The map continues; the daemon/pad log shows no "Quick Retry pressed" for any swipe. | n/r | n/r |
-| SWP-07 | Quick Retry still works | Mid-map, hold a finger still on the screen. | The map restarts as before swipes, about 60 ms later at most (the still-finger wait; 250 ms for a finger that keeps moving without swiping). | n/r | n/r |
+| SWP-07 | Quick Retry still works | Mid-map, hold a finger still on the screen. | The map restarts as before swipes, about 60 ms later at most (the still-finger wait; a finger that keeps moving holds only once it rests for 60 ms). | n/r | n/r |
 | SWP-08 | No daemon, no tosu | Stop tosu (then the daemon). Tap and swipe. | Every touch is Quick Retry, as before swipes; swipes do nothing. | n/r | n/r |
 | SWP-09 | No key latency cost | `opadctl latency` reset, play a map without swiping; reset, play it again swiping several times mid-map. | p50/p99.9/max unchanged within noise; no extra deferred reports. | n/r | n/r |
 | SWP-10 | Configurable actions | Set each direction in Screen → Touchscreen: swapped volume on up/down, "osu!: Random beatmap (F2)" and "osu!: Settings (Ctrl+O)" in song select, an "Other key" (F15) bound to something in osu!. | Each does what its name says; volume repeats along a long drag, other actions fire once; a key swipe mid-map sends nothing. `opadctl status` names the osu! shortcuts. | n/r | n/r |

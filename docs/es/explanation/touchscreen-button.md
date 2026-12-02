@@ -15,13 +15,13 @@ El controlador CST816 está en I2C (`CST816_I2C_ADDR = 0x15`, 100 kHz, `I2C_NUM_
 
 - **Sin dedo: sin trabajo.** `touch_retry_task` se bloquea en `ulTaskNotifyTake()` hasta que salta la interrupción (`touch_int_isr`). También se despierta una vez por segundo (`TOUCH_IDLE_CHECK_MS = 1000`) como red de seguridad por si la línea INT enmudece; si la interrupción no se puede configurar en absoluto, recurre a sondear a 100 Hz.
 - **Dedo apoyado: sondeo a 100 Hz.** Mientras hay contacto, la tarea lee el controlador cada `TOUCH_POLL_MS = 10` ms. INT puede dar un pulso por informe en lugar de quedarse a nivel bajo, así que lo que mantiene pulsado el botón es el número de toques, no el pin.
-- **Una liberación limpia.** El botón solo se suelta tras `TOUCH_RELEASE_READS = 2` lecturas vacías seguidas (~20 ms), así que una lectura errónea no termina una pulsación mantenida.
+- **Una liberación limpia.** El botón solo se suelta tras `TOUCH_RELEASE_READS = 2` lecturas vacías seguidas (~20 ms), así que una lectura errónea no termina una pulsación mantenida. Una lectura que falla del todo (un error de I2C) no dice nada y mantiene la pulsación; solo medio segundo sin una lectura buena la suelta ([touch_fsm.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.h)).
 
 El panel es vertical (240×320) y la interfaz se dibuja en horizontal, así que las coordenadas se intercambian y se reflejan (`TOUCH_SWAP_XY`, `TOUCH_MIRROR_Y`) para que "arriba" sea arriba tal como se sostiene el teclado.
 
 ## Tres modos, elegidos al tocar
 
-Lo que hace un toque depende de si el teclado sabe que se está jugando un mapa. `touch_mode_now()` decide una sola vez, cuando el dedo se apoya:
+Lo que hace un toque depende de si el teclado sabe que se está jugando un mapa. `touch_mode_now()` decide cuando el dedo se apoya y se le vuelve a preguntar en cada sondeo: un toque de menú cuyo dedo sigue apoyado cuando empieza un mapa suelta Alt (sin pulsar F24) y no hace nada más, así que ningún Alt, Esc u otra tecla llega al juego a mitad de mapa:
 
 ```mermaid
 flowchart TD
@@ -42,11 +42,10 @@ flowchart TD
 
 ### Distinguir un reposo de un deslizamiento durante un mapa
 
-En modo `PLAY`, el teclado no debe enviar Quick Retry por un dedo que está a punto de deslizar (un reintento reinicia el mapa). Así que espera, brevemente, a ver qué es ([`touch_retry_task()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_retry.c)):
+En modo `PLAY`, el teclado no debe enviar Quick Retry por un dedo que está a punto de deslizar (un reintento reinicia el mapa). Así que espera, brevemente, a ver qué es ([`touch_fsm_step()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.c)):
 
-- Si el dedo se queda a menos de `PLAY_RETRY_STILL_PX = 12` px de donde se apoyó (distancia de Chebyshev, [`gesture_distance()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/gesture.c)) durante `PLAY_RETRY_STILL_US = 60` ms, está en reposo: Quick Retry se pulsa y se mantiene.
-- Un dedo que sigue apoyado pasados `PLAY_SWIPE_WINDOW_US = 250` ms sin haberse convertido en deslizamiento es igualmente una pulsación mantenida.
-- Un dedo levantado antes de cualquiera de los dos, sin deslizamiento, envía una pulsación y liberación cortas (`tap_retry()`).
+- Si el dedo se queda a menos de `PLAY_RETRY_STILL_PX = 12` px de un punto (distancia de Chebyshev) durante `PLAY_RETRY_STILL_US = 60` ms, está en reposo: Quick Retry se pulsa y se mantiene. Un dedo que se mueve esa distancia vuelve a contar el reposo desde donde ha llegado, así que un dedo que se desplaza y luego se queda quieto sigue manteniendo, y uno que no para de moverse no.
+- Un dedo levantado antes, sin haberse movido nunca 12 px, envía una pulsación y liberación cortas (`tap_retry()`). Uno que se movió no envía nada: un golpe corto o una diagonal que no llegó a deslizamiento no es un reintento.
 - En cuanto se dispara un deslizamiento, ese toque nunca envía Quick Retry.
 
 La espera de 60 ms no cuesta nada apreciable, porque osu! solo reintenta tras mantener la tecla un rato de todos modos.

@@ -125,7 +125,8 @@ static void IRAM_ATTR touch_int_isr(void *arg)
     }
 }
 
-// One sample: the active-low INT level or a non-zero touch count means down.
+// One sample: the active-low INT level or a non-zero touch count means down,
+// a zero count up, and a failed read with INT high unknown.
 #ifdef CONFIG_OPAD_HE_DEBUG
 // HE debug firmware: I2C reads of the touch controller, finger or not
 static volatile uint32_t s_debug_reads;
@@ -145,7 +146,13 @@ static touch_sample_t touch_read(void)
     uint8_t buf[5] = {0};
     esp_err_t err = cst816_read_reg(CST816_REG_TOUCH_NUM, buf, sizeof(buf));
 
-    s.read = int_active || (err == ESP_OK && buf[0] > 0) ? TOUCH_READ_DOWN : TOUCH_READ_UP;
+    if (int_active || (err == ESP_OK && buf[0] > 0)) {
+        s.read = TOUCH_READ_DOWN;
+    } else {
+        // INT may only pulse per report, so a failed read with INT high says
+        // nothing: it must not count toward a release (touch_fsm.h)
+        s.read = err == ESP_OK ? TOUCH_READ_UP : TOUCH_READ_UNKNOWN;
+    }
     if (err == ESP_OK && buf[0] > 0) {
         int16_t px = (int16_t)(((buf[1] & 0x0F) << 8) | buf[2]);
         int16_t py = (int16_t)(((buf[3] & 0x0F) << 8) | buf[4]);

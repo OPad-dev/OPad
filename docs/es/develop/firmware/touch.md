@@ -19,11 +19,13 @@ La pantalla táctil es el cuarto botón de OPad ([/AGENTS.md](https://github.com
 
 1. **Sin dedo**: la tarea se bloquea en `ulTaskNotifyTake()` y la despierta la ISR de INT (`touch_int_isr`, `vTaskNotifyGiveFromISR`). Ni CPU ni tráfico I2C. Un tiempo de espera de 1 s (`TOUCH_IDLE_CHECK_MS`) es solo una red de seguridad por si la línea INT se queda muda; si no se pudo instalar la ISR, la tarea pasa a sondear cada 10 ms.
 2. **Dedo apoyado**: una lectura de confirmación y después una lectura cada `TOUCH_POLL_MS = 10` ms para seguir el dedo y ver la suelta.
-3. **Suelta**: `TOUCH_RELEASE_READS = 2` lecturas vacías seguidas (~20 ms), para que una sola lectura con ruido nunca termine una pulsación mantenida.
+3. **Suelta**: `TOUCH_RELEASE_READS = 2` lecturas vacías seguidas (~20 ms), para que una sola lectura con ruido nunca termine una pulsación mantenida. Una lectura fallida (error de I2C con INT en alto, `TOUCH_READ_UNKNOWN`) no cuenta para nada: el toque sigue como estaba, y solo tras `TOUCH_UNKNOWN_MAX_US = 500000` sin ninguna lectura buena se da el dedo por levantado, para que un bus muerto no deje Quick Retry pulsado.
+
+Las reglas de pulsación, mantenimiento y suelta son una máquina de estados pura, `touch_fsm_step()` en [/firmware/main/input/touch_fsm.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.c), probada en el host en `firmware/test/host/test_touch_fsm.c`. `touch_retry_task` hace las lecturas y ejecuta las acciones que devuelve.
 
 ## Modos táctiles
 
-El modo se fija al apoyar el dedo mediante `touch_mode_now()`, a partir de `touch_retry_set_host_status()` (que llama la tarea del protocolo en cada `HostStatus`) y del estado de ejecución:
+El modo se fija al apoyar el dedo mediante `touch_mode_now()`, a partir de `touch_retry_set_host_status()` (que llama la tarea del protocolo en cada `HostStatus`) y del estado de ejecución, y se vuelve a leer en cada sondeo mientras el dedo sigue apoyado. Un toque `MENU` que sigue apoyado cuando cambia el modo (empieza un mapa bajo el dedo, o el anfitrión deja de responder) suelta un Alt mantenido sin pulsar F24 y no hace nada más hasta levantarse: ni acción de deslizamiento, ni tecla, ni Quick Retry.
 
 | Modo | Cuándo | Quick Retry | Deslizamientos |
 |---|---|---|---|
@@ -36,15 +38,15 @@ El modo se fija al apoyar el dedo mediante `touch_mode_now()`, a partir de `touc
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: dedo apoyado en un mapa
-    Pending --> Held: quieto (movido menos de 12 px) durante 60 ms, o 250 ms sin deslizamiento
+    Pending --> Held: quieto (a menos de 12 px de un punto) durante 60 ms
     Pending --> Swiping: gesture_feed devuelve un deslizamiento
-    Pending --> Tapped: soltado antes de cualquiera de los dos
+    Pending --> Tapped: soltado antes, sin haberse movido 12 px
     Held --> [*]: suelta (2 lecturas vacías), tecla arriba
     Tapped --> [*]: tap_retry envía pulsación y después suelta
     Swiping --> [*]: suelta, sin Quick Retry
 ```
 
-`PLAY_RETRY_STILL_US = 60000`, `PLAY_RETRY_STILL_PX = 12`, `PLAY_SWIPE_WINDOW_US = 250000`. Una vez que Quick Retry está mantenido, se deja de seguir el deslizamiento durante el resto de ese toque.
+`PLAY_RETRY_STILL_US = 60000`, `PLAY_RETRY_STILL_PX = 12`. Un dedo que se mueve 12 px vuelve a contar el reposo desde donde ha llegado y nunca es un toque: un golpe corto o una diagonal que no llegó a deslizamiento no envían nada, mientras que un dedo que se desplaza y luego se queda quieto sigue manteniendo. Una vez que Quick Retry está mantenido, se deja de seguir el deslizamiento durante el resto de ese toque.
 
 ## Clasificador de gestos (`gesture.c`)
 

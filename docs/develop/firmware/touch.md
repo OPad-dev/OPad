@@ -12,18 +12,20 @@ The touchscreen is OPad's fourth button ([/AGENTS.md](https://github.com/OPad-de
 - **Controller**: Hynitron CST816S at `CST816_I2C_ADDR = 0x15` on `I2C_NUM_0`, 100 kHz (`CST816_I2C_FREQ_HZ`), 20 ms transaction timeout.
 - **Pins** ([/firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h](https://github.com/OPad-dev/OPad/blob/main/firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h)): SDA GPIO48 (`BOARD_I2C_SDA_GPIO`), SCL GPIO47 (`BOARD_I2C_SCL_GPIO`), INT GPIO46 (`BOARD_TOUCH_INT_GPIO`, falling edge, internal pull-up). The IMU (QMI8658) shares the bus.
 - **Auto-sleep off**: `0xFF` written to `CST816_REG_AUTO_SLEEP` (`0xFE`) at init and again on the first touch if that failed, so the controller adds no wake-up delay.
-- **Reads**: one 5-byte read from `CST816_REG_TOUCH_NUM` (`0x02`) gives the touch count and 12-bit X/Y. A sample is "down" if INT is low or the count is non-zero.
+- **Reads**: one 5-byte read from `CST816_REG_TOUCH_NUM` (`0x02`) gives the touch count and 12-bit X/Y. A sample is "down" if INT is low or the count is non-zero, "up" if the count is zero, and "unknown" if the read failed with INT high (`TOUCH_READ_UNKNOWN`).
 - **Orientation**: the panel is portrait (240×320), the UI landscape (320×240), so coordinates go through `TOUCH_SWAP_XY = 1`, `TOUCH_MIRROR_X = 0`, `TOUCH_MIRROR_Y = 1` so "up" is up as the pad is held.
 
 ## Idle on the Interrupt, Poll Only While Down
 
 1. **No finger**: the task blocks in `ulTaskNotifyTake()`, woken by the INT ISR (`touch_int_isr`, `vTaskNotifyGiveFromISR`). No CPU and no I2C traffic. A 1 s timeout (`TOUCH_IDLE_CHECK_MS`) is only a safety net for a silent INT line; if the ISR could not be installed the task falls back to polling every 10 ms.
 2. **Finger down**: one confirming read, then a read every `TOUCH_POLL_MS = 10` ms to follow the finger and see the release.
-3. **Release**: `TOUCH_RELEASE_READS = 2` empty reads in a row (~20 ms), so one noisy read never ends a hold.
+3. **Release**: `TOUCH_RELEASE_READS = 2` empty reads in a row (~20 ms), so one noisy read never ends a hold. A failed read counts for neither: the touch stays as it was, and only after `TOUCH_UNKNOWN_MAX_US = 500000` with no read that worked is the finger taken as lifted, so a dead bus cannot leave Quick Retry held.
+
+The press, hold and release rules are a pure state machine, `touch_fsm_step()` in [/firmware/main/input/touch_fsm.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.c), host-tested in `firmware/test/host/test_touch_fsm.c`. `touch_retry_task` does the reads and runs the actions it returns.
 
 ## Touch Modes
 
-The mode is fixed at touch-down by `touch_mode_now()`, from `touch_retry_set_host_status()` (called by the protocol task on every `HostStatus`) and the runtime state:
+The mode is set at touch-down by `touch_mode_now()`, from `touch_retry_set_host_status()` (called by the protocol task on every `HostStatus`) and the runtime state, and read again on every poll while the finger is down. A `MENU` touch still down when the mode changes (a map starts under the finger, or the host goes quiet) lets go of a held Alt with no F24 tap and does nothing more until it lifts: no swipe action, no key, no Quick Retry.
 
 | Mode | When | Quick Retry | Swipes |
 |---|---|---|---|
@@ -36,15 +38,15 @@ The mode is fixed at touch-down by `touch_mode_now()`, from `touch_retry_set_hos
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: touch down in a map
-    Pending --> Held: still (moved under 12 px) for 60 ms, or 250 ms passed without a swipe
+    Pending --> Held: still (within 12 px of one spot) for 60 ms
     Pending --> Swiping: gesture_feed returns a swipe
-    Pending --> Tapped: released before either
+    Pending --> Tapped: released before that, never having moved 12 px
     Held --> [*]: release (2 empty reads), key up
     Tapped --> [*]: tap_retry sends press then release
     Swiping --> [*]: release, no Quick Retry
 ```
 
-`PLAY_RETRY_STILL_US = 60000`, `PLAY_RETRY_STILL_PX = 12`, `PLAY_SWIPE_WINDOW_US = 250000`. Once Quick Retry is held, swipe tracking stops for the rest of that touch.
+`PLAY_RETRY_STILL_US = 60000`, `PLAY_RETRY_STILL_PX = 12`. A finger that moves 12 px rests anew from where it got to, and is never a tap: a short flick or a diagonal that never became a swipe sends nothing, while a finger that drifts and then rests still holds. Once Quick Retry is held, swipe tracking stops for the rest of that touch.
 
 ## Gesture Classifier (`gesture.c`)
 

@@ -15,13 +15,13 @@ The CST816 controller sits on I2C (`CST816_I2C_ADDR = 0x15`, 100 kHz, `I2C_NUM_0
 
 - **No finger: no work.** `touch_retry_task` blocks in `ulTaskNotifyTake()` until the interrupt (`touch_int_isr`) fires. It also wakes once a second (`TOUCH_IDLE_CHECK_MS = 1000`) as a safety net for a silent INT line; if the interrupt cannot be set up at all, it falls back to polling at 100 Hz.
 - **Finger down: 100 Hz polling.** While touched, the task reads the controller every `TOUCH_POLL_MS = 10` ms. INT may pulse once per report rather than stay low, so the touch count, not the pin, is what keeps the button held.
-- **A clean release.** The button is released only after `TOUCH_RELEASE_READS = 2` empty reads in a row (~20 ms), so one bad read does not end a hold.
+- **A clean release.** The button is released only after `TOUCH_RELEASE_READS = 2` empty reads in a row (~20 ms), so one bad read does not end a hold. A read that fails outright (an I2C error) says nothing either way and keeps the hold; only half a second without a working read releases it ([touch_fsm.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.h)).
 
 The panel is portrait (240×320) and the UI is drawn landscape, so coordinates are swapped and mirrored (`TOUCH_SWAP_XY`, `TOUCH_MIRROR_Y`) to make "up" mean up as the pad is held.
 
 ## Three modes, chosen at touch-down
 
-What a touch does depends on whether the pad knows a map is being played. `touch_mode_now()` decides once, when the finger lands:
+What a touch does depends on whether the pad knows a map is being played. `touch_mode_now()` decides when the finger lands, and is asked again on every poll: a menu touch whose finger is still down when a map starts lets go of Alt (with no F24 tap) and does nothing more, so no Alt, Esc or other key reaches the game mid-map:
 
 ```mermaid
 flowchart TD
@@ -42,11 +42,10 @@ flowchart TD
 
 ### Telling a rest from a swipe during a map
 
-In `PLAY` mode the pad must not send Quick Retry for a finger that is about to swipe (a retry restarts the map). So it waits, briefly, to see which one it is ([`touch_retry_task()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_retry.c)):
+In `PLAY` mode the pad must not send Quick Retry for a finger that is about to swipe (a retry restarts the map). So it waits, briefly, to see which one it is ([`touch_fsm_step()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_fsm.c)):
 
-- If the finger stays within `PLAY_RETRY_STILL_PX = 12` px of where it landed (Chebyshev distance, [`gesture_distance()`](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/gesture.c)) for `PLAY_RETRY_STILL_US = 60` ms, it is resting: Quick Retry is pressed and held.
-- A finger still down after `PLAY_SWIPE_WINDOW_US = 250` ms without having become a swipe is a hold all the same.
-- A finger lifted before either, without a swipe, sends a short press and release (`tap_retry()`).
+- If the finger stays within `PLAY_RETRY_STILL_PX = 12` px of one spot (Chebyshev distance) for `PLAY_RETRY_STILL_US = 60` ms, it is resting: Quick Retry is pressed and held. A finger that moves that far starts resting again from where it got to, so a drifting finger that then stays put still holds, and one that keeps moving does not.
+- A finger lifted before that, without ever having moved 12 px, sends a short press and release (`tap_retry()`). One that moved sends nothing: a short flick or a diagonal that never became a swipe is not a retry.
 - Once a swipe fires, that touch never sends Quick Retry.
 
 The 60 ms wait costs nothing noticeable, because osu! only retries after the key has been held for a while anyway.
