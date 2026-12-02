@@ -612,6 +612,18 @@ mod tests {
         }
     }
 
+    /// F5-D4: HostToDevice field 5 (gameplay_state) is reserved. A message
+    /// carrying it, as no app ever sent, decodes with no payload: never a
+    /// known message, so it never latches the pad's framing either.
+    #[test]
+    fn a_retired_gameplay_state_decodes_as_no_payload() {
+        // sequence_number 7, then field 5 (length-delimited) holding title "x"
+        let bytes = [0x08, 0x07, 0x2A, 0x03, 0x0A, 0x01, b'x'];
+        let msg = proto::HostToDevice::decode(bytes.as_slice()).unwrap();
+        assert_eq!(msg.sequence_number, 7);
+        assert!(msg.payload.is_none());
+    }
+
     #[test]
     fn old_hello_defaults_to_no_calibration_and_ignores_the_new_capability() {
         // A projection of the pre-flow Hello schema. Prost skips the unknown

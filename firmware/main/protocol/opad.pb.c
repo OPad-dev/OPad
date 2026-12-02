@@ -42,9 +42,6 @@ PB_BIND(opad_ConfigAck, opad_ConfigAck, 2)
 PB_BIND(opad_TimeSync, opad_TimeSync, AUTO)
 
 
-PB_BIND(opad_GameplayDisplayState, opad_GameplayDisplayState, AUTO)
-
-
 PB_BIND(opad_HostStatus, opad_HostStatus, AUTO)
 
 

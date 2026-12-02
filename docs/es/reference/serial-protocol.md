@@ -118,7 +118,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | 2 | `Hello hello` |
 | 3 | `SetConfig set_config` |
 | 4 | `TimeSync time_sync` |
-| 5 | `GameplayDisplayState gameplay_state` |
+| 5 | reservado (era `GameplayDisplayState gameplay_state`, nunca enviado) |
 | 6 | `CounterSyncRequest counter_sync` |
 | 7 | `bool request_status` |
 | 8 | `HostStatus host_status` |
@@ -188,7 +188,6 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | `SetLayout` → `LayoutAck` | anfitrión → teclado → anfitrión | Un diseño de pantalla: `screen`, `background` (`0xRRGGBB`), como mucho 32 `UiWidget`. |
 | `reset_layout` | anfitrión → teclado | Devuelve ese id de pantalla a su diseño integrado. |
 | `PlayAnimation` | anfitrión → teclado | `animation` (`0` detiene, `1`–`126` integradas, `127` el easter egg del "67", solo en `IDLE`, `128 + n` reservadas para subidas) con una cadena `grade`. Se ignora durante un mapa y se detiene cuando empieza uno. |
-| `GameplayDisplayState` | anfitrión → teclado | Sigue en el esquema. El daemon actual nunca lo envía y el firmware actual lo ignora. |
 <!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/protocol.c#handle_host_message -->
 
 ### Contadores, registros y diagnóstico
@@ -238,8 +237,6 @@ Las cadenas, los bytes y los campos repetidos tienen límites fijos en `protocol
 | `HelloAck.owner_id`, `ClaimOwnership.owner_id` | 16 bytes |
 | `HelloAck.running_partition` | 17 bytes |
 | `ConfigAck.message`, `LayoutAck.message`, `CounterSyncResponse.message` | 64 bytes cada uno |
-| `GameplayDisplayState.title`, `.artist` | 64 bytes cada uno |
-| `GameplayDisplayState.difficulty` | 32 bytes |
 | `DataValue.text` | 64 bytes |
 | `DataUpdate.values` | 32 entradas |
 | `UiWidget.label` | 32 bytes |

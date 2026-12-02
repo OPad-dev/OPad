@@ -118,7 +118,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | 2 | `Hello hello` |
 | 3 | `SetConfig set_config` |
 | 4 | `TimeSync time_sync` |
-| 5 | `GameplayDisplayState gameplay_state` |
+| 5 | reserved (was `GameplayDisplayState gameplay_state`, never sent) |
 | 6 | `CounterSyncRequest counter_sync` |
 | 7 | `bool request_status` |
 | 8 | `HostStatus host_status` |
@@ -188,7 +188,6 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | `SetLayout` → `LayoutAck` | host → pad → host | A screen layout: `screen`, `background` (`0xRRGGBB`), at most 32 `UiWidget`s. |
 | `reset_layout` | host → pad | Returns the screen id to its built-in layout. |
 | `PlayAnimation` | host → pad | `animation` (`0` stops, `1`–`126` built in, `127` the "67" easter egg in `IDLE` only, `128 + n` reserved for uploads) with a `grade` string. Ignored during a map, and stopped when one starts. |
-| `GameplayDisplayState` | host → pad | Still in the schema. The current daemon never sends it and the current firmware ignores it. |
 <!-- src: /protocol/opad.proto#DataUpdate, /protocol/opad.proto#SetLayout, /protocol/opad.proto#PlayAnimation, /protocol/opad.options, /firmware/main/protocol/protocol.c#handle_host_message -->
 
 ### Counters, logs and diagnostics
@@ -238,8 +237,6 @@ Strings, bytes and repeated fields have fixed bounds in `protocol/opad.options`,
 | `HelloAck.owner_id`, `ClaimOwnership.owner_id` | 16 bytes |
 | `HelloAck.running_partition` | 17 bytes |
 | `ConfigAck.message`, `LayoutAck.message`, `CounterSyncResponse.message` | 64 bytes each |
-| `GameplayDisplayState.title`, `.artist` | 64 bytes each |
-| `GameplayDisplayState.difficulty` | 32 bytes |
 | `DataValue.text` | 64 bytes |
 | `DataUpdate.values` | 32 entries |
 | `UiWidget.label` | 32 bytes |

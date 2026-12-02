@@ -324,22 +324,6 @@ message TimeSync {
     uint32 second = 6;   // 0 - 59
 }
 
-// -----------------------------------------------------------------------------
-// Gameplay Telemetry Stream
-// -----------------------------------------------------------------------------
-
-message GameplayDisplayState {
-    string title = 1;
-    string artist = 2;
-    float current_pp = 3;
-    float progress_ratio = 4;         // 0.0 to 1.0
-    uint32 current_map_presses_k1 = 5;
-    uint32 current_map_presses_k2 = 6;
-    uint32 play_id = 7;               // Changes on every new attempt (new map, retry); device zeroes map counters
-    string difficulty = 8;            // Difficulty name, e.g. "Lunatic"
-    float stars = 9;                  // Star rating including mods
-}
-
 // Host-side integration status, sent periodically and on every change
 message HostStatus {
     bool tosu_connected = 1;          // Daemon has a live tosu WebSocket
@@ -690,11 +674,14 @@ message HeLiveSample {
 
 message HostToDevice {
     uint32 sequence_number = 1;
+    // gameplay_state (GameplayDisplayState), never sent by any app and
+    // ignored by every firmware. A pad reads it as a message with no payload,
+    // which says nothing about the host's framing.
+    reserved 5;
     oneof payload {
         Hello hello = 2;
         SetConfig set_config = 3;
         TimeSync time_sync = 4;
-        GameplayDisplayState gameplay_state = 5;
         CounterSyncRequest counter_sync = 6;
         bool request_status = 7;
         HostStatus host_status = 8;

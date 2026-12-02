@@ -385,18 +385,6 @@ typedef struct _opad_TimeSync {
     uint32_t second; /* 0 - 59 */
 } opad_TimeSync;
 
-typedef struct _opad_GameplayDisplayState {
-    char title[64];
-    char artist[64];
-    float current_pp;
-    float progress_ratio; /* 0.0 to 1.0 */
-    uint32_t current_map_presses_k1;
-    uint32_t current_map_presses_k2;
-    uint32_t play_id; /* Changes on every new attempt (new map, retry); device zeroes map counters */
-    char difficulty[32]; /* Difficulty name, e.g. "Lunatic" */
-    float stars; /* Star rating including mods */
-} opad_GameplayDisplayState;
-
 /* Host-side integration status, sent periodically and on every change */
 typedef struct _opad_HostStatus {
     bool tosu_connected; /* Daemon has a live tosu WebSocket */
@@ -675,7 +663,6 @@ typedef struct _opad_HostToDevice {
         opad_Hello hello;
         opad_SetConfig set_config;
         opad_TimeSync time_sync;
-        opad_GameplayDisplayState gameplay_state;
         opad_CounterSyncRequest counter_sync;
         bool request_status;
         opad_HostStatus host_status;
@@ -798,7 +785,6 @@ extern "C" {
 
 
 
-
 #define opad_OtaStatus_stage_ENUMTYPE opad_OtaStage
 
 
@@ -837,7 +823,6 @@ extern "C" {
 #define opad_SetConfig_init_default              {false, opad_ConfigPayload_init_default}
 #define opad_ConfigAck_init_default              {0, "", false, opad_ConfigPayload_init_default}
 #define opad_TimeSync_init_default               {0, 0, 0, 0, 0, 0}
-#define opad_GameplayDisplayState_init_default   {"", "", 0, 0, 0, 0, 0, "", 0}
 #define opad_HostStatus_init_default             {0, 0, 0, 0}
 #define opad_DataValue_init_default              {0, 0, {0}}
 #define opad_DataUpdate_init_default             {0, {opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default, opad_DataValue_init_default}}
@@ -878,7 +863,6 @@ extern "C" {
 #define opad_SetConfig_init_zero                 {false, opad_ConfigPayload_init_zero}
 #define opad_ConfigAck_init_zero                 {0, "", false, opad_ConfigPayload_init_zero}
 #define opad_TimeSync_init_zero                  {0, 0, 0, 0, 0, 0}
-#define opad_GameplayDisplayState_init_zero      {"", "", 0, 0, 0, 0, 0, "", 0}
 #define opad_HostStatus_init_zero                {0, 0, 0, 0}
 #define opad_DataValue_init_zero                 {0, 0, {0}}
 #define opad_DataUpdate_init_zero                {0, {opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero, opad_DataValue_init_zero}}
@@ -1034,15 +1018,6 @@ extern "C" {
 #define opad_TimeSync_hour_tag                   4
 #define opad_TimeSync_minute_tag                 5
 #define opad_TimeSync_second_tag                 6
-#define opad_GameplayDisplayState_title_tag      1
-#define opad_GameplayDisplayState_artist_tag     2
-#define opad_GameplayDisplayState_current_pp_tag 3
-#define opad_GameplayDisplayState_progress_ratio_tag 4
-#define opad_GameplayDisplayState_current_map_presses_k1_tag 5
-#define opad_GameplayDisplayState_current_map_presses_k2_tag 6
-#define opad_GameplayDisplayState_play_id_tag    7
-#define opad_GameplayDisplayState_difficulty_tag 8
-#define opad_GameplayDisplayState_stars_tag      9
 #define opad_HostStatus_tosu_connected_tag       1
 #define opad_HostStatus_playing_tag              2
 #define opad_HostStatus_play_id_tag              3
@@ -1171,7 +1146,6 @@ extern "C" {
 #define opad_HostToDevice_hello_tag              2
 #define opad_HostToDevice_set_config_tag         3
 #define opad_HostToDevice_time_sync_tag          4
-#define opad_HostToDevice_gameplay_state_tag     5
 #define opad_HostToDevice_counter_sync_tag       6
 #define opad_HostToDevice_request_status_tag     7
 #define opad_HostToDevice_host_status_tag        8
@@ -1388,19 +1362,6 @@ X(a, STATIC,   SINGULAR, UINT32,   minute,            5) \
 X(a, STATIC,   SINGULAR, UINT32,   second,            6)
 #define opad_TimeSync_CALLBACK NULL
 #define opad_TimeSync_DEFAULT NULL
-
-#define opad_GameplayDisplayState_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, STRING,   title,             1) \
-X(a, STATIC,   SINGULAR, STRING,   artist,            2) \
-X(a, STATIC,   SINGULAR, FLOAT,    current_pp,        3) \
-X(a, STATIC,   SINGULAR, FLOAT,    progress_ratio,    4) \
-X(a, STATIC,   SINGULAR, UINT32,   current_map_presses_k1,   5) \
-X(a, STATIC,   SINGULAR, UINT32,   current_map_presses_k2,   6) \
-X(a, STATIC,   SINGULAR, UINT32,   play_id,           7) \
-X(a, STATIC,   SINGULAR, STRING,   difficulty,        8) \
-X(a, STATIC,   SINGULAR, FLOAT,    stars,             9)
-#define opad_GameplayDisplayState_CALLBACK NULL
-#define opad_GameplayDisplayState_DEFAULT NULL
 
 #define opad_HostStatus_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, BOOL,     tosu_connected,    1) \
@@ -1645,7 +1606,6 @@ X(a, STATIC,   SINGULAR, UINT32,   sequence_number,   1) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,hello,payload.hello),   2) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,set_config,payload.set_config),   3) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,time_sync,payload.time_sync),   4) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (payload,gameplay_state,payload.gameplay_state),   5) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,counter_sync,payload.counter_sync),   6) \
 X(a, STATIC,   ONEOF,    BOOL,     (payload,request_status,payload.request_status),   7) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,host_status,payload.host_status),   8) \
@@ -1671,7 +1631,6 @@ X(a, STATIC,   ONEOF,    BOOL,     (payload,ota_abort,payload.ota_abort),  25)
 #define opad_HostToDevice_payload_hello_MSGTYPE opad_Hello
 #define opad_HostToDevice_payload_set_config_MSGTYPE opad_SetConfig
 #define opad_HostToDevice_payload_time_sync_MSGTYPE opad_TimeSync
-#define opad_HostToDevice_payload_gameplay_state_MSGTYPE opad_GameplayDisplayState
 #define opad_HostToDevice_payload_counter_sync_MSGTYPE opad_CounterSyncRequest
 #define opad_HostToDevice_payload_host_status_MSGTYPE opad_HostStatus
 #define opad_HostToDevice_payload_data_update_MSGTYPE opad_DataUpdate
@@ -1726,7 +1685,6 @@ extern const pb_msgdesc_t opad_HeKeySettings_msg;
 extern const pb_msgdesc_t opad_SetConfig_msg;
 extern const pb_msgdesc_t opad_ConfigAck_msg;
 extern const pb_msgdesc_t opad_TimeSync_msg;
-extern const pb_msgdesc_t opad_GameplayDisplayState_msg;
 extern const pb_msgdesc_t opad_HostStatus_msg;
 extern const pb_msgdesc_t opad_DataValue_msg;
 extern const pb_msgdesc_t opad_DataUpdate_msg;
@@ -1769,7 +1727,6 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_SetConfig_fields &opad_SetConfig_msg
 #define opad_ConfigAck_fields &opad_ConfigAck_msg
 #define opad_TimeSync_fields &opad_TimeSync_msg
-#define opad_GameplayDisplayState_fields &opad_GameplayDisplayState_msg
 #define opad_HostStatus_fields &opad_HostStatus_msg
 #define opad_DataValue_fields &opad_DataValue_msg
 #define opad_DataUpdate_fields &opad_DataUpdate_msg
@@ -1815,7 +1772,6 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_DetectPinResponse_size              14
 #define opad_DeviceStatus_size                   272
 #define opad_DeviceToHost_size                   889
-#define opad_GameplayDisplayState_size           196
 #define opad_HeAdcChannel_size                   36
 #define opad_HeAdcSpeed_size                     18
 #define opad_HeAdcTest_size                      329
