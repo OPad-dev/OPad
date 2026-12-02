@@ -38,7 +38,7 @@ sed -e "s|@VERSION@|${VERSION}|g" -e "s|@PKGVER@|${PKGVER}|g" \
 cp "${INSTALL}" "${OUT}/opad-bin.install"
 
 # What makepkg --printsrcinfo writes for this PKGBUILD
-URL="https://github.com/OPad-dev/OPad"
+URL="https://github.com/${GITHUB_REPOSITORY:-OPad-dev/OPad}"
 cat > "${OUT}/.SRCINFO" <<EOF
 pkgbase = opad-bin
 	pkgdesc = Low-latency ESP32-S3 keypad manager, telemetry HUD, and tray applet for OPad (release binaries)

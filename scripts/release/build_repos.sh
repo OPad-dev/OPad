@@ -28,7 +28,9 @@ set -euo pipefail
 
 OUT="$1"; shift
 : "${GPG_KEY_ID:?set GPG_KEY_ID to the signing key}"
-BASE_URL="${BASE_URL:-https://opad-dev.github.io/OPad}"
+# The repositories sit beside the update feed: a fork's OPAD_FEED_BASE
+BASE_URL="${BASE_URL:-${OPAD_FEED_BASE:-https://updates.opad.dev}}"
+BASE_URL="${BASE_URL%/}"
 
 for tool in apt-ftparchive createrepo_c gpg; do
     command -v "$tool" >/dev/null || { echo "ERROR: $tool is required" >&2; exit 1; }

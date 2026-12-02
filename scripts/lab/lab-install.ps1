@@ -53,7 +53,8 @@ param(
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"  # Invoke-WebRequest is slow with it
 . (Join-Path $PSScriptRoot "lab-common.ps1")
-$Repo = "OPad-dev/OPad"
+# The repository the workflow runs for: a fork tests its own releases
+$Repo = if ($env:GITHUB_REPOSITORY) { $env:GITHUB_REPOSITORY } else { "OPad-dev/OPad" }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path

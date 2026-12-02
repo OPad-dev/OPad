@@ -10,8 +10,10 @@
 #                                      run again (--force runs it anyway)
 #
 # Logs: <git dir>/lab-ci/<sha>/{linux,windows}.log
-# Environment: OPAD_LAB_HOST (default opad@192.168.0.150),
-#              OPAD_LAB_CI_PORT (the VM's SSH port forward, default 2260)
+# Environment: OPAD_LAB_HOST (user@host of the lab's mini PC; required),
+#              OPAD_LAB_CI_PORT (the VM's SSH port forward, default 2260).
+#              Both can be kept in ~/.config/opad-lab.env, which is read
+#              first and never committed.
 set -euo pipefail
 
 force=0
@@ -24,7 +26,9 @@ for a in "$@"; do
     esac
 done
 
-LAB_HOST="${OPAD_LAB_HOST:-opad@192.168.0.150}"
+# shellcheck disable=SC1091
+[ -f "$HOME/.config/opad-lab.env" ] && . "$HOME/.config/opad-lab.env"
+LAB_HOST="${OPAD_LAB_HOST:?set OPAD_LAB_HOST (user@host of the lab), e.g. in ~/.config/opad-lab.env}"
 VM_PORT="${OPAD_LAB_CI_PORT:-2260}"
 VM=ci-linux
 VBOX='C:\Program Files\Oracle\VirtualBox\VBoxManage.exe'

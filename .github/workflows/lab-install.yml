@@ -78,10 +78,12 @@ jobs:
       - name: Download the deployed feed
         if: ${{ inputs.deployed_feed }}
         shell: powershell
+        env:
+          FEED_BASE: ${{ vars.OPAD_FEED_BASE || 'https://updates.opad.dev/' }}
         run: |
           New-Item -ItemType Directory -Force lab-feed | Out-Null
           foreach ($f in "beta.json", "beta.json.minisig", "beta.json.release.minisig") {
-              Invoke-WebRequest -UseBasicParsing -OutFile "lab-feed\$f" "https://updates.opad.dev/$f"
+              Invoke-WebRequest -UseBasicParsing -OutFile "lab-feed\$f" "$($env:FEED_BASE.TrimEnd('/'))/$f"
           }
 
       - name: Unpack the feed

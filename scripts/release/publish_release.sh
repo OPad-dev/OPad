@@ -63,7 +63,7 @@ ${body}"
         body="${body}
 
 ---
-[Code signing policy](https://github.com/OPad-dev/OPad#code-signing-policy) · [Privacy](https://github.com/OPad-dev/OPad#privacy)"
+[Code signing policy](https://github.com/${GITHUB_REPOSITORY:-OPad-dev/OPad}#code-signing-policy) · [Privacy](https://github.com/${GITHUB_REPOSITORY:-OPad-dev/OPad}#privacy)"
     fi
     gh release edit "${TAG}" --notes "${body}"
 fi
