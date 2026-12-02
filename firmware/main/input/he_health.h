@@ -14,6 +14,11 @@
  *    as an ADC stall.
  * 4. Module absence: both keys faulted for HE_ABSENT_US indicates module removed.
  * 5. Back-off reset: 1 second of continuous healthy ADC operation resets back-off.
+ * 6. A late check: time a check comes later than HE_CHECK_US after the last
+ *    is time he_task did not run, and then the sampler may not have either
+ *    (a flash write stops the whole chip). That time is taken out of every
+ *    reading's age, so only silence he_task was awake for makes a stall or a
+ *    key fault.
  *
  * Pure C, no ESP-IDF/FreeRTOS, fully host-tested.
  */
@@ -26,17 +31,21 @@
 extern "C" {
 #endif
 
-// A flash write stops the sampler for up to 65 ms and is not taken for a
-// stall (40 of 40 on a pad, 2026-11-30, scripts/he_stall_test.py): the sampler
-// runs before he_task checks. Not yet stressed with display and USB load
-// (OPEN G).
+// A flash write stops the sampler and he_task alike for up to 65 ms. Which
+// of the two runs first after it is not fixed (same core, same priority), and
+// when he_task did, it took the pause for a stall: 2 of 40 on a pad,
+// 2026-12-02, scripts/he_stall_test.py. Hence decision 6 above. Not yet
+// stressed with display and USB load (OPEN G).
 #define HE_STALL_US               5000
+// he_task checks this often (he_backend.c)
+#define HE_CHECK_US               2000
 #define HE_RESTART_BACKOFF_MIN_US 10000
 #define HE_RESTART_BACKOFF_MAX_US 1000000
 #define HE_ABSENT_US              100000
 #define HE_HEALTHY_RESET_US       1000000
 
 typedef struct {
+    int64_t last_check_us;           // the previous he_health_check
     int64_t last_frame_us;
     uint8_t keys;                    // keys watched: 2 after he_health_init, 3 on the pad
     int64_t last_valid_us[HE_KEYS_MAX];

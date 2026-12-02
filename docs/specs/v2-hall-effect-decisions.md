@@ -280,7 +280,7 @@ does it itself only when no app is there.
 | D | Top reset region | as A | as A |
 | E | Host-visible latency, missed sub-poll taps | MX ~70 µs edge → submit | USB capture on the host |
 | F | USB-only recovery details | A/B OTA with rollback until USB configures (`app_main.c`), 16 MB flash with ~11.9 MiB past the last partition (`partitions.csv`) | separate proposal before any partition change |
-| G | ADC stall watchdog timeout | 5 ms in use (`HE_STALL_US`). A flash write stops the sampler for up to 65 ms and is not taken for a stall: 40 of 40 pauses on a pad (2026-11-30, `scripts/he_stall_test.py`, HE-CAL-15), since the sampler runs before `he_task` checks. Keys are not read during the pause; writes happen only in IDLE | stress with display and USB |
+| G | ADC stall watchdog timeout | 5 ms in use (`HE_STALL_US`). A flash write stops the sampler and `he_task` for up to 65 ms. The two have the same priority on the same core, so either may run first afterwards; when `he_task` did, it declared a stall and released the keys: 0 of 40 pauses on 2026-11-30, 2 of 40 on 2026-12-02 (`scripts/he_stall_test.py`, HE-CAL-15). Since then a late check counts one check period of silence (`he_health_check`): 0 of 120. Keys are not read during the pause; writes happen only in IDLE | stress with display and USB |
 
 ## HE debug firmware (owner, 2026-10-22)
 

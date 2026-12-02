@@ -56,7 +56,7 @@ static const char *TAG = "he";
 _Static_assert(HE_CAL_PERIOD_US % HE_SPI_FRAME_US == 0, "the frame period must divide calibration's");
 #define HE_CAL_EVERY (HE_CAL_PERIOD_US / HE_SPI_FRAME_US)
 
-#define HE_CHECK_TICKS (pdMS_TO_TICKS(2) ? pdMS_TO_TICKS(2) : 1)
+#define HE_CHECK_TICKS (pdMS_TO_TICKS(HE_CHECK_US / 1000) ? pdMS_TO_TICKS(HE_CHECK_US / 1000) : 1)
 
 /*
  * Until the stored settings are applied, the factory defaults

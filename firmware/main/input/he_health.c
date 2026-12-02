@@ -7,6 +7,7 @@ void he_health_init(he_health_t *h, int64_t now)
     if (h == NULL) {
         return;
     }
+    h->last_check_us = now;
     h->last_frame_us = now;
     h->keys = 2;
     for (int k = 0; k < HE_KEYS_MAX; k++) {
@@ -32,10 +33,20 @@ void he_health_resync(he_health_t *h, int64_t now)
     if (h == NULL) {
         return;
     }
+    h->last_check_us = now;
     h->last_frame_us = now;
     for (int k = 0; k < h->keys; k++) {
         h->last_valid_us[k] = now;
         h->key_faulted[k] = false;
+    }
+}
+
+// A reading `late` younger, never from the future
+static void forgive(int64_t *stamp, int64_t late, int64_t now)
+{
+    *stamp += late;
+    if (*stamp > now) {
+        *stamp = now;
     }
 }
 
@@ -44,6 +55,21 @@ he_health_check_result_t he_health_check(he_health_t *h, int64_t now)
     he_health_check_result_t res = {0};
     if (h == NULL) {
         return res;
+    }
+    // The time this check is late, this task did not run: the chip was paused
+    // (a flash write, up to 65 ms) or something kept the CPU. The sampler may
+    // not have run either, and may only run after this check, so that time
+    // says nothing about the ADC. Each check counts one period of silence at
+    // most: a dead ADC is still found in three checks, however late they come.
+    int64_t late = now - h->last_check_us - HE_CHECK_US;
+    h->last_check_us = now;
+    if (late > 0) {
+        forgive(&h->last_frame_us, late, now);
+        for (int k = 0; k < h->keys; k++) {
+            if (!h->key_faulted[k]) {  // a faulted key stays so until it reads again
+                forgive(&h->last_valid_us[k], late, now);
+            }
+        }
     }
     if (now - h->last_frame_us > HE_STALL_US) {
         res.adc_stalled = true;

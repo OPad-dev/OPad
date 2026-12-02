@@ -24,6 +24,10 @@ static void test_stall_detection(void)
     assert(!res.key_fault_started[0] && !res.key_fault_started[1]);
     assert(!h.key_faulted[0] && !h.key_faulted[1]);
 
+    // No more frames; he_task keeps checking every HE_CHECK_US
+    assert(!he_health_check(&h, 4000).adc_stalled);
+    assert(!he_health_check(&h, 6000).adc_stalled);
+
     // Advance to 2000 + 5000 = 7000 us (exactly HE_STALL_US: not yet stalled)
     res = he_health_check(&h, 7000);
     assert(!res.adc_stalled);
@@ -60,6 +64,10 @@ static void test_single_key_fault_and_recovery(void)
         he_health_record_valid(&h, 0, t);
         // key 1 has no valid readings
     }
+
+    // he_task checked on time all along
+    assert(!he_health_check(&h, 3000).key_fault_started[1]);
+    assert(!he_health_check(&h, 5000).key_fault_started[1]);
 
     // At t=6000, 5000 us elapsed since key 1 last valid
     he_health_check_result_t res = he_health_check(&h, 6000);
@@ -219,11 +227,112 @@ static void test_probe_pause_not_counted_as_stall(void)
 
     // When check_health runs immediately after probe done:
     // - The pause is NOT counted as an ADC stall (now - last_frame_us <= HE_STALL_US)
-    // - Keys are faulted because no conversions occurred during the 20 ms pause
+    // - Nor as key faults: he_task made no check during the pause, so the
+    //   keys' readings are not held to be older than one check period
+    //   (serve_probe released the keys itself before pausing)
     he_health_check_result_t res = he_health_check(&h, pause_end + 100);
+    assert(!res.adc_stalled);
+    assert(!res.key_fault_started[0] && !res.key_fault_started[1]);
+
+    // Frames come back but the keys never read again: faulted once he_task
+    // has been awake for HE_STALL_US of it (the late check counted 2 ms)
+    he_health_record_frame(&h, pause_end + 2100);
+    res = he_health_check(&h, pause_end + 2100);
+    assert(!res.key_fault_started[0] && !res.key_fault_started[1]);
+    he_health_record_frame(&h, pause_end + 4100);
+    res = he_health_check(&h, pause_end + 4100);
     assert(!res.adc_stalled);
     assert(res.key_fault_started[0] && res.key_fault_started[1]);
     assert(h.key_faulted[0] && h.key_faulted[1]);
+}
+
+// A flash write stops the whole chip, he_task and the sampler alike, for up to
+// 65 ms. he_task may be the first to run after it: it must not take its own
+// absence for a dead ADC (2 stalls in 40 such pauses on a pad, 2026-12-02).
+static void test_chip_pause_is_not_a_stall(void)
+{
+    he_health_t h;
+    he_health_init(&h, 1000);
+    he_health_set_keys(&h, 3);
+    h.adc_ok = true;
+
+    // Healthy up to t=10000: frames every 50 us, a check every 2 ms
+    int64_t t = 1000;
+    for (; t <= 10000; t += 50) {
+        he_health_record_frame(&h, t);
+        for (int k = 0; k < 3; k++) {
+            he_health_record_valid(&h, k, t);
+        }
+        if ((t - 1000) % HE_CHECK_US == 0) {
+            he_health_check_result_t r = he_health_check(&h, t);
+            assert(!r.adc_stalled);
+        }
+    }
+
+    // The chip stops for 65 ms right after a check; he_task runs first
+    int64_t back = 10000 + 65000;
+    he_health_check_result_t res = he_health_check(&h, back);
+    assert(!res.adc_stalled);
+    for (int k = 0; k < 3; k++) {
+        assert(!res.key_fault_started[k] && !h.key_faulted[k]);
+    }
+    // ... even if it is woken again before the sampler got to run
+    res = he_health_check(&h, back + 10);
+    assert(!res.adc_stalled && !res.key_fault_started[0]);
+
+    // The sampler runs, and all is as before
+    he_health_record_frame(&h, back + 60);
+    for (int k = 0; k < 3; k++) {
+        he_health_record_valid(&h, k, back + 60);
+    }
+    res = he_health_check(&h, back + 2000);
+    assert(!res.adc_stalled && !res.key_fault_started[0]);
+
+    // The same pause, and this time the ADC really is dead after it: found
+    // within three checks
+    he_health_record_frame(&h, back + 2000);
+    int64_t back2 = back + 2000 + 65000;
+    assert(!he_health_check(&h, back2).adc_stalled);
+    assert(!he_health_check(&h, back2 + 2000).adc_stalled);
+    assert(he_health_check(&h, back2 + 4000).adc_stalled);
+}
+
+// A he_task that is kept from running on time still finds a dead ADC: every
+// check counts one period of silence, however late it comes
+static void test_late_checks_still_find_a_dead_adc(void)
+{
+    he_health_t h;
+    he_health_init(&h, 1000);
+    h.adc_ok = true;
+    he_health_record_frame(&h, 1000);
+
+    assert(!he_health_check(&h, 11000).adc_stalled);  // 10 ms late: 2 ms counted
+    assert(!he_health_check(&h, 21000).adc_stalled);  // 4 ms
+    assert(he_health_check(&h, 31000).adc_stalled);   // 6 ms > HE_STALL_US
+}
+
+// A key that already has no readings is not excused by a pause
+static void test_pause_does_not_clear_a_faulted_key(void)
+{
+    he_health_t h;
+    he_health_init(&h, 1000);
+    h.adc_ok = true;
+
+    // Key 1 never reads; key 0 and the frames are fine
+    int64_t t = 1000;
+    for (; t <= 9000; t += 250) {
+        he_health_record_frame(&h, t);
+        he_health_record_valid(&h, 0, t);
+        if ((t - 1000) % HE_CHECK_US == 0) {
+            he_health_check(&h, t);
+        }
+    }
+    assert(h.key_faulted[1] && !h.key_faulted[0]);
+
+    he_health_check_result_t res = he_health_check(&h, 9000 + 65000);
+    assert(!res.adc_stalled);
+    assert(h.key_faulted[1] && !res.key_fault_cleared[1]);
+    assert(!h.key_faulted[0] && !res.key_fault_started[0]);
 }
 
 static void test_keys_absent(void)
@@ -271,6 +380,15 @@ int main(void)
 
     printf("Running test_probe_pause_not_counted_as_stall...\n");
     test_probe_pause_not_counted_as_stall();
+
+    printf("Running test_chip_pause_is_not_a_stall...\n");
+    test_chip_pause_is_not_a_stall();
+
+    printf("Running test_late_checks_still_find_a_dead_adc...\n");
+    test_late_checks_still_find_a_dead_adc();
+
+    printf("Running test_pause_does_not_clear_a_faulted_key...\n");
+    test_pause_does_not_clear_a_faulted_key();
 
     printf("Running test_keys_absent...\n");
     test_keys_absent();
