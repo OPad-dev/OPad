@@ -430,7 +430,11 @@ mod tests {
         assert!(!free.is_empty());
         for k in &free {
             assert!(osu_shortcut(k.0, 0).is_none());
-            assert_ne!(k.0, usage::F24, "the pad's Alt mask key");
+            assert_ne!(
+                k.0,
+                crate::pad_contract::ALT_MASK_KEY,
+                "the pad's Alt mask key"
+            );
             assert!((usage::F13..=usage::F24).contains(&k.0));
         }
         if cfg!(target_os = "linux") {

@@ -510,6 +510,30 @@ pub fn all_sources() -> Vec<SourceInfo> {
 mod tests {
     use super::*;
 
+    /// The limits are the pad's own (ui_core.h), so a layout this app
+    /// accepts fits the pad
+    #[test]
+    fn limits_match_the_firmware() {
+        const SRC: &str = include_str!("../../../../firmware/main/ui/core/ui_core.h");
+        let define = |name: &str| -> usize {
+            let prefix = format!("#define {name} ");
+            let line = SRC
+                .lines()
+                .find(|l| l.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("ui_core.h defines {name}"));
+            line[prefix.len()..]
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(MAX_WIDGETS, define("UI_MAX_WIDGETS"));
+        // The C sizes include the NUL
+        assert_eq!(LABEL_MAX_BYTES + 1, define("UI_LABEL_MAX"));
+        assert_eq!(SUFFIX_MAX_BYTES + 1, define("UI_SUFFIX_MAX"));
+    }
+
     /// D8-15: the pad's strings are C strings; a NUL inside one would cut it
     /// short there without a word, so it is refused
     #[test]

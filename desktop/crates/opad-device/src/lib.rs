@@ -5,8 +5,9 @@ use bytes::BytesMut;
 use chrono::{Datelike, Local, Timelike};
 use opad_layout::{Layout, Screen};
 use opad_model::board_test::{BoardTestReport, HeAdcChannel, HeAdcReport, HeAdcSpeed, InputModule};
+use opad_model::pad_contract::{self as contract, HeWireFields};
 use opad_model::ui_source::SourceValue;
-use opad_model::{CounterState, DeviceConfig, DeviceInfo, SwipeAction};
+use opad_model::{CounterState, DeviceConfig, DeviceInfo, HeKeyConfig, SwipeAction};
 pub use opad_protocol::proto;
 use opad_protocol::proto::{host_to_device, DeviceToHost, HostToDevice};
 use opad_protocol::{decode_device_message_framed, encode_host_message_as, Framing};
@@ -24,10 +25,10 @@ use tracing::{debug, info, warn};
 /// The only VID OPad firmware has used: 303a:8415 today, 303a:4001 on the
 /// release candidates (firmware/main/usb/usb_descriptors.c). Discovery goes
 /// by the strings, not the PID, so both connect.
-pub const ESPRESSIF_VID: u16 = 0x303A;
+pub const ESPRESSIF_VID: u16 = opad_model::pad_contract::usb::VID;
 pub use opad_model::{canonical_device_id, DEVICE_ID_PREFIX};
 /// USB PID of the ESP32-S3 ROM download bootloader (USB-Serial-JTAG)
-pub const ESP_ROM_BOOTLOADER_PID: u16 = 0x1001;
+pub const ESP_ROM_BOOTLOADER_PID: u16 = opad_model::pad_contract::usb::ROM_BOOTLOADER_PID;
 
 #[derive(Debug, Error)]
 pub enum DeviceError {
@@ -1263,92 +1264,88 @@ fn fit_nanopb_string(s: &str, max_size: usize) -> String {
     s[..end].to_string()
 }
 
-/// The config a HelloAck or ConfigAck reports. The pad does not store the tosu
-/// endpoint, so it is the default here.
+/// A Hall Effect key's settings as the pad reports them
+fn he_key_from(k: &proto::HeKeySettings) -> HeKeyConfig {
+    HeKeyConfig::from_wire(HeWireFields {
+        actuation: k.actuation,
+        release_hyst: k.release_hyst,
+        top_reset: k.top_reset,
+        rt_press: k.rt_press,
+        rt_release: k.rt_release,
+        bottom_dead_zone: k.bottom_dead_zone,
+        rt_mode: k.rt_mode as u32,
+        allow_below_noise_floor: k.allow_below_noise_floor,
+    })
+}
+
+/// What a SetConfig carries for a Hall Effect key
+fn he_key_to(k: &HeKeyConfig) -> proto::HeKeySettings {
+    let f = k.to_wire();
+    proto::HeKeySettings {
+        actuation: f.actuation,
+        release_hyst: f.release_hyst,
+        top_reset: f.top_reset,
+        rt_press: f.rt_press,
+        rt_release: f.rt_release,
+        bottom_dead_zone: f.bottom_dead_zone,
+        rt_mode: f.rt_mode as i32,
+        allow_below_noise_floor: f.allow_below_noise_floor,
+    }
+}
+
+/// The config a HelloAck or ConfigAck reports. What older firmware leaves
+/// out reads as the defaults `opad_model::pad_contract` names. The pad does
+/// not store the tosu endpoint or the result animations, so they are the
+/// defaults here; the daemon puts the PC's own back (runtime.rs
+/// DeviceConnected).
 fn device_config_from(c: &proto::ConfigPayload) -> DeviceConfig {
     DeviceConfig {
-        // Absent from firmware predating key 3: the defaults
-        key3_hid_usage: c
-            .key3_hid_usage
-            .unwrap_or(opad_model::DEFAULT_KEY3_HID_USAGE),
-        key3_he: c.key3_he.as_ref().map(|k| opad_model::HeKeyConfig {
-            actuation: k.actuation,
-            release_hyst: k.release_hyst,
-            top_reset: k.top_reset,
-            rt_press: k.rt_press,
-            rt_release: k.rt_release,
-            bottom_dead_zone: k.bottom_dead_zone.unwrap_or(0),
-            rt_mode: opad_model::HeRtMode::from_wire(k.rt_mode as u32).unwrap_or_default(),
-            allow_below_noise_floor: k.allow_below_noise_floor.unwrap_or(false),
-        }),
-        game_keys: c
-            .game_keys
-            .filter(|&g| g != 0)
-            .unwrap_or(opad_model::DEFAULT_GAME_KEYS),
         key1_hid_usage: c.key1_hid_usage,
         key2_hid_usage: c.key2_hid_usage,
         debounce_us: c.debounce_us,
         brightness: c.brightness,
         display_sleep_seconds: c.display_sleep_seconds,
         gameplay_display_hz: c.gameplay_display_hz,
-        tosu_endpoint: opad_model::DeviceConfig::default().tosu_endpoint,
-        // 0 from firmware without configurable pins, which uses the defaults
-        key1_gpio: if c.key1_gpio == 0 {
-            opad_model::DEFAULT_KEY1_GPIO
-        } else {
-            c.key1_gpio
-        },
-        key2_gpio: if c.key2_gpio == 0 {
-            opad_model::DEFAULT_KEY2_GPIO
-        } else {
-            c.key2_gpio
-        },
-        // 0 from firmware without swipes: the defaults, which is what the host
-        // sends it anyway (and it ignores)
-        swipe_left_action: SwipeAction::from_wire(c.swipe_left_action as u32)
-            .unwrap_or(opad_model::DEFAULT_SWIPE_LEFT),
-        swipe_right_action: SwipeAction::from_wire(c.swipe_right_action as u32)
-            .unwrap_or(opad_model::DEFAULT_SWIPE_RIGHT),
+        tosu_endpoint: DeviceConfig::default().tosu_endpoint,
+        key1_gpio: contract::key_gpio_from_wire(c.key1_gpio, contract::DEFAULT_KEY1_GPIO),
+        key2_gpio: contract::key_gpio_from_wire(c.key2_gpio, contract::DEFAULT_KEY2_GPIO),
+        swipe_left_action: SwipeAction::from_wire_or(
+            c.swipe_left_action as u32,
+            contract::DEFAULT_SWIPE_LEFT,
+        ),
+        swipe_right_action: SwipeAction::from_wire_or(
+            c.swipe_right_action as u32,
+            contract::DEFAULT_SWIPE_RIGHT,
+        ),
         swipe_left_key: c.swipe_left_key,
         swipe_right_key: c.swipe_right_key,
-        swipe_up_action: SwipeAction::from_wire(c.swipe_up_action as u32)
-            .unwrap_or(opad_model::DEFAULT_SWIPE_UP),
-        swipe_down_action: SwipeAction::from_wire(c.swipe_down_action as u32)
-            .unwrap_or(opad_model::DEFAULT_SWIPE_DOWN),
+        swipe_up_action: SwipeAction::from_wire_or(
+            c.swipe_up_action as u32,
+            contract::DEFAULT_SWIPE_UP,
+        ),
+        swipe_down_action: SwipeAction::from_wire_or(
+            c.swipe_down_action as u32,
+            contract::DEFAULT_SWIPE_DOWN,
+        ),
         swipe_up_key: c.swipe_up_key,
         swipe_down_key: c.swipe_down_key,
         swipe_up_modifiers: c.swipe_up_modifiers,
         swipe_down_modifiers: c.swipe_down_modifiers,
         swipe_left_modifiers: c.swipe_left_modifiers,
         swipe_right_modifiers: c.swipe_right_modifiers,
-        // Not on the pad: the PC keeps its own (runtime.rs DeviceConnected)
         result_animations: Default::default(),
-        key1_he: c.key1_he.as_ref().map(|k| opad_model::HeKeyConfig {
-            actuation: k.actuation,
-            release_hyst: k.release_hyst,
-            top_reset: k.top_reset,
-            rt_press: k.rt_press,
-            rt_release: k.rt_release,
-            bottom_dead_zone: k.bottom_dead_zone.unwrap_or(0),
-            rt_mode: opad_model::HeRtMode::from_wire(k.rt_mode as u32).unwrap_or_default(),
-            allow_below_noise_floor: k.allow_below_noise_floor.unwrap_or(false),
-        }),
-        key2_he: c.key2_he.as_ref().map(|k| opad_model::HeKeyConfig {
-            actuation: k.actuation,
-            release_hyst: k.release_hyst,
-            top_reset: k.top_reset,
-            rt_press: k.rt_press,
-            rt_release: k.rt_release,
-            bottom_dead_zone: k.bottom_dead_zone.unwrap_or(0),
-            rt_mode: opad_model::HeRtMode::from_wire(k.rt_mode as u32).unwrap_or_default(),
-            allow_below_noise_floor: k.allow_below_noise_floor.unwrap_or(false),
-        }),
+        key1_he: c.key1_he.as_ref().map(he_key_from),
+        key2_he: c.key2_he.as_ref().map(he_key_from),
+        key3_hid_usage: contract::key3_hid_usage_from_wire(c.key3_hid_usage),
+        key3_he: c.key3_he.as_ref().map(he_key_from),
+        game_keys: contract::game_keys_from_wire(c.game_keys),
     }
 }
 
 /// The ConfigPayload a SetConfig carries for `config`. A swipe action or
 /// rapid trigger mode this app does not know (set by newer firmware) goes as
 /// 0, "keep current", so saving never replaces it with this app's default.
+/// Firmware without swipes or key 3 skips those fields.
 fn config_payload(config: &DeviceConfig) -> proto::ConfigPayload {
     proto::ConfigPayload {
         key1_hid_usage: config.key1_hid_usage,
@@ -1361,7 +1358,6 @@ fn config_payload(config: &DeviceConfig) -> proto::ConfigPayload {
         press_color_rgb: 0,
         key1_gpio: config.key1_gpio,
         key2_gpio: config.key2_gpio,
-        // Firmware without swipes skips these fields
         swipe_left_action: config.swipe_left_action.to_wire() as i32,
         swipe_right_action: config.swipe_right_action.to_wire() as i32,
         swipe_left_key: config.swipe_left_key,
@@ -1374,38 +1370,10 @@ fn config_payload(config: &DeviceConfig) -> proto::ConfigPayload {
         swipe_down_modifiers: config.swipe_down_modifiers,
         swipe_left_modifiers: config.swipe_left_modifiers,
         swipe_right_modifiers: config.swipe_right_modifiers,
-        key1_he: config.key1_he.map(|k| proto::HeKeySettings {
-            actuation: k.actuation,
-            release_hyst: k.release_hyst,
-            top_reset: k.top_reset,
-            rt_press: k.rt_press,
-            rt_release: k.rt_release,
-            bottom_dead_zone: Some(k.bottom_dead_zone),
-            rt_mode: k.rt_mode.to_wire() as i32,
-            allow_below_noise_floor: Some(k.allow_below_noise_floor),
-        }),
-        key2_he: config.key2_he.map(|k| proto::HeKeySettings {
-            actuation: k.actuation,
-            release_hyst: k.release_hyst,
-            top_reset: k.top_reset,
-            rt_press: k.rt_press,
-            rt_release: k.rt_release,
-            bottom_dead_zone: Some(k.bottom_dead_zone),
-            rt_mode: k.rt_mode.to_wire() as i32,
-            allow_below_noise_floor: Some(k.allow_below_noise_floor),
-        }),
-        // Firmware predating key 3 ignores these three
+        key1_he: config.key1_he.as_ref().map(he_key_to),
+        key2_he: config.key2_he.as_ref().map(he_key_to),
         key3_hid_usage: Some(config.key3_hid_usage),
-        key3_he: config.key3_he.map(|k| proto::HeKeySettings {
-            actuation: k.actuation,
-            release_hyst: k.release_hyst,
-            top_reset: k.top_reset,
-            rt_press: k.rt_press,
-            rt_release: k.rt_release,
-            bottom_dead_zone: Some(k.bottom_dead_zone),
-            rt_mode: k.rt_mode.to_wire() as i32,
-            allow_below_noise_floor: Some(k.allow_below_noise_floor),
-        }),
+        key3_he: config.key3_he.as_ref().map(he_key_to),
         game_keys: Some(config.game_keys),
     }
 }
@@ -2765,6 +2733,112 @@ mod tests {
         original.encode(&mut buf).unwrap();
         let decoded = proto::HeKeySettings::decode(&buf[..]).unwrap();
         assert_eq!(decoded.bottom_dead_zone, Some(0));
+    }
+
+    /// What a pad reports comes back unchanged when the app saves it: every
+    /// field set to something other than its default, including a swipe
+    /// action and a rapid trigger mode this app does not know (those go back
+    /// as 0, "keep current")
+    #[test]
+    fn pad_config_survives_read_then_write() {
+        let he = |n: u32, rt_mode: i32| proto::HeKeySettings {
+            actuation: 400 + n,
+            release_hyst: 50 + n,
+            top_reset: 60 + n,
+            rt_press: 70 + n,
+            rt_release: 80 + n,
+            bottom_dead_zone: Some(5 + n),
+            rt_mode,
+            allow_below_noise_floor: Some(true),
+        };
+        let reported = proto::ConfigPayload {
+            key1_hid_usage: 0x04,
+            key2_hid_usage: 0x05,
+            debounce_us: 1500,
+            brightness: 40,
+            display_sleep_seconds: 30,
+            gameplay_display_hz: 20,
+            #[allow(deprecated)]
+            press_color_rgb: 0,
+            key1_gpio: 2,
+            key2_gpio: 4,
+            swipe_left_action: SwipeAction::Key.stored() as i32,
+            swipe_right_action: SwipeAction::Mute.stored() as i32,
+            swipe_left_key: 0x3A,
+            swipe_right_key: 0x3B,
+            swipe_up_action: 99,
+            swipe_down_action: SwipeAction::PlayPause.stored() as i32,
+            swipe_up_key: 0x3C,
+            swipe_down_key: 0x3D,
+            swipe_up_modifiers: 0x01,
+            swipe_down_modifiers: 0x02,
+            swipe_left_modifiers: 0x04,
+            swipe_right_modifiers: 0x08,
+            key1_he: Some(he(1, proto::HeRtMode::Normal as i32)),
+            key2_he: Some(he(2, proto::HeRtMode::Continuous as i32)),
+            key3_hid_usage: Some(0x07),
+            key3_he: Some(he(3, 42)),
+            game_keys: Some(0b101),
+        };
+        let written = crate::config_payload(&device_config_from(&reported));
+        let expected = proto::ConfigPayload {
+            swipe_up_action: 0,
+            key3_he: Some(he(3, 0)),
+            ..reported
+        };
+        assert_eq!(written, expected);
+    }
+
+    /// The model's wire numbers are opad.proto's
+    #[test]
+    fn model_enums_match_the_proto() {
+        use opad_model::{HeCalError as E, HeCalStage as S, HeRtMode as R};
+        use proto::{HeCalError as PE, HeCalStage as PS, HeRtMode as PR, SwipeAction as PA};
+        for (model, wire) in [
+            (SwipeAction::None, PA::None),
+            (SwipeAction::PrevTrack, PA::PrevTrack),
+            (SwipeAction::NextTrack, PA::NextTrack),
+            (SwipeAction::PlayPause, PA::PlayPause),
+            (SwipeAction::Mute, PA::Mute),
+            (SwipeAction::Key, PA::Key),
+            (SwipeAction::VolumeUp, PA::VolumeUp),
+            (SwipeAction::VolumeDown, PA::VolumeDown),
+        ] {
+            assert_eq!(model.to_wire(), wire as u32, "{model:?}");
+            assert_eq!(SwipeAction::from_wire(wire as u32), Some(model));
+        }
+        for (model, wire) in [
+            (R::Off, PR::Off),
+            (R::Normal, PR::Normal),
+            (R::Continuous, PR::Continuous),
+        ] {
+            assert_eq!(model.to_wire(), wire as u32, "{model:?}");
+        }
+        for (model, wire) in [
+            (S::None, PS::None),
+            (S::Rest, PS::Rest),
+            (S::Key1, PS::Key1),
+            (S::Key2, PS::Key2),
+            (S::Success, PS::Success),
+            (S::Failed, PS::Failed),
+            (S::Key3, PS::Key3),
+        ] {
+            assert_eq!(S::from_wire(wire as u32), model, "{wire:?}");
+        }
+        for (model, wire) in [
+            (E::None, PE::None),
+            (E::RestNotStill, PE::RestNotStill),
+            (E::RestOutOfRange, PE::RestOutOfRange),
+            (E::RestPressed, PE::RestPressed),
+            (E::SignalNotRising, PE::SignalNotRising),
+            (E::SpanTooSmall, PE::SpanTooSmall),
+            (E::PeaksInconsistent, PE::PeaksInconsistent),
+            (E::TooFewPeaks, PE::TooFewPeaks),
+            (E::TooManyPeaks, PE::TooManyPeaks),
+            (E::Timeout, PE::Timeout),
+        ] {
+            assert_eq!(E::from_wire(wire as u32), model, "{wire:?}");
+        }
     }
 
     #[test]

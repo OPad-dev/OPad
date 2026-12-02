@@ -36,7 +36,7 @@ Un deslizamiento recorre al menos 30 píxeles, principalmente a lo largo de un e
 | Abajo | `Volume down` | Lo mismo, hacia abajo. |
 | Izquierda | `Previous track` | La tecla multimedia Previous Track. |
 | Derecha | `Next track` | La tecla multimedia Next Track. |
-<!-- src: /desktop/crates/opad-model/src/lib.rs#DEFAULT_SWIPE_UP --> <!-- src: /firmware/main/input/touch_retry.c#s_swipe_actions --> <!-- src: /firmware/main/input/touch_retry.c#run_swipe_action -->
+<!-- src: /desktop/crates/opad-model/src/pad_contract.rs#DEFAULT_SWIPE_UP --> <!-- src: /firmware/main/input/touch_retry.c#s_swipe_actions --> <!-- src: /firmware/main/input/touch_retry.c#run_swipe_action -->
 
 "osu! está activo" significa: <!-- src: /desktop/daemon/src/osu_window.rs -->
 

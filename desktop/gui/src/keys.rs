@@ -1126,7 +1126,7 @@ fn advanced(app: &App) -> Element<'_, Message> {
                         Space::new().width(Length::Fill),
                         text(format!("{:.1} ms", app.debounce as f32 / 1000.0)).size(14)
                     ],
-                    slider(500..=20000, app.debounce, Message::Debounce).step(500u32),
+                    slider(opad_model::DEBOUNCE_US_RANGE, app.debounce, Message::Debounce).step(500u32),
                     help("A switch's contacts bounce as they close: changes this soon after one are ignored."),
                 ]
                 .spacing(8),

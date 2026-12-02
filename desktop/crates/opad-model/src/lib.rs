@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub mod board_test;
 pub mod diag;
 pub mod log;
+pub mod pad_contract;
 pub mod paths;
 pub mod result_anim;
 pub mod swipe;
@@ -12,6 +13,12 @@ pub mod tosu_source;
 pub mod ui_source;
 
 pub use log::{LogEntry, LogLevel, LogSource};
+pub use pad_contract::{
+    valid_game_keys, valid_hid_usage, BRIGHTNESS_RANGE, DEBOUNCE_US_RANGE, DEFAULT_GAME_KEYS,
+    DEFAULT_KEY1_GPIO, DEFAULT_KEY2_GPIO, DEFAULT_KEY3_HID_USAGE, DEFAULT_SWIPE_DOWN,
+    DEFAULT_SWIPE_LEFT, DEFAULT_SWIPE_RIGHT, DEFAULT_SWIPE_UP, DISPLAY_SLEEP_NEVER,
+    DISPLAY_SLEEP_RANGE, GAMEPLAY_HZ_RANGE, HE_PCT_FULL, HID_USAGE_RANGE,
+};
 
 /// Key edge to HID report submit latency, measured on the device
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -224,27 +231,9 @@ pub const KEY_PINS: &[KeyPin] = &[
     },
 ];
 
-pub const DEFAULT_KEY1_GPIO: u32 = 14;
-pub const DEFAULT_KEY2_GPIO: u32 = 9;
-
 pub fn key_pin(gpio: u32) -> Option<KeyPin> {
     KEY_PINS.iter().copied().find(|p| p.gpio == gpio)
 }
-
-/// Key 3's default: 'C', after Z and X
-pub const DEFAULT_KEY3_HID_USAGE: u32 = 0x06;
-/// Keys 1 and 2 count toward totals and the tap rate
-pub const DEFAULT_GAME_KEYS: u32 = 0b011;
-
-/// Screen brightness the pad accepts, in percent
-pub const BRIGHTNESS_RANGE: std::ops::RangeInclusive<u32> = 0..=100;
-/// `display_sleep_seconds` for a screen that never turns off
-pub const DISPLAY_SLEEP_NEVER: u32 = 0;
-/// Screen sleep times the pad accepts besides `DISPLAY_SLEEP_NEVER`, in
-/// seconds (firmware/main/config/config_validate.c)
-pub const DISPLAY_SLEEP_RANGE: std::ops::RangeInclusive<u32> = 10..=86400;
-/// Screen updates per second during a map
-pub const GAMEPLAY_HZ_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
 
 fn default_key3_usage() -> u32 {
     DEFAULT_KEY3_HID_USAGE
@@ -318,44 +307,6 @@ impl SwipeAction {
         SwipeAction::Key,
     ];
 
-    /// What a SetConfig carries: 0, "keep current", for an action this app
-    /// does not know
-    pub fn to_wire(self) -> u32 {
-        match self {
-            SwipeAction::Unknown(_) => 0,
-            known => known.stored(),
-        }
-    }
-
-    /// The pad's own value, as the PC keeps it
-    pub fn stored(self) -> u32 {
-        match self {
-            SwipeAction::None => 1,
-            SwipeAction::PrevTrack => 2,
-            SwipeAction::NextTrack => 3,
-            SwipeAction::PlayPause => 4,
-            SwipeAction::Mute => 5,
-            SwipeAction::Key => 6,
-            SwipeAction::VolumeUp => 7,
-            SwipeAction::VolumeDown => 8,
-            SwipeAction::Unknown(value) => value,
-        }
-    }
-
-    /// `None` for 0 (keep current, or firmware without swipes). A value this
-    /// app has no name for is kept as [`SwipeAction::Unknown`].
-    pub fn from_wire(value: u32) -> Option<SwipeAction> {
-        if value == 0 {
-            return None;
-        }
-        Some(
-            SwipeAction::ALL
-                .into_iter()
-                .find(|a| a.stored() == value)
-                .unwrap_or(SwipeAction::Unknown(value)),
-        )
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             SwipeAction::None => "Nothing",
@@ -377,11 +328,6 @@ impl std::fmt::Display for SwipeAction {
     }
 }
 
-pub const DEFAULT_SWIPE_LEFT: SwipeAction = SwipeAction::PrevTrack;
-pub const DEFAULT_SWIPE_RIGHT: SwipeAction = SwipeAction::NextTrack;
-pub const DEFAULT_SWIPE_UP: SwipeAction = SwipeAction::VolumeUp;
-pub const DEFAULT_SWIPE_DOWN: SwipeAction = SwipeAction::VolumeDown;
-
 fn default_swipe_left() -> SwipeAction {
     DEFAULT_SWIPE_LEFT
 }
@@ -399,7 +345,7 @@ fn default_swipe_down() -> SwipeAction {
 }
 
 fn validate_swipe(side: &str, action: SwipeAction, key: u32) -> Result<(), String> {
-    if key != 0 && !(0x04..=0xE7).contains(&key) {
+    if key != 0 && !valid_hid_usage(key) {
         return Err(format!("Invalid {} swipe key: 0x{:02X}", side, key));
     }
     if action == SwipeAction::Key && key == 0 {
@@ -481,30 +427,6 @@ pub enum HeRtMode {
     Unknown(u32),
 }
 
-impl HeRtMode {
-    /// What a SetConfig carries: 0, "keep current", for a mode this app does
-    /// not know
-    pub fn to_wire(self) -> u32 {
-        match self {
-            HeRtMode::Off => 1,
-            HeRtMode::Normal => 2,
-            HeRtMode::Continuous => 3,
-            HeRtMode::Unknown(_) => 0,
-        }
-    }
-
-    /// `None` for 0 (keep current, or firmware without rapid trigger)
-    pub fn from_wire(value: u32) -> Option<Self> {
-        match value {
-            0 => None,
-            1 => Some(HeRtMode::Off),
-            2 => Some(HeRtMode::Normal),
-            3 => Some(HeRtMode::Continuous),
-            other => Some(HeRtMode::Unknown(other)),
-        }
-    }
-}
-
 /// Per-key Hall Effect settings
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeKeyConfig {
@@ -523,16 +445,7 @@ pub struct HeKeyConfig {
 
 impl Default for HeKeyConfig {
     fn default() -> Self {
-        Self {
-            actuation: 500,
-            release_hyst: 250,
-            top_reset: 250,
-            rt_press: 250,
-            rt_release: 250,
-            bottom_dead_zone: 150,
-            rt_mode: HeRtMode::Off,
-            allow_below_noise_floor: false,
-        }
+        pad_contract::HE_DEFAULTS
     }
 }
 
@@ -573,9 +486,6 @@ pub struct HeEffective {
     pub top_reset_lowered: bool,
 }
 
-/// A Hall Effect setting's full scale: settings are in 0.1 % of the travel
-pub const HE_PCT_FULL: u32 = 1000;
-
 /// `he_params_build` on the host, so the app shows the real press point
 /// before saving. Keep in step with he_params.c (and, for the two older
 /// rules, with the firmware that had them); the test vectors below match
@@ -587,7 +497,10 @@ pub fn he_effective(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -> Op
     let span = (full - rest) as i64;
     let counts = |pct: u32| (span * pct.min(HE_PCT_FULL) as i64 + 500) / HE_PCT_FULL as i64;
     let (floors, legacy, kept) = match rules {
-        HeRules::Legacy => ((32, 32), true, false),
+        HeRules::Legacy => {
+            let legacy = pad_contract::HE_LEGACY_NOISE_FLOOR as i64;
+            ((legacy, legacy), true, false)
+        }
         HeRules::Floors(r, m) => ((r as i64, m as i64), false, false),
         HeRules::ActuationKept(r, m) => ((r as i64, m as i64), false, true),
     };
@@ -851,19 +764,6 @@ pub enum HeCalStage {
 }
 
 impl HeCalStage {
-    pub fn from_wire(value: u32) -> Self {
-        match value {
-            0 => HeCalStage::None,
-            1 => HeCalStage::Rest,
-            2 => HeCalStage::Key1,
-            3 => HeCalStage::Key2,
-            4 => HeCalStage::Success,
-            5 => HeCalStage::Failed,
-            6 => HeCalStage::Key3,
-            other => HeCalStage::Unknown(other),
-        }
-    }
-
     /// Whether a calibration is under way (not idle and not finished)
     pub fn is_running(self) -> bool {
         !matches!(
@@ -892,24 +792,6 @@ pub enum HeCalError {
     Unknown(u32),
 }
 
-impl HeCalError {
-    pub fn from_wire(value: u32) -> Self {
-        match value {
-            0 => HeCalError::None,
-            1 => HeCalError::RestNotStill,
-            2 => HeCalError::RestOutOfRange,
-            3 => HeCalError::RestPressed,
-            4 => HeCalError::SignalNotRising,
-            5 => HeCalError::SpanTooSmall,
-            6 => HeCalError::PeaksInconsistent,
-            7 => HeCalError::TooFewPeaks,
-            8 => HeCalError::TooManyPeaks,
-            9 => HeCalError::Timeout,
-            other => HeCalError::Unknown(other),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct HeCalibrationProgress {
     pub stage: HeCalStage,
@@ -935,12 +817,12 @@ pub struct HeCalibrationProgress {
 impl Default for DeviceConfig {
     fn default() -> Self {
         Self {
-            key1_hid_usage: 0x1D, // 'Z'
-            key2_hid_usage: 0x1B, // 'X'
-            debounce_us: 5000,
-            brightness: 100,
-            display_sleep_seconds: 600,
-            gameplay_display_hz: 10,
+            key1_hid_usage: pad_contract::DEFAULT_KEY1_HID_USAGE,
+            key2_hid_usage: pad_contract::DEFAULT_KEY2_HID_USAGE,
+            debounce_us: pad_contract::DEFAULT_DEBOUNCE_US,
+            brightness: pad_contract::DEFAULT_BRIGHTNESS,
+            display_sleep_seconds: pad_contract::DEFAULT_DISPLAY_SLEEP_SECONDS,
+            gameplay_display_hz: pad_contract::DEFAULT_GAMEPLAY_DISPLAY_HZ,
             tosu_endpoint: "ws://127.0.0.1:24050/websocket/v2".to_string(),
             key1_gpio: DEFAULT_KEY1_GPIO,
             key2_gpio: DEFAULT_KEY2_GPIO,
@@ -986,21 +868,23 @@ impl DeviceConfig {
     }
 
     fn validate_settings(&self) -> Result<(), String> {
-        if self.key1_hid_usage < 0x04 || self.key1_hid_usage > 0xE7 {
+        if !valid_hid_usage(self.key1_hid_usage) {
             return Err(format!(
                 "Invalid key1 HID usage: 0x{:02X}",
                 self.key1_hid_usage
             ));
         }
-        if self.key2_hid_usage < 0x04 || self.key2_hid_usage > 0xE7 {
+        if !valid_hid_usage(self.key2_hid_usage) {
             return Err(format!(
                 "Invalid key2 HID usage: 0x{:02X}",
                 self.key2_hid_usage
             ));
         }
-        if self.debounce_us < 500 || self.debounce_us > 20000 {
+        if !DEBOUNCE_US_RANGE.contains(&self.debounce_us) {
             return Err(format!(
-                "Debounce lockout must be between 500 and 20000 µs (got {})",
+                "Debounce lockout must be between {} and {} µs (got {})",
+                DEBOUNCE_US_RANGE.start(),
+                DEBOUNCE_US_RANGE.end(),
                 self.debounce_us
             ));
         }
@@ -1051,7 +935,7 @@ impl DeviceConfig {
         if let Some(he) = &self.key2_he {
             he.validate("key 2")?;
         }
-        if self.key3_hid_usage != 0 && !(0x04..=0xE7).contains(&self.key3_hid_usage) {
+        if self.key3_hid_usage != 0 && !valid_hid_usage(self.key3_hid_usage) {
             return Err(format!(
                 "Invalid key3 HID usage: 0x{:02X}",
                 self.key3_hid_usage
@@ -1061,7 +945,7 @@ impl DeviceConfig {
             he.validate("key 3")?;
         }
         // osu!standard plays with two keys, never three
-        if self.game_keys == 0 || self.game_keys > 0b111 || self.game_keys.count_ones() > 2 {
+        if !valid_game_keys(self.game_keys) {
             return Err(format!(
                 "Game keys must name one or two of keys 1-3 (got 0b{:b})",
                 self.game_keys
@@ -1377,7 +1261,7 @@ impl JsonBackup {
                 self.format_version
             ));
         }
-        if self.device.board_profile != "waveshare_esp32s3_touch_lcd_2" {
+        if self.device.board_profile != pad_contract::BOARD_PROFILE {
             return Err(format!(
                 "Unsupported board profile: {}",
                 self.device.board_profile
@@ -1843,28 +1727,6 @@ mod tests {
             c.key2_gpio = gpio;
             assert!(c.validate().is_err(), "GPIO{} accepted", gpio);
         }
-    }
-
-    #[test]
-    fn test_key_pins_match_firmware_list() {
-        // The firmware's own list, so the two cannot drift apart again
-        const SRC: &str = include_str!("../../../../firmware/main/config/config_validate.c");
-        let start = SRC
-            .find("KEY_GPIO_ALLOWED[] = {")
-            .expect("config_validate.c defines KEY_GPIO_ALLOWED[]");
-        let body = &SRC[start..];
-        let body = &body[body.find('{').unwrap() + 1..body.find('}').unwrap()];
-        let firmware: Vec<u32> = body
-            .split(',')
-            .map(|g| {
-                g.trim()
-                    .parse()
-                    .expect("KEY_GPIO_ALLOWED holds plain numbers")
-            })
-            .collect();
-        let gpios: Vec<u32> = KEY_PINS.iter().map(|p| p.gpio).collect();
-        assert_eq!(gpios, firmware);
-        assert!(key_pin(DEFAULT_KEY1_GPIO).is_some() && key_pin(DEFAULT_KEY2_GPIO).is_some());
     }
 
     #[test]

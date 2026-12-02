@@ -36,7 +36,7 @@ A swipe moves at least 30 pixels, mostly along one axis: one direction has to le
 | Down | `Volume down` | The same, downwards. |
 | Left | `Previous track` | The media key Previous Track. |
 | Right | `Next track` | The media key Next Track. |
-<!-- src: /desktop/crates/opad-model/src/lib.rs#DEFAULT_SWIPE_UP --> <!-- src: /firmware/main/input/touch_retry.c#s_swipe_actions --> <!-- src: /firmware/main/input/touch_retry.c#run_swipe_action -->
+<!-- src: /desktop/crates/opad-model/src/pad_contract.rs#DEFAULT_SWIPE_UP --> <!-- src: /firmware/main/input/touch_retry.c#s_swipe_actions --> <!-- src: /firmware/main/input/touch_retry.c#run_swipe_action -->
 
 "osu! is active" means: <!-- src: /desktop/daemon/src/osu_window.rs -->
 

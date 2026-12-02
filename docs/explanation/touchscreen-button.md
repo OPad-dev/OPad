@@ -57,7 +57,7 @@ Motion is classified in [gesture.c](https://github.com/OPad-dev/OPad/blob/main/f
 - **Axis lock.** A finger has to move `GESTURE_SWIPE_PX = 30` px, with one axis clearly leading (at least 1.5 : 1, `2·|dy| >= 3·|dx|` for vertical), before a direction is chosen. A diagonal waits for more movement.
 - **Vertical repeats, horizontal fires once.** A vertical drag steps once per 30 px and can turn back, so one long drag steps the volume several times. A horizontal swipe fires once per touch. Only volume actions repeat; any other action fires on the first step only.
 
-Each direction's action comes from the device config. The defaults ([touch_retry.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_retry.c), [opad-model](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-model/src/lib.rs)) are:
+Each direction's action comes from the device config. The defaults ([touch_retry.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/touch_retry.c), [opad-model](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-model/src/pad_contract.rs)) are:
 
 - **Up / down: volume.** When the host reports `HostStatus.osu_active` ([osu_window.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/osu_window.rs): osu! is the foreground window on Windows, osu!lazer is running on Linux), the pad changes *osu!'s* volume with the mouse wheel (`usb_media_wheel`): Alt + wheel in menus, where a plain wheel scrolls song select, and the plain wheel during a map. Otherwise it sends the system Volume Up / Down consumer keys (`usb_media_consumer_tap`).
 - **Left / right: previous / next track** (consumer keys).

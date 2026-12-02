@@ -32,7 +32,7 @@ use crate::{DeferReason, UpdateError};
 pub const FIRMWARE_TARGET: &str = "esp32s3";
 
 /// The board the published images are built for, as the pad names itself in
-/// `HelloAck.board_profile` (`firmware/main/protocol/protocol.c`)
+/// `HelloAck.board_profile` (`firmware/main/protocol/protocol_tx.c`)
 pub const FIRMWARE_BOARD: &str = "waveshare_esp32s3_touch_lcd_2";
 
 /// Roughly how long the pad is not a keyboard, for the consent prompt. Erase
