@@ -268,7 +268,6 @@ async fn main() -> Result<()> {
         let pending_ops = pending_ops.clone();
         let update_service = update_service.clone();
         tokio::spawn(async move {
-            let mut failed: Option<(String, Instant)> = None;
             let mut ticker = tokio::time::interval(Duration::from_secs(60));
             loop {
                 ticker.tick().await;
@@ -283,9 +282,13 @@ async fn main() -> Result<()> {
                 else {
                     continue;
                 };
-                if failed.as_ref().is_some_and(|(v, at)| {
-                    *v == available && at.elapsed() < Duration::from_secs(24 * 3600)
-                }) {
+                // Kept in storage: a restart does not retry a flash that
+                // just failed (D3-06)
+                if !updater::auto_install_due(
+                    updater::firmware_auto_failure(&storage).as_ref(),
+                    &available,
+                    updater::unix_now(),
+                ) {
                     continue;
                 }
                 // Someone is flashing the pad: not a failure to remember
@@ -324,7 +327,7 @@ async fn main() -> Result<()> {
                     None => info!("Firmware {} installed", available),
                     Some(e) => {
                         warn!("Automatic firmware update to {} failed: {}", available, e);
-                        failed = Some((available.clone(), Instant::now()));
+                        updater::remember_firmware_auto_failure(&storage, &available);
                     }
                 }
                 updater::record_result(

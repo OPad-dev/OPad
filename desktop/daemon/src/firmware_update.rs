@@ -405,7 +405,10 @@ pub async fn install<D: DeviceLink>(
     }
 
     let result = flash_and_verify(
-        &target,
+        VerifiedImage {
+            path: &target,
+            bytes: &bytes,
+        },
         &installed,
         &available,
         device_id.as_deref(),
@@ -460,8 +463,15 @@ fn still_safe_to_flash(state: &Arc<Mutex<DaemonState>>) -> Result<(), String> {
     Ok(())
 }
 
+/// A firmware image that passed the signed hash: its bytes, and the file
+/// they were written to for espflash
+struct VerifiedImage<'a> {
+    path: &'a std::path::Path,
+    bytes: &'a [u8],
+}
+
 async fn flash_and_verify<D: DeviceLink>(
-    image: &std::path::Path,
+    image: VerifiedImage<'_>,
     installed: &str,
     available: &str,
     device_id: Option<&str>,
@@ -473,13 +483,13 @@ async fn flash_and_verify<D: DeviceLink>(
     // there: it stays a keyboard and shows its update animation while it
     // writes the slot it is not running, then restarts into it on trial
     if device.ota_chunk_max() > 0 {
-        let bytes = std::fs::read(image).map_err(|e| {
-            FirmwareUpdateError::OverUsb(opad_device::ota::OtaError::Refused(e.to_string()))
-        })?;
+        // The bytes that were verified, not the file read back from disk:
+        // nothing can change in between (D3-13). The file is for espflash.
+        let bytes = image.bytes;
         let events = device.subscribe();
         info!("Sending the firmware over USB");
         match device
-            .update_over_usb(&bytes, &|done, total| {
+            .update_over_usb(bytes, &|done, total| {
                 if done % (128 * 1024) < 4096 || done == total {
                     info!("Firmware over USB: {} of {} KB", done / 1024, total / 1024);
                 }
@@ -511,8 +521,8 @@ async fn flash_and_verify<D: DeviceLink>(
 
     // Step 5. The app image beside the running one, which stays as the
     // fallback (flash::plan_app_update), and nothing else.
-    let scratch = image.parent().unwrap_or(std::path::Path::new("."));
-    let plan = match flash::plan_app_update(image, running, scratch) {
+    let scratch = image.path.parent().unwrap_or(std::path::Path::new("."));
+    let plan = match flash::plan_app_update(image.path, running, scratch) {
         Ok(plan) => plan,
         Err(e) => {
             // Nothing written yet: the pad is still the keyboard it was

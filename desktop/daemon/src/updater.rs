@@ -84,7 +84,7 @@ pub fn auto_install_due(failed: Option<&AutoFailure>, available: &str, now: u64)
     }
 }
 
-fn unix_now() -> u64 {
+pub fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -277,6 +277,38 @@ impl UpdateResult {
 pub struct Staged {
     pub version: String,
     pub path: String,
+    /// The installer's signed SHA-256, checked again right before it runs
+    /// (D3-05). Empty for one staged by an older daemon: it is not run.
+    #[serde(default)]
+    pub sha256: String,
+}
+
+/// Whether a staged installer may run now: newer than `running`, still there,
+/// and still the file that was verified (D3-05)
+pub fn staged_installer_ready(staged: &Staged, running: &str) -> bool {
+    let path = std::path::Path::new(&staged.path);
+    opad_update::version::is_newer(&staged.version, running)
+        && path.is_file()
+        && !staged.sha256.is_empty()
+        && opad_update::verify::check_hash("installer", path, &staged.sha256).is_ok()
+}
+
+/// Where the firmware auto-update's last failure is kept, so a restart does
+/// not retry a flash that just failed (D3-06)
+pub const FIRMWARE_AUTO_FAILED_KEY: &str = "update.firmware.auto_failed";
+
+/// The automatic firmware update that failed last, if any
+pub fn firmware_auto_failure(storage: &Arc<Mutex<Option<Storage>>>) -> Option<AutoFailure> {
+    read_json(storage, FIRMWARE_AUTO_FAILED_KEY)
+}
+
+/// Remembers that the automatic firmware update to `version` failed now
+pub fn remember_firmware_auto_failure(storage: &Arc<Mutex<Option<Storage>>>, version: &str) {
+    let failure = AutoFailure {
+        version: version.to_string(),
+        at: unix_now(),
+    };
+    write_json(storage, FIRMWARE_AUTO_FAILED_KEY, &failure);
 }
 
 /// The install the daemon was applying, kept under [`IN_PROGRESS_KEY`]
@@ -678,6 +710,17 @@ async fn install_app(
     }
 
     let mode = daemon_state.lock().mode;
+    // Install pressed with a Windows installer already downloaded: run it now
+    // rather than answer "already the newest version" (D3-06)
+    if !automatic && read_json::<Staged>(storage, STAGED_KEY).is_some() {
+        if let Err(reason) = may_update_now(mode, true) {
+            return Err(UpdateError::Http(format!(
+                "The update cannot be installed right now: {reason}"
+            )));
+        }
+        run_staged_installer(storage, status);
+        return Ok(());
+    }
     let origin = InstallOrigin::detect();
     let running = env!("CARGO_PKG_VERSION");
     let installed = installed_version(status);
@@ -748,12 +791,13 @@ async fn install_app(
     let staging = opad_model::paths::state_dir()
         .map_err(|e| UpdateError::Io(std::io::Error::other(e.to_string())))?
         .join("updates");
-    let file_name = artifact
-        .url
-        .rsplit('/')
-        .next()
-        .filter(|n| !n.is_empty())
-        .unwrap_or("opad-update");
+    // A fixed name per kind, never one taken from the URL (D3-08)
+    let file_name = match policy {
+        ApplyPolicy::Installer => "opad-update.exe",
+        ApplyPolicy::Helper(pm) => opad_update::helper::package_file_name(pm),
+        ApplyPolicy::DirectReplace => "opad-update.tar.gz",
+        ApplyPolicy::NotifyOnly => "opad-update",
+    };
     let target = staging.join(file_name);
     opad_update::download::stage_bytes(&target, &bytes, &artifact.sha256, &artifact.url)?
         .install_to(&target)?;
@@ -766,6 +810,7 @@ async fn install_app(
             &Staged {
                 version: available.clone(),
                 path: target.display().to_string(),
+                sha256: artifact.sha256.clone(),
             },
         );
         let mut s = status.lock();
@@ -870,7 +915,13 @@ fn run_staged_installer(storage: &Arc<Mutex<Option<Storage>>>, status: &SharedUp
     remove_key(storage, STAGED_KEY);
     let running = env!("CARGO_PKG_VERSION");
     let path = std::path::PathBuf::from(&staged.path);
-    if !opad_update::version::is_newer(&staged.version, running) || !path.is_file() {
+    if !staged_installer_ready(&staged, running) {
+        if path.is_file() {
+            warn!(
+                "Not running the OPad {} installer kept from earlier: it is not the file that was verified",
+                staged.version
+            );
+        }
         let _ = std::fs::remove_file(&path);
         return;
     }
@@ -1286,6 +1337,42 @@ fn write_json<T: serde::Serialize>(storage: &Arc<Mutex<Option<Storage>>>, key: &
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// D3-05: a staged installer runs only while it is still the file that
+    /// was verified
+    #[test]
+    fn a_staged_installer_that_changed_is_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("opad-update.exe");
+        std::fs::write(&path, b"signed installer").unwrap();
+        let staged = Staged {
+            version: "99.0.0".to_string(),
+            path: path.display().to_string(),
+            sha256: opad_update::verify::sha256_bytes(b"signed installer"),
+        };
+        assert!(staged_installer_ready(&staged, "1.0.0"));
+        std::fs::write(&path, b"something else").unwrap();
+        assert!(!staged_installer_ready(&staged, "1.0.0"));
+        // Staged by a daemon that kept no hash
+        let old = Staged {
+            sha256: String::new(),
+            ..staged
+        };
+        assert!(!staged_installer_ready(&old, "1.0.0"));
+    }
+
+    /// D3-06: the firmware auto-update's failure survives a restart
+    #[test]
+    fn a_firmware_auto_failure_is_kept_in_storage() {
+        let storage = Arc::new(Mutex::new(Some(Storage::open_in_memory().unwrap())));
+        assert!(firmware_auto_failure(&storage).is_none());
+        remember_firmware_auto_failure(&storage, "1.2.3");
+        let failed = firmware_auto_failure(&storage).unwrap();
+        assert!(!auto_install_due(Some(&failed), "1.2.3", unix_now()));
+        assert!(auto_install_due(Some(&failed), "1.2.4", unix_now()));
+    }
+
     use super::{
         auto_install_due, copy_replace, replace_file, resolve_interrupted, AutoFailure, InProgress,
         AUTO_RETRY_AFTER,

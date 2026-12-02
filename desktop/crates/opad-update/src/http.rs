@@ -9,7 +9,10 @@
 //! The one exception is plain HTTP to this machine's loopback address, which
 //! `make feed-local` serves from (docs/specs/release-and-updates.md §11). The
 //! feed's signature and every file's hash are checked exactly the same way;
-//! a server on loopback is already code running on this machine.
+//! a server on loopback is already code running on this machine. It is
+//! allowed only while `$OPAD_MANIFEST_URL` points the app at such a feed, and
+//! never as a redirect target, so a remote server cannot point the daemon at
+//! local services (D3-12).
 
 use crate::UpdateError;
 use std::time::Duration;
@@ -51,7 +54,7 @@ impl Http {
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() >= 10 {
                     attempt.error("too many redirects")
-                } else if require_https(attempt.url().as_str()).is_ok() {
+                } else if require_https_with(attempt.url().as_str(), false).is_ok() {
                     attempt.follow()
                 } else {
                     attempt.error("redirect to a non-HTTPS URL")
@@ -137,7 +140,12 @@ async fn read_capped(
 /// Checked on every URL before a request and after redirects; it also
 /// catches a feed that names a plain-HTTP file.
 pub fn require_https(url: &str) -> Result<(), UpdateError> {
-    if url.starts_with("https://") || is_loopback_http(url) {
+    require_https_with(url, std::env::var_os("OPAD_MANIFEST_URL").is_some())
+}
+
+/// [`require_https`] with the loopback exception on or off
+fn require_https_with(url: &str, allow_loopback: bool) -> Result<(), UpdateError> {
+    if url.starts_with("https://") || (allow_loopback && is_loopback_http(url)) {
         return Ok(());
     }
     Err(UpdateError::Http(format!(
@@ -169,18 +177,25 @@ mod tests {
 
     #[test]
     fn plain_http_is_refused() {
-        assert!(require_https("http://example.com/manifest.json").is_err());
+        assert!(require_https_with("http://example.com/manifest.json", true).is_err());
         assert!(require_https("ftp://example.com/x").is_err());
         assert!(require_https("https://example.com/manifest.json").is_ok());
     }
 
     #[test]
+    fn plain_http_to_loopback_needs_a_local_feed() {
+        // D3-12: without $OPAD_MANIFEST_URL (and on every redirect) it is refused
+        assert!(require_https_with("http://127.0.0.1:8000/updates/beta.json", false).is_err());
+        assert!(require_https_with("https://example.com/x", false).is_ok());
+    }
+
+    #[test]
     fn plain_http_to_loopback_is_allowed_for_local_feeds() {
-        assert!(require_https("http://127.0.0.1:8000/updates/beta.json").is_ok());
-        assert!(require_https("http://localhost:8000/x").is_ok());
-        assert!(require_https("http://[::1]:8000/x").is_ok());
-        assert!(require_https("http://localhost.example.com/x").is_err());
-        assert!(require_https("http://127.0.0.1.example.com/x").is_err());
-        assert!(require_https("http://user@127.0.0.1/x").is_err());
+        assert!(require_https_with("http://127.0.0.1:8000/updates/beta.json", true).is_ok());
+        assert!(require_https_with("http://localhost:8000/x", true).is_ok());
+        assert!(require_https_with("http://[::1]:8000/x", true).is_ok());
+        assert!(require_https_with("http://localhost.example.com/x", true).is_err());
+        assert!(require_https_with("http://127.0.0.1.example.com/x", true).is_err());
+        assert!(require_https_with("http://user@127.0.0.1/x", true).is_err());
     }
 }

@@ -151,11 +151,13 @@ impl UpdateClient {
     /// manifest. The bytes are never written anywhere the caller has not
     /// chosen, and a mismatch returns before they are handed back.
     pub async fn fetch_artifact(&self, artifact: &Artifact) -> Result<Vec<u8>, UpdateError> {
-        let bytes = match self
-            .http
-            .get(&artifact.url, None, MAX_ARTIFACT_BYTES)
-            .await?
-        {
+        // Capped at the signed size: a server cannot make the download hold
+        // more than the feed says the file is (D3-07)
+        let max = artifact
+            .size
+            .unwrap_or(MAX_ARTIFACT_BYTES)
+            .min(MAX_ARTIFACT_BYTES);
+        let bytes = match self.http.get(&artifact.url, None, max).await? {
             Fetched::Body { bytes, .. } => bytes,
             Fetched::NotModified => {
                 return Err(UpdateError::Http(
