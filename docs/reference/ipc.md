@@ -132,12 +132,12 @@ If a connection that paused the pad for a flash closes without handing it back, 
 
 | Request | Success response | Notes |
 |---|---|---|
-| `DetectPin { key_id, timeout_ms, exclude_gpio }` | `PinDetected { key_id, gpio, success }` | |
-| `RunBoardTest` | `BoardTest(BoardTestReport)` | `Error` without a pad or with firmware without the test. |
+| `DetectPin { key_id, timeout_ms, exclude_gpio }` | `PinDetected { key_id, gpio, success }` | `Error` during a map or its cooldown, or while the pad is guarded (takeover or replacement prompt). |
+| `RunBoardTest` | `BoardTest(BoardTestReport)` | `Error` without a pad, with firmware without the test, during a map or its cooldown, or while the pad is guarded. |
 | `GetTapStats` | `TapStats(TapStatsSnapshot)` | `current`, `last`, `history`, `period_days`, `unsaved_attempts`. |
 | `SetTapHistoryPeriod { days }` | `TapStats(TapStatsSnapshot)` | `0` = all time. Saved once storage writes are allowed again. |
 | `GetLogEntries { since_seq, limit, level, source }` | `LogEntries { entries, latest_seq }` | `level` and `source` are optional and filtered before `limit`. |
-| `TriggerEasterEgg` | `EasterEggTriggered` | |
+| `TriggerEasterEgg` | `EasterEggTriggered` | `Error` during a map or its cooldown, or while the pad is guarded. |
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/crates/opad-ipc/src/lib.rs#TapStatsSnapshot -->
 
 ### App and tosu updates

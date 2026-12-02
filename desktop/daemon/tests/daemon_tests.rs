@@ -44,6 +44,8 @@ struct MockDeviceLink {
     progress_on_start: Option<Arc<Mutex<DaemonState>>>,
     /// The pad's answer to a SetConfig; `None` is a pad that never answers
     config_ack: Mutex<Option<Result<(), String>>>,
+    /// Pin detection, board test and DataUpdate requests sent to the pad
+    pad_tools: Mutex<Vec<&'static str>>,
 }
 
 impl MockDeviceLink {
@@ -65,6 +67,7 @@ impl MockDeviceLink {
             cal_requests: Mutex::new(Vec::new()),
             progress_on_start: None,
             config_ack: Mutex::new(Some(Ok(()))),
+            pad_tools: Mutex::new(Vec::new()),
         }
     }
 }
@@ -131,6 +134,7 @@ impl DeviceLink for MockDeviceLink {
     }
 
     async fn send_data_update(&self, _values: &[(u8, SourceValue)]) -> Result<(), DeviceError> {
+        self.pad_tools.lock().push("data_update");
         Ok(())
     }
 
@@ -217,14 +221,21 @@ impl DeviceLink for MockDeviceLink {
 
     async fn send_detect_pin(
         &self,
-        _key_id: u32,
+        key_id: u32,
         _timeout_ms: u32,
         _exclude_gpio: u32,
     ) -> Result<(), DeviceError> {
+        self.pad_tools.lock().push("detect_pin");
+        let _ = self.event_tx.send(DeviceEvent::PinDetected {
+            key_id,
+            gpio: 5,
+            success: true,
+        });
         Ok(())
     }
 
     async fn run_board_test(&self) -> Result<(), DeviceError> {
+        self.pad_tools.lock().push("board_test");
         Ok(())
     }
 
@@ -5554,4 +5565,93 @@ async fn watching_a_replay_does_not_put_the_pad_in_a_map() {
             ..
         }
     )));
+}
+
+/// The tools that reach into the pad (pin detection, the board test, the
+/// easter egg) are refused during a map and its cooldown, and on a pad this
+/// install must leave alone; nothing is sent to the pad then (D2-09)
+#[tokio::test]
+async fn pad_tools_are_refused_during_a_map_and_on_a_guarded_pad() {
+    let tools = || {
+        [
+            IpcRequest::DetectPin {
+                key_id: 1,
+                timeout_ms: 1000,
+                exclude_gpio: 0,
+            },
+            IpcRequest::RunBoardTest,
+            IpcRequest::TriggerEasterEgg,
+        ]
+    };
+    for mode in [RuntimeMode::Playing, RuntimeMode::Cooldown] {
+        let (state, storage, device, log_hub, pending_ops) = firmware_update_fixture(mode, true);
+        for req in tools() {
+            let resp = handle_ipc_request(
+                req.clone(),
+                &state,
+                &storage,
+                &device,
+                &log_hub,
+                &pending_ops,
+                None,
+            )
+            .await;
+            assert!(
+                matches!(resp, IpcResponse::Error(_)),
+                "{req:?} in {mode:?}: {resp:?}"
+            );
+        }
+        assert!(device.pad_tools.lock().is_empty(), "{mode:?}");
+    }
+
+    let (state, storage, device, log_hub, pending_ops) =
+        firmware_update_fixture(RuntimeMode::Idle, true);
+    state.lock().foreign_pad = true;
+    for req in tools() {
+        let resp = handle_ipc_request(
+            req.clone(),
+            &state,
+            &storage,
+            &device,
+            &log_hub,
+            &pending_ops,
+            None,
+        )
+        .await;
+        assert!(matches!(resp, IpcResponse::Error(_)), "{req:?}: {resp:?}");
+    }
+    assert!(device.pad_tools.lock().is_empty());
+
+    // Idle and the pad is this install's: they go through
+    state.lock().foreign_pad = false;
+    let resp = handle_ipc_request(
+        IpcRequest::DetectPin {
+            key_id: 1,
+            timeout_ms: 1000,
+            exclude_gpio: 0,
+        },
+        &state,
+        &storage,
+        &device,
+        &log_hub,
+        &pending_ops,
+        None,
+    )
+    .await;
+    assert!(
+        matches!(resp, IpcResponse::PinDetected { success: true, .. }),
+        "{resp:?}"
+    );
+    let resp = handle_ipc_request(
+        IpcRequest::TriggerEasterEgg,
+        &state,
+        &storage,
+        &device,
+        &log_hub,
+        &pending_ops,
+        None,
+    )
+    .await;
+    assert!(matches!(resp, IpcResponse::EasterEggTriggered), "{resp:?}");
+    assert_eq!(*device.pad_tools.lock(), vec!["detect_pin", "data_update"]);
 }

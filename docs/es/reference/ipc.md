@@ -132,12 +132,12 @@ Si una conexión que pausó el teclado para un flasheo se cierra sin devolverlo,
 
 | Petición | Respuesta de éxito | Notas |
 |---|---|---|
-| `DetectPin { key_id, timeout_ms, exclude_gpio }` | `PinDetected { key_id, gpio, success }` | |
-| `RunBoardTest` | `BoardTest(BoardTestReport)` | `Error` sin teclado o con un firmware sin la prueba. |
+| `DetectPin { key_id, timeout_ms, exclude_gpio }` | `PinDetected { key_id, gpio, success }` | `Error` durante un mapa o su enfriamiento, o con el teclado protegido (aviso de toma de control o de sustitución). |
+| `RunBoardTest` | `BoardTest(BoardTestReport)` | `Error` sin teclado, con un firmware sin la prueba, durante un mapa o su enfriamiento, o con el teclado protegido. |
 | `GetTapStats` | `TapStats(TapStatsSnapshot)` | `current`, `last`, `history`, `period_days`, `unsaved_attempts`. |
 | `SetTapHistoryPeriod { days }` | `TapStats(TapStatsSnapshot)` | `0` = todo el historial. Se guarda cuando vuelven a permitirse las escrituras en el almacenamiento. |
 | `GetLogEntries { since_seq, limit, level, source }` | `LogEntries { entries, latest_seq }` | `level` y `source` son opcionales y se filtran antes de aplicar `limit`. |
-| `TriggerEasterEgg` | `EasterEggTriggered` | |
+| `TriggerEasterEgg` | `EasterEggTriggered` | `Error` durante un mapa o su enfriamiento, o con el teclado protegido. |
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/crates/opad-ipc/src/lib.rs#TapStatsSnapshot -->
 
 ### Actualizaciones de la aplicación y de tosu

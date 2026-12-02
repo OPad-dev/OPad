@@ -83,6 +83,19 @@ fn refuse_if_pad_guarded(state: &Arc<Mutex<DaemonState>>) -> Option<IpcResponse>
         .map(|reason| IpcResponse::Error(reason.to_string()))
 }
 
+/// The refusal for tools that reach into the pad (pin detection, the board
+/// test, the easter egg): a guarded pad is left alone, and a map or its
+/// cooldown is never interrupted by them (D2-09)
+fn refuse_pad_tool(state: &Arc<Mutex<DaemonState>>) -> Option<IpcResponse> {
+    refuse_if_pad_guarded(state).or_else(|| {
+        matches!(
+            state.lock().mode,
+            RuntimeMode::Playing | RuntimeMode::Cooldown
+        )
+        .then(|| IpcResponse::Error("Not while a map is played".to_string()))
+    })
+}
+
 /// Answers one IPC request.
 ///
 /// Lock rule for everything in the daemon: the state lock and the storage
@@ -1419,6 +1432,9 @@ pub async fn handle_ipc_request<D: DeviceLink>(
         }
 
         IpcRequest::RunBoardTest => {
+            if let Some(refused) = refuse_pad_tool(state) {
+                return refused;
+            }
             if !device.is_connected() {
                 return IpcResponse::Error("The pad is not connected".to_string());
             }
@@ -1455,6 +1471,9 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             timeout_ms,
             exclude_gpio,
         } => {
+            if let Some(refused) = refuse_pad_tool(state) {
+                return refused;
+            }
             if !device.is_connected() {
                 return IpcResponse::Error("Device is not connected".to_string());
             }
@@ -1624,6 +1643,9 @@ pub async fn handle_ipc_request<D: DeviceLink>(
         }
 
         IpcRequest::TriggerEasterEgg => {
+            if let Some(refused) = refuse_pad_tool(state) {
+                return refused;
+            }
             let _ = device
                 .send_data_update(&[(67, opad_model::ui_source::SourceValue::Number(67.0))])
                 .await;
