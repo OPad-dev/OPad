@@ -16,7 +16,9 @@
  * Today it holds (ARCHITECTURE C2 steps 1-2):
  *   - the Hall Effect per-frame step: health gate, then he_rt_step, then the
  *     key's logical state and edge time, then the presses to count;
- *   - a Hall Effect key's fault release (seen up again before any press).
+ *   - a Hall Effect key's fault release (seen up again before any press);
+ *   - the rule for staged key changes (keycodes, pins, key 3's usage and the
+ *     game keys): a change waits until its keys are up for every reader.
  */
 
 #include <stdbool.h>
@@ -60,6 +62,20 @@ void key_engine_he_frame(key_engine_he_t *e, he_health_t *health, const int32_t 
  * before it can press again). True when that released a key that was down.
  */
 bool key_engine_he_fault(key_engine_he_t *e, uint8_t k, int64_t now);
+
+/**
+ * The staged-change rule: true when every key in `keys` is up for every
+ * reader: its debounced switch (`switch_down`), the state its backend last
+ * reported (`reported_down`) and key_event's view (`event_down`, which a Hall
+ * Effect key feeds). All masks are bit k = key k. Inline (always): the keypad
+ * task runs it from IRAM inside its spinlock.
+ */
+static inline __attribute__((always_inline)) bool key_engine_staged_may_apply(uint8_t keys, uint8_t switch_down,
+                                                                              uint8_t reported_down,
+                                                                              uint8_t event_down)
+{
+    return (keys & (switch_down | reported_down | event_down)) == 0;
+}
 
 #ifdef __cplusplus
 }

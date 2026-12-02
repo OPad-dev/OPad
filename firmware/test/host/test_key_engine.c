@@ -164,6 +164,37 @@ static void test_locked_pad_never_presses(void)
     printf("ok locked pad never presses\n");
 }
 
+// keypad.c's masks: keys 1 and 2 together, key 3 on its own
+#define K1 0x1
+#define K2 0x2
+#define K3 0x4
+#define K12 (K1 | K2)
+
+static void test_staged_change_waits_for_every_reader(void)
+{
+    // Every key up everywhere: applies
+    assert(key_engine_staged_may_apply(K12, 0, 0, 0));
+    assert(key_engine_staged_may_apply(K3, 0, 0, 0));
+
+    // Key 1 or 2 down for any one reader (MX switch, last report, key_event,
+    // which an HE key feeds) holds a keys 1+2 change
+    for (uint8_t k = K1; k <= K2; k <<= 1) {
+        assert(!key_engine_staged_may_apply(K12, k, 0, 0));
+        assert(!key_engine_staged_may_apply(K12, 0, k, 0));
+        assert(!key_engine_staged_may_apply(K12, 0, 0, k));
+    }
+    // ... but not a key 3 change (F1-01: key 3 waits for key 3 alone)
+    assert(key_engine_staged_may_apply(K3, K12, K12, K12));
+
+    // Key 3 held, for each reader: its usage and game keys wait
+    assert(!key_engine_staged_may_apply(K3, K3, 0, 0));
+    assert(!key_engine_staged_may_apply(K3, 0, K3, 0));
+    assert(!key_engine_staged_may_apply(K3, 0, 0, K3));
+    // ... and a keys 1+2 change does not
+    assert(key_engine_staged_may_apply(K12, K3, K3, K3));
+    printf("ok staged changes wait for their keys, key 3 included\n");
+}
+
 int main(void)
 {
     printf("=== Key engine host tests ===\n");
@@ -174,6 +205,7 @@ int main(void)
     test_faulted_key_is_not_stepped();
     test_fault_releases_and_needs_seen_up();
     test_locked_pad_never_presses();
+    test_staged_change_waits_for_every_reader();
     printf("All key engine tests passed\n");
     return 0;
 }

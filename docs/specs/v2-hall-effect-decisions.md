@@ -43,7 +43,7 @@ run on a pad with the current module is in
 | Health and back-off state machine (`firmware/main/input/he_health.c`) | yes | yes (`firmware/test/host/test_he_health.c`) | no | no |
 | Calibration record & A/B NVS storage (`firmware/main/input/he_cal_record.c`, `firmware/main/input/he_cal.c`) | yes | yes (`firmware/test/host/test_he_cal.c`) | no | no |
 | Calibration capture algorithm (`firmware/main/input/he_cal_capture.c`) | yes | yes (`firmware/test/host/test_he_cal_capture.c`) | no | no |
-| Keypad keycode staging (`firmware/main/input/keypad.c`) | yes | yes (`firmware/test/host/test_keypad_staged.c`) | no | no |
+| Keypad keycode staging (`firmware/main/input/keypad.c`) | yes | yes (`firmware/test/host/test_key_engine.c`) | no | no |
 | Per-key HE settings in dedicated NVS record (`firmware/main/config/he_config_record.c`, `device_config.c`) | yes, blob v7 retained + 'he_cfg' key | yes (`firmware/test/host/test_config.c`) | no | no |
 | Protocol & host integration (`protocol/opad.proto`, `firmware/main/protocol/protocol.c`, `desktop/`) | yes (HelloAck capabilities, ConfigPayload HE settings, DeviceStatus calibration status) | yes (Rust workspace tests + host test_config) | no | no |
 | Noise and stall measurements (`CONFIG_OPAD_HE_DEBUG`, `scripts/he_noise.py`, `scripts/he_stall_test.py`) | yes | noise script checked on a synthetic log only | no | no |

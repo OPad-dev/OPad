@@ -1,5 +1,5 @@
 #include "keypad.h"
-#include "keypad_rules.h"
+#include "key_engine.h"
 #include "debounce.h"
 #include "boards/waveshare_esp32s3_touch_lcd_2/board.h"
 #include "usb/usb_hid.h"
@@ -367,6 +367,33 @@ static void apply_input_enabled(bool *parked)
     }
 }
 
+// The staged-change rule's inputs (key_engine_staged_may_apply), bit k = key
+// k. Inline: they run in keypad_task, from IRAM, inside the spinlock.
+#define KEYS_1_2 ((uint8_t)((1u << KEY_ID_1) | (1u << KEY_ID_2)))
+#define KEY_3    ((uint8_t)(1u << KEY_ID_3))
+
+static inline __attribute__((always_inline)) uint8_t key_mask(const volatile bool *down)
+{
+    uint8_t m = 0;
+    for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
+        if (down[i]) {
+            m |= (uint8_t)(1u << i);
+        }
+    }
+    return m;
+}
+
+static inline __attribute__((always_inline)) uint8_t event_down_mask(uint8_t keys)
+{
+    uint8_t m = 0;
+    for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
+        if ((keys & (1u << i)) && key_event_is_down((keypad_key_id_t)i)) {
+            m |= (uint8_t)(1u << i);
+        }
+    }
+    return m;
+}
+
 static void keypad_task(void *pvParameters)
 {
     (void)pvParameters;
@@ -497,8 +524,8 @@ static void keypad_task(void *pvParameters)
         keypad_config_t previous;
         portENTER_CRITICAL(&s_keypad_spinlock);
         if (s_config_staged &&
-            keypad_key_released(s_key_state[0], reported_state[0], key_event_is_down(KEY_ID_1)) &&
-            keypad_key_released(s_key_state[1], reported_state[1], key_event_is_down(KEY_ID_2))) {
+            key_engine_staged_may_apply(KEYS_1_2, key_mask(s_key_state), key_mask(reported_state),
+                                        event_down_mask(KEYS_1_2))) {
             move_pins = s_staged_config.key1_gpio != s_config.key1_gpio ||
                         s_staged_config.key2_gpio != s_config.key2_gpio;
             applied = s_staged_config;
@@ -513,8 +540,8 @@ static void keypad_task(void *pvParameters)
         // changes under a held key. Inside the spinlock nothing else on this
         // core (he_task, the V3 sampler) can report key 3 in between.
         if (s_key3_staged &&
-            keypad_key_released(s_key_state[KEY_ID_3], reported_state[KEY_ID_3],
-                                key_event_is_down(KEY_ID_3)) &&
+            key_engine_staged_may_apply(KEY_3, key_mask(s_key_state), key_mask(reported_state),
+                                        event_down_mask(KEY_3)) &&
             usb_hid_set_key3(s_staged_key3_usage, s_staged_game_keys)) {
             s_key3_staged = false;
         }
