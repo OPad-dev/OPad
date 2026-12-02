@@ -436,18 +436,22 @@ pub fn launch_tosu_process(override_path: Option<&Path>) -> Result<(), String> {
         })?;
     let log_path =
         paths::tosu_log_path().map_err(|e| format!("Cannot resolve tosu log path: {e}"))?;
+    launch_detached(&bin, &log_path, &TosuDirs::for_bin(&bin))
+}
+
+fn launch_detached(bin: &Path, log_path: &Path, dirs: &TosuDirs) -> Result<(), String> {
     if let Some(dir) = log_path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     }
-    pin_tosu_settings(&bin);
+    pin_tosu_settings(dirs);
 
-    let log = std::fs::File::create(&log_path)
+    let log = std::fs::File::create(log_path)
         .map_err(|e| format!("Cannot open {}: {e}", log_path.display()))?;
     let log_err = log
         .try_clone()
         .map_err(|e| format!("Cannot open {}: {e}", log_path.display()))?;
-    let mut cmd = std::process::Command::new(&bin);
+    let mut cmd = std::process::Command::new(bin);
     cmd.envs(FORCED_SETTINGS.iter().copied())
         .stdin(Stdio::null())
         .stdout(log)
@@ -782,13 +786,39 @@ async fn supervise(
     }
 }
 
-/// Where tosu reads its `tosu.env`: `$XDG_CONFIG_HOME/tosu` on Linux, next to
-/// the binary elsewhere (tosu's `getConfigPath`).
-fn tosu_config_dir(bin: &Path) -> Option<PathBuf> {
-    if cfg!(target_os = "linux") {
-        dirs::config_dir().map(|d| d.join("tosu"))
-    } else {
-        bin.parent().map(Path::to_path_buf)
+/// The directories tosu writes to, resolved once so tests can point every one
+/// of them into a temp dir instead of the developer's real home (D8-02).
+#[derive(Debug, Clone)]
+struct TosuDirs {
+    /// Directories OPad marks as its own if it is the one creating them
+    claim: Vec<PathBuf>,
+    /// Where tosu reads its `tosu.env`
+    config: Option<PathBuf>,
+}
+
+impl TosuDirs {
+    /// On Linux tosu uses `$XDG_CONFIG_HOME/tosu`, `$XDG_DATA_HOME/tosu` and
+    /// `$XDG_CACHE_HOME/tosu`; elsewhere it keeps `tosu.env` next to the
+    /// binary (tosu's `getConfigPath`) and OPad claims nothing.
+    fn for_bin(bin: &Path) -> Self {
+        if cfg!(target_os = "linux") {
+            let tosu = |d: Option<PathBuf>| d.map(|d| d.join("tosu"));
+            let config = tosu(dirs::config_dir());
+            let claim = [
+                config.clone(),
+                tosu(dirs::data_dir()),
+                tosu(dirs::cache_dir()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            Self { claim, config }
+        } else {
+            Self {
+                claim: Vec::new(),
+                config: bin.parent().map(Path::to_path_buf),
+            }
+        }
     }
 }
 
@@ -804,19 +834,14 @@ const FORCED_SETTINGS: &[(&str, &str)] = &[
 
 /// Writes FORCED_SETTINGS into tosu.env, keeping every other line. tosu.env
 /// wins over environment variables, so the file is what has to say it.
-fn pin_tosu_settings(bin: &Path) {
-    if cfg!(target_os = "linux") {
-        for dir in [dirs::config_dir(), dirs::data_dir(), dirs::cache_dir()]
-            .into_iter()
-            .flatten()
-        {
-            claim_if_new(&dir.join("tosu"));
-        }
+fn pin_tosu_settings(dirs: &TosuDirs) {
+    for dir in &dirs.claim {
+        claim_if_new(dir);
     }
-    let Some(dir) = tosu_config_dir(bin) else {
+    let Some(dir) = &dirs.config else {
         return;
     };
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::create_dir_all(dir);
     let env_file = dir.join("tosu.env");
     let content = std::fs::read_to_string(&env_file).unwrap_or_default();
     let updated = with_forced_settings(&content);
@@ -891,7 +916,7 @@ fn launch_tosu(
     if let Some(dir) = log_path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    pin_tosu_settings(bin);
+    pin_tosu_settings(&TosuDirs::for_bin(bin));
 
     let mut cmd = tokio::process::Command::new(bin);
     cmd.envs(FORCED_SETTINGS.iter().copied());
@@ -1248,6 +1273,37 @@ mod tests {
         );
     }
 
+    /// D8-02: pinning claims and writes only the directories it is given,
+    /// never the developer's real tosu dirs
+    #[test]
+    fn pinning_touches_only_the_given_tosu_dirs() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = TosuDirs {
+            claim: vec![
+                root.path().join("data/tosu"),
+                root.path().join("cache/tosu"),
+            ],
+            config: Some(root.path().join("config/tosu")),
+        };
+        pin_tosu_settings(&dirs);
+
+        for claimed in &dirs.claim {
+            assert!(
+                claimed.join(OWNED_MARKER).is_file(),
+                "{}",
+                claimed.display()
+            );
+        }
+        let env = std::fs::read_to_string(root.path().join("config/tosu/tosu.env")).unwrap();
+        assert!(env.contains("ENABLE_AUTOUPDATE=false"));
+        let mut created: Vec<_> = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        created.sort();
+        assert_eq!(created, ["cache", "config", "data"]);
+    }
+
     /// The GUI's "Start tosu" used to drop a kill_on_drop child, which killed
     /// tosu the moment it was launched. A stand-in tosu that writes a file
     /// after a short sleep must get to write it.
@@ -1255,11 +1311,14 @@ mod tests {
     #[test]
     fn a_manually_launched_tosu_outlives_the_launch_call() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("opad-tosu-launch-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // Keep the real tosu log and tosu.env out of this
-        std::env::set_var("XDG_STATE_HOME", dir.join("state"));
-        std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        // Every path tosu could write to is inside the temp dir (D8-02)
+        let dirs = TosuDirs {
+            claim: vec![dir.join("data/tosu"), dir.join("cache/tosu")],
+            config: Some(dir.join("config/tosu")),
+        };
+        let log_path = dir.join("state/tosu.log");
         let marker = dir.join("still-running");
         let bin = dir.join("tosu");
         std::fs::write(
@@ -1269,14 +1328,15 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        launch_tosu_process(Some(&bin)).unwrap();
+        launch_detached(&bin, &log_path, &dirs).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !marker.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        let survived = marker.exists();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(survived, "tosu was killed when the launcher returned");
+        assert!(
+            marker.exists(),
+            "tosu was killed when the launcher returned"
+        );
     }
 
     /// DM#1 + DM#4: pause() returns only once the child is gone, and resume()
