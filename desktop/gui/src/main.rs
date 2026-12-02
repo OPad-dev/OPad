@@ -419,6 +419,14 @@ pub struct App {
     /// The daemon fetch cursor: the seq of the last daemon entry received.
     /// Only daemon responses move it (GetLogEntries is exclusive of it).
     pub latest_log_seq: u64,
+    /// What `logs` holds, to tell an entry already shown in O(1). The time
+    /// is in the key: a restarted daemon numbers from 1 again, and its new
+    /// entries are not the old run's.
+    log_keys: std::collections::HashSet<LogKey>,
+    /// Where the logs watch starts: the cursor when the Logs tab was opened.
+    /// Fixed while it is open (the daemon moves the watch's own cursor), since
+    /// a changed watch is a new subscription.
+    log_watch_since: Option<u64>,
     /// When GetUpdateStatus was last asked. Update state changes on the order
     /// of hours, so it is polled every UPDATE_STATUS_POLL, at once on opening
     /// Settings and after an update action; `None` forces the next poll.
@@ -776,6 +784,8 @@ impl App {
             config_pad: None,
             logs: Vec::new(),
             latest_log_seq: 0,
+            log_keys: Default::default(),
+            log_watch_since: None,
             update_status_polled_at: None,
             update_busy: false,
             feed: FeedState::Starting,
@@ -899,10 +909,10 @@ impl App {
         if page == Page::Troubleshooting
             && self.diagnostics.active_tab == troubleshooting::Tab::Logs
         {
-            // From the newest entries on: the ones already shown are told
-            // apart by their numbers (`Message::Logs`)
+            // After what is already shown, or the newest entries for a
+            // daemon this app has not read yet
             let logs = IpcRequest::GetLogEntries {
-                since_seq: None,
+                since_seq: self.log_watch_since,
                 limit: 200,
                 level: None,
                 source: None,
@@ -1151,6 +1161,7 @@ impl App {
                         if self.feed == FeedState::Unsupported {
                             self.feed = FeedState::Lost;
                         }
+                        self.forget_log_cursor();
                         self.daemon_online = false;
                         self.forget_pad_status();
                         let held = std::mem::take(&mut self.daemon_start_held);
@@ -1179,11 +1190,7 @@ impl App {
                     self.latest_log_seq =
                         next_log_cursor(self.latest_log_seq, &entries, latest_seq);
                     for entry in entries {
-                        if !self
-                            .logs
-                            .iter()
-                            .any(|e| e.source == entry.source && e.seq == entry.seq)
-                        {
+                        if self.log_keys.insert(log_key(&entry)) {
                             self.logs.push(entry);
                         }
                     }
@@ -1867,6 +1874,7 @@ impl App {
             Message::Diagnostics(msg) => match msg {
                 diagnostics::DiagnosticsMessage::SelectTab(tab) => {
                     self.diagnostics.active_tab = tab;
+                    self.start_log_watch();
                     return self.poll();
                 }
                 diagnostics::DiagnosticsMessage::ToggleSound(s) => {
@@ -2152,6 +2160,10 @@ impl App {
                 }
                 feed::Event::Lost(reason) => {
                     tracing::debug!("The daemon's feed ended: {reason}");
+                    // The daemon that answers next may be a new one, whose
+                    // numbers already passed the old cursor: start from its
+                    // newest entries (the ones already shown are told apart)
+                    self.forget_log_cursor();
                     // Ask at once: this is how a daemon that went away shows.
                     // Starting it again waits for the timer
                     self.daemon_start_held = self.feed == FeedState::Live;
@@ -3559,6 +3571,7 @@ impl App {
     ) {
         self.local_log_seq = self.local_log_seq.saturating_add(1);
         let entry = LogEntry::new(self.local_log_seq, source, level, target, message);
+        self.log_keys.insert(log_key(&entry));
         self.logs.push(entry);
         self.prune_logs();
     }
@@ -3602,6 +3615,21 @@ impl App {
                 self.cal_status_msg = None;
             }
         }
+        self.start_log_watch();
+    }
+
+    /// The logs watch starts after what is shown, each time Logs opens
+    fn start_log_watch(&mut self) {
+        if self.page == Page::Troubleshooting
+            && self.diagnostics.active_tab == troubleshooting::Tab::Logs
+        {
+            self.log_watch_since = (self.latest_log_seq > 0).then_some(self.latest_log_seq);
+        }
+    }
+
+    fn forget_log_cursor(&mut self) {
+        self.latest_log_seq = 0;
+        self.log_watch_since = None;
     }
 
     /// Go to `target`. Leaving Keys or Screen with settings not saved to the
@@ -3777,10 +3805,14 @@ impl App {
 
     pub fn prune_logs(&mut self) {
         let cutoff = chrono::Local::now() - chrono::Duration::hours(24);
+        let before = self.logs.len();
         self.logs.retain(|e| e.ts >= cutoff);
         if self.logs.len() > 5000 {
             let excess = self.logs.len() - 5000;
             self.logs.drain(0..excess);
+        }
+        if self.logs.len() != before {
+            self.log_keys = self.logs.iter().map(log_key).collect();
         }
     }
 
@@ -3793,6 +3825,13 @@ impl App {
             .map(|e| e.format_line())
             .collect()
     }
+}
+
+/// What tells two log entries apart: the daemon numbers each run from 1
+type LogKey = (LogSource, u64, chrono::DateTime<chrono::Local>);
+
+fn log_key(entry: &LogEntry) -> LogKey {
+    (entry.source, entry.seq, entry.ts)
 }
 
 /// The daemon log cursor after a GetLogEntries reply. The daemon returns the
@@ -5020,6 +5059,77 @@ mod tests {
             !app.cal_starting,
             "late start completion cannot undo cancel"
         );
+    }
+
+    /// Daemon entries numbered `seqs`, logged at `at` minutes past the hour
+    /// before the tests started
+    fn logged(seqs: std::ops::RangeInclusive<u64>, at: i64) -> Vec<LogEntry> {
+        static BASE: std::sync::LazyLock<chrono::DateTime<chrono::Local>> =
+            std::sync::LazyLock::new(|| chrono::Local::now() - chrono::Duration::hours(1));
+        let base = *BASE;
+        seqs.map(|seq| LogEntry {
+            ts: base + chrono::Duration::minutes(at) + chrono::Duration::milliseconds(seq as i64),
+            ..entry(seq)
+        })
+        .collect()
+    }
+
+    fn log_reply(entries: Vec<LogEntry>, latest_seq: u64) -> Message {
+        Message::Logs(Ok(IpcResponse::LogEntries {
+            entries,
+            latest_seq,
+        }))
+    }
+
+    #[tokio::test]
+    async fn a_restarted_daemons_logs_are_all_shown() {
+        let (mut app, _) = App::new(true, None);
+        app.logs.clear();
+        let _ = app.update(log_reply(logged(1..=5, 0), 5));
+        assert_eq!(app.logs.len(), 5);
+        // The same entries again (a new subscription's first answer): shown once
+        let _ = app.update(log_reply(logged(1..=5, 0), 5));
+        assert_eq!(app.logs.len(), 5);
+
+        // A daemon that started again numbers from 1
+        let _ = app.update(log_reply(vec![], 3));
+        assert_eq!(app.latest_log_seq, 3);
+        let _ = app.update(log_reply(logged(1..=3, 10), 3));
+        assert_eq!(
+            app.logs.len(),
+            8,
+            "the new run's entries are not duplicates"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lost_feed_fetches_the_log_again_from_the_newest() {
+        let (mut app, _) = App::new(true, None);
+        app.daemon_spawn_attempted = true;
+        let _ = app.update(log_reply(logged(1..=50, 0), 50));
+        assert_eq!(app.latest_log_seq, 50);
+        // A daemon that started again and logged past the old cursor would
+        // have its first 50 entries skipped
+        let _ = app.update(Message::Feed(feed::Event::Lost("gone".into())));
+        assert_eq!(app.latest_log_seq, 0);
+    }
+
+    #[tokio::test]
+    async fn the_log_watch_starts_after_what_is_shown() {
+        let (mut app, _) = App::new(true, None);
+        let since = |app: &App| {
+            app.watches().into_iter().find_map(|w| match w.request {
+                IpcRequest::GetLogEntries { since_seq, .. } => Some(since_seq),
+                _ => None,
+            })
+        };
+        let _ = app.update(log_reply(logged(1..=7, 0), 7));
+        app.window = Some(window::Id::unique());
+        let _ = app.update(Message::Open(Target::LOGS));
+        assert_eq!(since(&app), Some(Some(7)));
+        // Stays put while the tab is open: the daemon moves its own cursor
+        let _ = app.update(log_reply(logged(8..=9, 0), 9));
+        assert_eq!(since(&app), Some(Some(7)));
     }
 
     #[test]
