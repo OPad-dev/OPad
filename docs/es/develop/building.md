@@ -86,7 +86,7 @@ Los resultados en `firmware/build/`:
 > [!IMPORTANT]
 > Después de editar [sdkconfig.defaults](https://github.com/OPad-dev/OPad/blob/main/firmware/sdkconfig.defaults), borra `firmware/sdkconfig` y vuelve a compilar. `idf.py fullclean` conserva la configuración guardada, así que la edición no hace nada sin avisar ([AGENTS.md](https://github.com/OPad-dev/OPad/blob/main/AGENTS.md) §5).
 
-Las variantes de benchmark y de depuración son opciones de Kconfig en [Kconfig.projbuild](https://github.com/OPad-dev/OPad/blob/main/firmware/main/Kconfig.projbuild) (por ejemplo `CONFIG_OPAD_BENCH_HID_ONLY` para la [etapa A de latencia](latency-testing.md)), que se ajustan con `idf.py menuconfig`; los archivos `sdkconfig.*` junto a `sdkconfig.defaults` son las capas para las compilaciones de diagnóstico.
+Las variantes de benchmark y de depuración son opciones de Kconfig en [Kconfig.projbuild](https://github.com/OPad-dev/OPad/blob/main/firmware/main/Kconfig.projbuild) (por ejemplo `CONFIG_OPAD_BENCH_HID_ONLY` para la [etapa A de latencia](latency-testing.md)), que se ajustan con `idf.py menuconfig`; los archivos `sdkconfig.*` junto a `sdkconfig.defaults` son las capas para las compilaciones de diagnóstico. El firmware de depuración (`CONFIG_OPAD_HE_DEBUG`, la compilación que la aplicación instala para un aviso de error) tiene su propio script, [build_debug_firmware.sh](https://github.com/OPad-dev/OPad/blob/main/scripts/build_debug_firmware.sh): compila en `firmware/build-debug` con su propia configuración, así que la compilación normal de al lado no se toca, y una versión de firmware publica su `opad-firmware.bin` como `opad-firmware-debug.bin`.
 
 ### Flashearlo
 

@@ -41,6 +41,7 @@ No necesitas ningún software para jugar: conecta el teclado y escribe como cual
 ## Cuando algo va mal
 
 - [Solución de problemas](troubleshooting.md): distribuciones de teclado, tosu en Linux, permisos USB, avisos de Windows.
+- [Informar de un problema](guides/report-a-problem.md): el archivo de informe para un aviso de error, y cómo grabar un problema de teclas con el firmware de depuración.
 - [Contadores, recuperación y desvinculación](recovery.md): cómo se reconcilian los contadores, cómo reflashear y cómo recuperar un teclado que no aparece. Nunca hace falta un botón BOOT o RESET.
 
 ## Referencia y contexto

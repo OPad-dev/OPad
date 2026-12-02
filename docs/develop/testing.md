@@ -46,7 +46,7 @@ The checks are written once, as shell functions in [scripts/ci/jobs.sh](https://
 | `rust` | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` |
 | `firmware-host-tests` | `run_tests.sh` |
 | `proto-check` | `scripts/gen_proto.sh` with nanopb 0.4.9.1, then `git diff --exit-code firmware/main/protocol/` |
-| `firmware-build` | `idf.py set-target esp32s3 build` inside `espressif/idf:v5.5.2`, with the component manager pinned in `scripts/ci/versions.env`; fails unless the build used exactly the components `firmware/dependencies.lock` names (`scripts/ci/check_idf_components.py`) |
+| `firmware-build` | `idf.py set-target esp32s3 build` inside `espressif/idf:v5.5.2`, then the debug firmware a release also publishes (`scripts/build_debug_firmware.sh`), both with the component manager pinned in `scripts/ci/versions.env`; fails unless the build used exactly the components `firmware/dependencies.lock` names (`scripts/ci/check_idf_components.py`) |
 | `licences` | `scripts/check_reuse.py` (REUSE), `cargo deny check`, and generating the third-party notices (`make notices`) |
 | `rust-windows` | fmt, clippy, build and test on MSVC, every crate except `opad-gui` |
 | `rust-windows-gui` | clippy, build and test of `opad-gui` on MSVC, kept separate so one crate's Windows port does not hide the others |

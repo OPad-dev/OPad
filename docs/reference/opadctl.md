@@ -220,6 +220,7 @@ Usage: opadctl update [OPTIONS] [COMMAND]
 | `status` | Show what is installed and what is available, as the app's Updates tab does | Sends `GetUpdateStatus` and `GetFirmwareUpdate`. Prints the channel, then installed version, available version and whether automatic updates are on for OPad, tosu and the pad's firmware, with the last check, last error and last install. |
 | `check` | Check the update feed now, wait for the answer and show it | Sends `CheckForUpdates` and polls `GetUpdateStatus` every 500 ms until the check finishes; gives up after 120 s. Then prints the status. |
 | `install <PART>` | Install the available update of one part | `<PART>` is `app`, `tosu` or `firmware`; see below. |
+| `debug-firmware <STATE>` | Install the debug firmware (`on`), which records every key press for a bug report and adds latency, or go back to the normal one (`off`) | `<STATE>` is `on` or `off`; see below. |
 | `channel [CHANNEL]` | Show the update channel, or follow another one from now on | With `stable` or `beta` (release candidates) it sends `SetUpdateChannel`, which also starts a check of the new channel. |
 | `auto <PART> <STATE>` | Turn one part's automatic updates on or off | `<STATE>` is `on` or `off`. Sends `SetUpdateEnabled`. |
 <!-- src: /desktop/cli/src/args.rs#UpdateCmd, /desktop/cli/src/update.rs#show_update_status, /desktop/cli/src/update.rs#check_for_updates, /desktop/cli/src/update.rs#set_update_channel -->
@@ -238,6 +239,15 @@ An install whose files belong to a package manager shows the available version a
 2. Prints the consent text and asks `Flash the pad now? [y/N]` unless `--yes` is given.
 3. Sends `InstallFirmwareUpdate { confirm: true }`. The daemon syncs the pad's counters to this PC before it writes anything, then reports the old and new version and the running slot.
 <!-- src: /desktop/cli/src/update.rs#install_firmware, /desktop/daemon/src/firmware_update.rs#install -->
+
+**`update debug-firmware on`** flashes the debug build of the published firmware (`1.2.0` becomes `1.2.0+hedebug`), and **`off`** the normal firmware onto a pad running a debug build. It is what **Install debug firmware…** and **Back to normal firmware…** do in the app ([Report a problem](../guides/report-a-problem.md)). `--yes` consents without the prompt.
+
+1. Sends `GetFirmwareUpdate` and reads `FirmwareOffer.debug`. Asking for the build the pad already runs prints that and stops. When the build is not on offer it ends with exit code 4 and the reason: a firmware release from before debug builds has none, a pad on a build newer than the published one is not downgraded, and nothing is flashed during a map.
+2. Prints the consent text and asks `Flash the pad now? [y/N]` unless `--yes` is given.
+3. Sends `SwitchFirmwareBuild { debug, confirm: true }` and reports the old and new version and the running slot.
+
+On a pad running the debug firmware, `update status` adds a `Debug firmware:` line under the pad's firmware, with the newer version that was left alone or that OPad is about to go back by itself.
+<!-- src: /desktop/cli/src/update.rs#switch_firmware_build, /desktop/cli/src/update.rs#show_update_status, /desktop/daemon/src/firmware_update.rs#offer_on_debug -->
 
 ### opadctl pad restart
 

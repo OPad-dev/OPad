@@ -27,6 +27,11 @@ body:
       label: "Output of `opadctl status`"
       description: App and firmware versions, module and slot. Run it with the pad plugged in.
       render: text
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: "In the app: Troubleshooting, Report, Save report. Drag the saved .zip here. It holds the versions, the pad's settings, the latest log lines and, if the debug firmware was installed, what the pad recorded. An issue is public, and so is this file."
   - type: dropdown
     id: module
     attributes:

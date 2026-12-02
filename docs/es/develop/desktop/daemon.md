@@ -49,7 +49,7 @@ flowchart LR
 | [`log_hub.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/log_hub.rs) | Anillo de logs en memoria (2000 entradas, 24 horas, mensajes cortados a 4 KB) para `opadctl logs` y la página Logs |
 | [`he_debug_log.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/he_debug_log.rs) | Escribe las líneas del firmware de depuración HE en `he-debug.log`, rotado a los 50 MB |
 | [`updater.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/updater.rs) | Worker de actualizaciones de la app y de `tosu` |
-| [`firmware_update.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/firmware_update.rs) | Ofertas de firmware, consentimiento, instalación y la actualización desatendida |
+| [`firmware_update.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/firmware_update.rs) | Ofertas de firmware, consentimiento, instalación y la actualización desatendida. También la compilación de depuración: `Want::Switch` la instala o vuelve a la normal (`SwitchFirmwareBuild`), y `unasked()` deja en paz a un teclado con una compilación de depuración durante una versión de firmware más nueva y lo devuelve a la normal a la segunda, diga lo que diga el ajuste de actualizaciones automáticas (`DEBUG_FIRST_NEWER_KEY` recuerda la primera) |
 
 ## Actor del dispositivo (`device_actor.rs`)
 

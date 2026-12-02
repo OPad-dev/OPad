@@ -49,7 +49,7 @@ flowchart LR
 | [`log_hub.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/log_hub.rs) | In-memory log ring (2000 entries, 24 hours, messages cut at 4 KB) for `opadctl logs` and the Logs page |
 | [`he_debug_log.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/he_debug_log.rs) | Writes HE debug firmware lines to `he-debug.log`, rotated at 50 MB |
 | [`updater.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/updater.rs) | App and `tosu` update worker |
-| [`firmware_update.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/firmware_update.rs) | Firmware offers, consent, install, and the unattended update |
+| [`firmware_update.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/firmware_update.rs) | Firmware offers, consent, install, and the unattended update. Also the debug build: `Want::Switch` installs it or the release build back (`SwitchFirmwareBuild`), and `unasked()` leaves a pad on a debug build alone for one newer firmware version and puts it back on the release build at the second, whatever the automatic-update setting says (`DEBUG_FIRST_NEWER_KEY` remembers the first) |
 
 ## Device Actor (`device_actor.rs`)
 

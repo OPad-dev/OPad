@@ -48,6 +48,7 @@ pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String 
             }),
         },
         "he_calibration": app.he_calibration,
+        "device_config": app.config,
         "board_test": diag.board_test.as_ref().map(|r| match r {
             Ok(report) => serde_json::json!({
                 "report": report,

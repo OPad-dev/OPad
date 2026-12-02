@@ -145,7 +145,7 @@ monorepo with several products.
 | Track | Tag | Release contains | GitHub "Latest" |
 |---|---|---|---|
 | **App** | `v1.2.0` | `OPad-Linux-1.2.0.AppImage`, `OPad-Linux-Arch-1.2.0.pkg.tar.zst`, `OPad-Linux-Debian-Ubuntu-1.2.0.deb`, `OPad-Linux-Fedora-1.2.0.rpm`, `OPad-Windows-Setup-1.2.0.exe`, `Source-tosu-*.tar.gz`, `Source-lazer-calculator-*.tar.gz` | **yes** |
-| **Firmware** | `firmware-v1.1.0` | `opad-firmware.bin`, `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `opad-assets.bin`, notices, source bundle (§13) | no |
+| **Firmware** | `firmware-v1.1.0` | `opad-firmware.bin`, `opad-firmware-debug.bin` (§7.6), `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `opad-assets.bin`, notices, source bundle (§13) | no |
 | **tosu** | `tosu-v4.26.2-r1` | `tosu-linux-x86_64`, `tosu-windows-x86_64.exe`, tosu `NOTICE`, `THIRD_PARTY_NOTICES.txt`, LGPL source archive | no |
 
 - An app release carries only files a user may download, named for the system
@@ -275,7 +275,9 @@ https://opad-dev.github.io/OPad/apt/…   https://opad-dev.github.io/OPad/rpm/�
       "rollout": { "percent": 10 },
       "artifacts": [
         { "target": "esp32s3", "board": "waveshare-esp32s3-touch-lcd-2",
-          "kind": "firmware", "url": "…/firmware-v1.1.0/opad-firmware.bin", "sha256": "…" }
+          "kind": "firmware", "url": "…/firmware-v1.1.0/opad-firmware.bin", "sha256": "…" },
+        { "target": "esp32s3-debug", "board": "waveshare-esp32s3-touch-lcd-2",
+          "kind": "firmware", "url": "…/firmware-v1.1.0/opad-firmware-debug.bin", "sha256": "…" }
       ]
     },
     "tosu": {
@@ -507,6 +509,37 @@ It needs firmware work, OTA writes only while IDLE (flash writes stall the
 cache, AGENTS.md §1.1), and a latency re-test. Not in this plan's phases.
 
 ---
+
+### 7.6 The debug build (owner decision, 2026-12-02)
+
+A person with a key problem nobody can reproduce has to be able to record it
+without a toolchain. Every firmware release therefore also publishes the debug
+build of the same source (`CONFIG_OPAD_HE_DEBUG`,
+`scripts/build_debug_firmware.sh`) as `opad-firmware-debug.bin`.
+
+- **It is never an update.** The feed lists it in the `firmware` component
+  under the target `esp32s3-debug`. Builds that do not know that target look
+  for `esp32s3` only, so they never see it (the `PACMAN_TARGET` precedent,
+  `manifest.rs`), and this build's `plan()` does the same. It reports
+  `<version>+hedebug`, and build metadata does not order versions
+  (`version.rs`), so the release build of the same version is not offered
+  over it either.
+- **A person installs it and leaves it** (`plan_switch`, `SwitchFirmwareBuild`,
+  Troubleshooting → Report, `opadctl update debug-firmware on|off`): the same
+  flash as an update, with the same checks and its own consent text. A newer
+  published version comes along with either move; an older one is never
+  installed.
+- **It cannot stay for ever** (`debug_stay`): it adds latency. The automatic
+  update leaves a pad on a debug build alone for the first newer firmware
+  version, so the next release does not end a recording half an hour after
+  the person left the desk, and at the second it installs the release build
+  once the pad is unused, with the automatic-update setting on or off. The
+  daemon remembers the first newer version it saw
+  (`update.firmware.debug_first_newer`); a version published and replaced
+  while the PC was off is not counted.
+- **What it recorded goes out in the report** (`report.rs`): one `.zip` with
+  the report, a summary and the newest 40 MB of `he-debug.log`, which a GitHub
+  issue takes as an attachment.
 
 ## 8. tosu (the third-party dependency)
 

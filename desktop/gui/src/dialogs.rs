@@ -34,6 +34,7 @@ pub enum FirmwareModalState {
         consent_text: String,
         from_version: String,
         to_version: String,
+        job: FirmwareJob,
     },
     Flashing {
         from_version: String,
@@ -48,6 +49,50 @@ pub enum FirmwareModalState {
     Failed {
         error: String,
     },
+}
+
+/// Which image the firmware modal is about to flash
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirmwareJob {
+    /// The newer firmware
+    Update,
+    /// The debug build of the published firmware (Troubleshooting, Report)
+    Debug,
+    /// The normal firmware, from a pad on the debug build
+    Normal,
+}
+
+impl FirmwareJob {
+    fn request(self) -> IpcRequest {
+        match self {
+            FirmwareJob::Update => IpcRequest::InstallFirmwareUpdate { confirm: true },
+            FirmwareJob::Debug => IpcRequest::SwitchFirmwareBuild {
+                debug: true,
+                confirm: true,
+            },
+            FirmwareJob::Normal => IpcRequest::SwitchFirmwareBuild {
+                debug: false,
+                confirm: true,
+            },
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            FirmwareJob::Update => "Update the pad's firmware?",
+            FirmwareJob::Debug => "Install the debug firmware?",
+            FirmwareJob::Normal => "Go back to the normal firmware?",
+        }
+    }
+
+    /// The button that starts the flash
+    fn confirm(self) -> &'static str {
+        match self {
+            FirmwareJob::Update => "Update the pad",
+            FirmwareJob::Debug => "Install debug firmware",
+            FirmwareJob::Normal => "Back to normal firmware",
+        }
+    }
 }
 
 /// A dialog over the page. There is one slot, so two can never be up at
@@ -354,9 +399,31 @@ impl App {
                             consent_text: consent_text.clone(),
                             from_version: from,
                             to_version: available.clone(),
+                            job: FirmwareJob::Update,
                         };
                         self.open_modal(Modal::Firmware(consent));
                     }
+                }
+            }
+            Message::PromptFirmwareBuild(job) => {
+                let build = self.firmware_offer.as_ref().and_then(|o| o.debug.as_ref());
+                let wanted = build.and_then(|b| match job {
+                    FirmwareJob::Debug => b.install.clone().zip(b.install_consent.clone()),
+                    FirmwareJob::Normal => b.leave.clone().zip(b.leave_consent.clone()),
+                    FirmwareJob::Update => None,
+                });
+                if let Some((to_version, consent_text)) = wanted {
+                    let from_version = self
+                        .firmware_offer
+                        .as_ref()
+                        .and_then(|o| o.installed.clone())
+                        .unwrap_or_else(|| "unknown".into());
+                    self.open_modal(Modal::Firmware(FirmwareModalState::Consent {
+                        consent_text,
+                        from_version,
+                        to_version,
+                        job,
+                    }));
                 }
             }
             Message::CancelFirmwareModal => {
@@ -367,19 +434,18 @@ impl App {
                 if let Some(Modal::Firmware(FirmwareModalState::Consent {
                     from_version,
                     to_version,
+                    job,
                     ..
                 })) = &self.modal
                 {
                     let from = from_version.clone();
                     let to = to_version.clone();
+                    let request = job.request();
                     self.modal = Some(Modal::Firmware(FirmwareModalState::Flashing {
                         from_version: from,
                         to_version: to,
                     }));
-                    return Task::perform(
-                        ipc::request(IpcRequest::InstallFirmwareUpdate { confirm: true }),
-                        Message::FirmwareUpdateResult,
-                    );
+                    return Task::perform(ipc::request(request), Message::FirmwareUpdateResult);
                 }
             }
             Message::FirmwareUpdateResult(res) => match res {
@@ -895,9 +961,10 @@ impl App {
                     consent_text,
                     from_version,
                     to_version,
+                    job,
                 } => {
                     let header = column![
-                        text("Update the pad's firmware?")
+                        text(job.title())
                             .size(20)
                             .font(theme::FONT_BOLD)
                             .color(theme::YELLOW),
@@ -924,7 +991,7 @@ impl App {
                             .style(theme::secondary)
                             .on_press(Message::CancelFirmwareModal),
                         Space::new().width(Length::Fill),
-                        button(text("Update the pad").size(14))
+                        button(text(job.confirm()).size(14))
                             .padding([10, 20])
                             .style(theme::danger)
                             .on_press(Message::ConfirmFirmwareUpdate),
@@ -1110,6 +1177,7 @@ mod tests {
             consent_text: String::new(),
             from_version: "1".into(),
             to_version: "2".into(),
+            job: FirmwareJob::Update,
         }));
         assert!(open(&mut slot, Modal::Leave(Leave::Quit)));
     }

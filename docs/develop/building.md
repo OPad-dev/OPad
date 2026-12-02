@@ -86,7 +86,7 @@ The outputs in `firmware/build/`:
 > [!IMPORTANT]
 > After editing [sdkconfig.defaults](https://github.com/OPad-dev/OPad/blob/main/firmware/sdkconfig.defaults), delete `firmware/sdkconfig` and rebuild. `idf.py fullclean` keeps the saved config, so the edit silently does nothing ([AGENTS.md](https://github.com/OPad-dev/OPad/blob/main/AGENTS.md) §5).
 
-Benchmark and debug variants are Kconfig options in [Kconfig.projbuild](https://github.com/OPad-dev/OPad/blob/main/firmware/main/Kconfig.projbuild) (for example `CONFIG_OPAD_BENCH_HID_ONLY` for [latency Stage A](latency-testing.md)), set with `idf.py menuconfig`; the `sdkconfig.*` files next to `sdkconfig.defaults` are the overlays for the diagnostic builds.
+Benchmark and debug variants are Kconfig options in [Kconfig.projbuild](https://github.com/OPad-dev/OPad/blob/main/firmware/main/Kconfig.projbuild) (for example `CONFIG_OPAD_BENCH_HID_ONLY` for [latency Stage A](latency-testing.md)), set with `idf.py menuconfig`; the `sdkconfig.*` files next to `sdkconfig.defaults` are the overlays for the diagnostic builds. The debug firmware (`CONFIG_OPAD_HE_DEBUG`, the build the app installs for a bug report) has a script of its own, [build_debug_firmware.sh](https://github.com/OPad-dev/OPad/blob/main/scripts/build_debug_firmware.sh): it builds into `firmware/build-debug` with its own configuration, so the release build beside it is untouched, and a firmware release publishes its `opad-firmware.bin` as `opad-firmware-debug.bin`.
 
 ### Flash it
 

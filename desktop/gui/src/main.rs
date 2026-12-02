@@ -23,6 +23,7 @@ mod pages;
 mod platform_linux;
 #[cfg(windows)]
 mod platform_windows;
+mod report;
 // The same jobs under the same names on each platform (D5-33)
 #[cfg(target_os = "linux")]
 use platform_linux as platform;
@@ -53,7 +54,9 @@ pub use notices::{act, Action, Notice, Tone};
 use notices::{action_notice, notices_layer, NOTICE_TICK};
 use shell::WINDOW_HEIGHT;
 
-pub use dialogs::{FirmwareModalState, ImportModalState, Leave, Modal, RecoveryAction};
+pub use dialogs::{
+    FirmwareJob, FirmwareModalState, ImportModalState, Leave, Modal, RecoveryAction,
+};
 
 use iced::widget::{
     button, checkbox, column, container, row, scrollable, stack, text, text_input, Space,
@@ -257,6 +260,8 @@ pub enum Message {
     Diagnostics(diagnostics::DiagnosticsMessage),
     CopyDiagnosticBundle,
     SaveDiagnosticBundle,
+    /// GitHub's bug form, with what the app knows filled in
+    OpenBugForm,
     DiagnosticBundleSaved(Result<String, String>),
     DiagnosticsKeyEvent {
         key: iced::keyboard::Key,
@@ -284,6 +289,8 @@ pub enum Message {
     FirmwareOffer(Result<IpcResponse, String>),
     PromptFirmwareConsent,
     CancelFirmwareModal,
+    /// The consent prompt for the debug firmware, or for leaving it
+    PromptFirmwareBuild(FirmwareJob),
     ConfirmFirmwareUpdate,
     FirmwareUpdateResult(Result<IpcResponse, String>),
     // Hall Effect Calibration
@@ -387,6 +394,16 @@ pub enum Message {
 }
 
 impl App {
+    /// The connected pad runs the debug build of its firmware
+    /// (`opad_update::firmware::is_debug`)
+    pub fn on_debug_firmware(&self) -> bool {
+        self.device_connected
+            && self
+                .device_info
+                .as_ref()
+                .is_some_and(|i| opad_update::firmware::is_debug(&i.firmware_version))
+    }
+
     fn new(start_hidden: bool, initial: Option<Target>) -> (Self, Task<Message>) {
         let (designer, designer_task) = designer::Designer::new();
         let mut app = App {
@@ -526,6 +543,7 @@ impl App {
             | Message::DiagnosticsKeyEvent { .. }
             | Message::CopyDiagnosticBundle
             | Message::SaveDiagnosticBundle
+            | Message::OpenBugForm
             | Message::DiagnosticBundleSaved(..)) => return self.update_troubleshooting(m),
             m @ (Message::WindowOpened(..)
             | Message::CloseRequested(..)
@@ -584,6 +602,7 @@ impl App {
             | Message::FirmwareOffer(..)
             | Message::PromptFirmwareConsent
             | Message::CancelFirmwareModal
+            | Message::PromptFirmwareBuild(..)
             | Message::ConfirmFirmwareUpdate
             | Message::FirmwareUpdateResult(..)
             | Message::PromptResetCounters

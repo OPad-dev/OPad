@@ -25,7 +25,7 @@ pub use report::generate_diagnostic_bundle;
 use crate::he_monitor::{HeFinding, HeMonitorEvent};
 use crate::theme::{self, caption, heading, muted};
 use crate::widgets::{line, scrolling, tab_bar};
-use crate::{App, Message};
+use crate::{App, FirmwareJob, Message};
 use iced::widget::{button, checkbox, column, container, row, scrollable, text, Space};
 use iced::{Alignment, Border, Element, Length};
 use opad_model::board_test::{
@@ -1015,33 +1015,65 @@ impl DiagnosticsState {
             .collect::<Vec<&str>>()
             .join("\n");
 
+        let log_bytes = opad_model::paths::data_dir()
+            .map(|dir| crate::report::debug_log_bytes(&dir))
+            .unwrap_or(0);
+        let log_line = if log_bytes > 0 {
+            format!(
+                "The debug firmware's recording is added to it: {} on this PC{}.",
+                crate::report::human_size(log_bytes),
+                if log_bytes > crate::report::DEBUG_LOG_MAX {
+                    ", the newest 40 MB of it"
+                } else {
+                    ""
+                }
+            )
+        } else {
+            "With the debug firmware below, what the pad records is added to it.".to_string()
+        };
+
         let export_card = container(
             column![
                 text("Report").size(16).font(theme::FONT_BOLD),
                 muted(
-                    "One file with the pad's version and board, its counters, the key test's \
-                     numbers and the latest log lines. Send it with a bug report."
+                    "One .zip with the pad's version and board, its settings and counters, the \
+                     key test's numbers and the latest log lines. Attach it to a bug report: \
+                     GitHub takes it as it is."
                 )
                 .size(14),
+                muted(log_line).size(13),
                 row![
                     button(text("Save report…").size(14).font(theme::FONT_BOLD))
                         .padding([10, 20])
                         .style(theme::primary)
                         .on_press(Message::SaveDiagnosticBundle),
                     Space::new().width(12),
-                    button(text("Copy").size(14))
+                    button(text("Copy summary").size(14))
                         .padding([10, 20])
                         .style(theme::secondary)
                         .on_press(Message::CopyDiagnosticBundle),
+                    Space::new().width(12),
+                    button(text("Report a bug on GitHub").size(14))
+                        .padding([10, 20])
+                        .style(theme::secondary)
+                        .on_press(Message::OpenBugForm),
                 ]
                 .align_y(Alignment::Center),
+                muted(
+                    "The bug form opens with the summary filled in. Drag the saved .zip into \
+                     its \"Report file\" box. An issue is public, and so is what you attach."
+                )
+                .size(12),
                 Space::new().height(8),
                 caption("WHAT IS IN IT"),
-                container(scrollable(
-                    text(format!("{}\n...", preview_snippet))
-                        .size(11)
-                        .color(theme::MUTED)
-                ))
+                container(
+                    scrollable(
+                        text(format!("{}\n...", preview_snippet))
+                            .size(11)
+                            .color(theme::MUTED)
+                    )
+                    .width(Length::Fill)
+                )
                 .padding(12)
                 .width(Length::Fill)
                 .height(240)
@@ -1053,7 +1085,162 @@ impl DiagnosticsState {
         .width(Length::Fill)
         .style(theme::card);
 
-        column![export_card].spacing(14).into()
+        column![export_card, view_debug_firmware(app)]
+            .spacing(14)
+            .into()
+    }
+}
+
+/// The debug build of the pad's firmware: install it, reproduce the problem,
+/// save the report, go back (`opad_update::firmware::plan_switch`)
+fn view_debug_firmware(app: &App) -> Element<'_, Message> {
+    let offer = app.firmware_offer.as_ref();
+    let build = offer.and_then(|o| o.debug.as_ref());
+    let blocked = offer.is_some_and(|o| !o.blockers.is_empty());
+    let on_debug = build.is_some_and(|b| b.installed) || app.on_debug_firmware();
+
+    let state = if on_debug {
+        text("● Installed: the pad is recording")
+            .size(12)
+            .color(theme::YELLOW)
+    } else {
+        text("○ Not installed").size(12).color(theme::MUTED)
+    };
+    let mut col = column![
+        row![
+            text("Debug Firmware").size(16).font(theme::FONT_BOLD),
+            Space::new().width(Length::Fill),
+            state,
+        ]
+        .align_y(Alignment::Center),
+        muted(
+            "For a problem with the keys that a report alone does not explain: a wrong press, \
+             a missed one, a key that lets go. The debug firmware records every press with \
+             what the pad read just before it. It adds latency, so it is for finding the \
+             problem, not for playing."
+        )
+        .size(14),
+        muted(
+            "1. Install it.  2. Use the pad until the problem happens again.  \
+             3. Save the report above.  4. Go back to the normal firmware."
+        )
+        .size(13),
+    ]
+    .spacing(10);
+
+    let (label, job, version) = if on_debug {
+        (
+            "Back to normal firmware…",
+            FirmwareJob::Normal,
+            build.and_then(|b| b.leave.as_ref()),
+        )
+    } else {
+        (
+            "Install debug firmware…",
+            FirmwareJob::Debug,
+            build.and_then(|b| b.install.as_ref()),
+        )
+    };
+    let ready = version.is_some() && !blocked;
+    col = col.push(
+        row![
+            button(text(label).size(14).font(theme::FONT_BOLD))
+                .padding([10, 20])
+                .style(if on_debug {
+                    theme::primary
+                } else {
+                    theme::secondary
+                })
+                .on_press_maybe(ready.then_some(Message::PromptFirmwareBuild(job))),
+            Space::new().width(12),
+            muted(match version {
+                Some(v) => format!("Installs {v}"),
+                None => String::new(),
+            })
+            .size(13),
+        ]
+        .align_y(Alignment::Center),
+    );
+    // Why the button is off, in the service's own words
+    let why_not: Vec<String> = match (offer, build) {
+        (None, _) => vec!["Waiting for the OPad service.".to_string()],
+        (Some(_), None) => {
+            vec!["The OPad service is older than this window; restart OPad.".to_string()]
+        }
+        // The blockers already say "not during a map" and "no pad"
+        (Some(o), Some(b)) if version.is_none() && o.blockers.is_empty() => {
+            b.unavailable.iter().cloned().collect()
+        }
+        (Some(o), Some(_)) => o.blockers.clone(),
+    };
+    for line in why_not {
+        col = col.push(text(line).size(12).color(theme::YELLOW));
+    }
+    if let Some(b) = build.filter(|b| b.installed) {
+        if b.leaving_by_itself {
+            col = col.push(
+                muted(
+                    "Two newer firmware versions are out: OPad installs the normal firmware \
+                     by itself once the pad is unused.",
+                )
+                .size(12),
+            );
+        } else if let Some(newer) = &b.held_back {
+            col = col.push(
+                muted(format!(
+                    "Firmware {newer} is out and was left alone. The version after it ends \
+                     the debug firmware."
+                ))
+                .size(12),
+            );
+        }
+    }
+    container(col)
+        .padding(20)
+        .width(Length::Fill)
+        .style(theme::card)
+        .into()
+}
+
+/// The facts a bug report starts from (report.rs)
+pub fn report_summary(app: &App) -> crate::report::Summary {
+    let info = app.device_info.as_ref();
+    let mut notes = Vec::new();
+    let he_pad = info.is_some_and(|i| i.he_calibration);
+    if let Some(cal) = app.he_calibration.as_ref().filter(|_| he_pad) {
+        let keys = [
+            ("K1", cal.key1_calibrated),
+            ("K2", cal.key2_calibrated),
+            ("K3", cal.key3_calibrated),
+        ];
+        let done: Vec<&str> = keys.iter().filter(|k| k.1).map(|k| k.0).collect();
+        notes.push(format!(
+            "Hall Effect calibrated: {}",
+            if done.is_empty() {
+                "no key".to_string()
+            } else {
+                done.join(" ")
+            }
+        ));
+        if let Some(h) = &cal.health {
+            let problems = h.problems();
+            if problems.is_empty() {
+                notes.push("Hall Effect readings: every reading arrived".to_string());
+            }
+            notes.extend(problems.into_iter().map(|p| format!("Hall Effect: {p}")));
+        }
+    }
+    crate::report::Summary {
+        app: env!("CARGO_PKG_VERSION").to_string(),
+        os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        service_running: app.link.online(),
+        pad_connected: app.device_connected,
+        firmware: info.map(|i| i.firmware_version.clone()),
+        slot: info.and_then(|i| i.running_partition.clone()),
+        board: info.map(|i| i.board_profile.clone()),
+        module: info.map(|i| i.input_module.label().to_string()),
+        keys: info.map_or(0, |i| i.key_count),
+        notes,
     }
 }
 

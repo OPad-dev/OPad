@@ -174,16 +174,19 @@ impl App {
                 }
             }
             Message::CopyDiagnosticBundle => {
-                let bundle = diagnostics::generate_diagnostic_bundle(self, &self.diagnostics);
-                self.notify(Tone::Good, "Report copied.");
-                return iced::clipboard::write(bundle);
+                let summary = diagnostics::report_summary(self).text();
+                self.notify(Tone::Good, "Summary copied.");
+                return iced::clipboard::write(summary);
             }
             Message::SaveDiagnosticBundle => {
                 let bundle = diagnostics::generate_diagnostic_bundle(self, &self.diagnostics);
                 return Task::perform(
-                    save_diagnostic_dialog(bundle),
+                    save_diagnostic_dialog(bundle, diagnostics::report_summary(self)),
                     Message::DiagnosticBundleSaved,
                 );
+            }
+            Message::OpenBugForm => {
+                crate::daemon::open_in_browser(&diagnostics::report_summary(self).issue_url());
             }
             Message::DiagnosticBundleSaved(res) => match res {
                 Ok(path) => self.notify(Tone::Good, format!("Report saved to {path}")),
@@ -212,17 +215,32 @@ pub(super) fn magnet_tick() -> Task<Message> {
     )
 }
 
-pub(super) async fn save_diagnostic_dialog(content: String) -> Result<String, String> {
+/// Saves the report archive (report.rs): the report, its summary and what
+/// the daemon kept of the debug firmware's log
+pub(super) async fn save_diagnostic_dialog(
+    content: String,
+    summary: crate::report::Summary,
+) -> Result<String, String> {
     let filename = format!(
-        "opad-diagnostics-{}.json",
+        "opad-report-{}.zip",
         chrono::Local::now().format("%Y%m%d-%H%M%S")
     );
     let file = rfd::AsyncFileDialog::new()
         .set_file_name(filename)
-        .add_filter("JSON Diagnostic Bundle", &["json"])
+        .add_filter("OPad report", &["zip"])
         .save_file()
         .await
         .ok_or_else(String::new)?;
-    std::fs::write(file.path(), content).map_err(|e| format!("Save failed: {}", e))?;
-    Ok(file.path().display().to_string())
+    let path = file.path().to_path_buf();
+    // Up to 40 MB of log to read and deflate: off the interface's thread
+    tokio::task::spawn_blocking(move || {
+        let log = opad_model::paths::data_dir()
+            .ok()
+            .and_then(|dir| crate::report::debug_log(&dir, crate::report::DEBUG_LOG_MAX));
+        let archive = crate::report::archive(&content, &summary, log.as_deref());
+        std::fs::write(&path, archive).map_err(|e| format!("Save failed: {}", e))?;
+        Ok(path.display().to_string())
+    })
+    .await
+    .map_err(|e| format!("Save failed: {}", e))?
 }

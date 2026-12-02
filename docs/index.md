@@ -41,6 +41,7 @@ You do not need any software to play: plug the pad in and it types like any keyb
 ## When something goes wrong
 
 - [Troubleshooting](troubleshooting.md): keyboard layouts, tosu on Linux, USB permissions, Windows warnings.
+- [Report a problem](guides/report-a-problem.md): the report file for a bug report, and recording a key problem with the debug firmware.
 - [Counters, recovery and unbinding](recovery.md): how counters are reconciled, reflashing, and bringing back a pad that does not show up. No BOOT or RESET button is ever needed.
 
 ## Reference and background

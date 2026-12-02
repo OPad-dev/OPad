@@ -105,6 +105,7 @@ AI: assisted
 | Desktop | `cd desktop && cargo build` |
 | Firmware (ESP-IDF **v5.5.2**) | `cd firmware && idf.py set-target esp32s3 build` |
 | Regenerate protobuf | `./scripts/gen_proto.sh` |
+| Debug firmware (the build the app installs for a bug report) | `scripts/build_debug_firmware.sh` (into `firmware/build-debug`, published as `opad-firmware-debug.bin`) |
 | Flash a pad | `opadctl flash firmware/build/opad-firmware.bin` (other OTA slot, rolls back if it never enumerates) |
 | Recover a pad that does not show up as OPad | `opadctl recover firmware/build`, then replug it |
 

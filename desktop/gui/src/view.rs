@@ -215,6 +215,51 @@ impl App {
             }
             main = main.push(container(line).padding([8, 14]).style(theme::banner));
         }
+        if self.on_debug_firmware() && self.incompatible.is_none() {
+            // Fixed while the pad runs the debug firmware: it costs latency,
+            // and nothing else on screen says so
+            let build = self.firmware_offer.as_ref().and_then(|o| o.debug.as_ref());
+            let message = match build {
+                Some(b) if b.leaving_by_itself => {
+                    "The pad runs the debug firmware, which adds latency. Two newer firmware \
+                     versions are out: OPad installs the normal one once the pad is unused."
+                        .to_string()
+                }
+                Some(b) if b.held_back.is_some() => format!(
+                    "The pad runs the debug firmware, which adds latency. Firmware {} is out; \
+                     the version after it ends the debug firmware.",
+                    b.held_back.as_deref().unwrap_or_default()
+                ),
+                _ => "The pad runs the debug firmware: it records every key press for a report \
+                      and adds latency."
+                    .to_string(),
+            };
+            let can_leave = build.is_some_and(|b| b.leave.is_some())
+                && self
+                    .firmware_offer
+                    .as_ref()
+                    .is_some_and(|o| o.blockers.is_empty());
+            main = main.push(
+                container(
+                    row![
+                        text(message)
+                            .size(14)
+                            .color(theme::YELLOW)
+                            .width(Length::Fill),
+                        button(text("Back to normal firmware").size(13))
+                            .style(theme::primary)
+                            .on_press_maybe(
+                                can_leave
+                                    .then_some(Message::PromptFirmwareBuild(FirmwareJob::Normal))
+                            ),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                )
+                .padding([8, 14])
+                .style(theme::banner),
+            );
+        }
         if let Some(old_id) = &self.pending_replacement {
             main = main.push(
                 container(

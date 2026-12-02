@@ -220,6 +220,7 @@ Usage: opadctl update [OPTIONS] [COMMAND]
 | `status` | Show what is installed and what is available, as the app's Updates tab does | Envía `GetUpdateStatus` y `GetFirmwareUpdate`. Imprime el canal y después la versión instalada, la disponible y si las actualizaciones automáticas están activadas para OPad, tosu y el firmware del teclado, con la última comprobación, el último error y la última instalación. |
 | `check` | Check the update feed now, wait for the answer and show it | Envía `CheckForUpdates` y consulta `GetUpdateStatus` cada 500 ms hasta que la comprobación termina; desiste a los 120 s. Después imprime el estado. |
 | `install <PART>` | Install the available update of one part | `<PART>` es `app`, `tosu` o `firmware`; ver abajo. |
+| `debug-firmware <STATE>` | Install the debug firmware (`on`), which records every key press for a bug report and adds latency, or go back to the normal one (`off`) | `<STATE>` es `on` u `off`; ver abajo. |
 | `channel [CHANNEL]` | Show the update channel, or follow another one from now on | Con `stable` o `beta` (versiones candidatas) envía `SetUpdateChannel`, que además inicia una comprobación del canal nuevo. |
 | `auto <PART> <STATE>` | Turn one part's automatic updates on or off | `<STATE>` es `on` u `off`. Envía `SetUpdateEnabled`. |
 <!-- src: /desktop/cli/src/args.rs#UpdateCmd, /desktop/cli/src/update.rs#show_update_status, /desktop/cli/src/update.rs#check_for_updates, /desktop/cli/src/update.rs#set_update_channel -->
@@ -238,6 +239,15 @@ Una instalación cuyos archivos pertenecen a un gestor de paquetes muestra la ve
 2. Imprime el texto de consentimiento y pregunta `Flash the pad now? [y/N]` salvo que se pase `--yes`.
 3. Envía `InstallFirmwareUpdate { confirm: true }`. El daemon sincroniza los contadores del teclado con este PC antes de escribir nada y después informa de la versión antigua y la nueva y de la ranura en ejecución.
 <!-- src: /desktop/cli/src/update.rs#install_firmware, /desktop/daemon/src/firmware_update.rs#install -->
+
+**`update debug-firmware on`** graba la compilación de depuración del firmware publicado (`1.2.0` pasa a ser `1.2.0+hedebug`), y **`off`** el firmware normal en un teclado que tiene una compilación de depuración. Es lo que hacen **Install debug firmware…** y **Back to normal firmware…** en la aplicación ([Informar de un problema](../guides/report-a-problem.md)). `--yes` da el consentimiento sin la pregunta.
+
+1. Envía `GetFirmwareUpdate` y lee `FirmwareOffer.debug`. Si se pide la compilación que el teclado ya tiene, lo dice y se detiene. Si esa compilación no se ofrece termina con el código de salida 4 y el motivo: una versión de firmware anterior a las compilaciones de depuración no tiene ninguna, un teclado con una compilación más nueva que la publicada no se baja de versión, y no se graba nada durante un mapa.
+2. Imprime el texto de consentimiento y pregunta `Flash the pad now? [y/N]` salvo que se pase `--yes`.
+3. Envía `SwitchFirmwareBuild { debug, confirm: true }` e informa de la versión antigua y la nueva y de la ranura en ejecución.
+
+En un teclado con el firmware de depuración, `update status` añade una línea `Debug firmware:` bajo el firmware del teclado, con la versión más nueva que se dejó sin instalar o con que OPad está a punto de volver solo.
+<!-- src: /desktop/cli/src/update.rs#switch_firmware_build, /desktop/cli/src/update.rs#show_update_status, /desktop/daemon/src/firmware_update.rs#offer_on_debug -->
 
 ### opadctl pad restart
 

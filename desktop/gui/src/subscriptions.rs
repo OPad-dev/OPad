@@ -39,8 +39,10 @@ impl App {
         if matches!(page, Page::Dashboard | Page::Designer) {
             watches.push(watch(IpcRequest::GetUiValues, WATCH_UI_VALUES_MS));
         }
+        // The debug firmware's banner, on every page, offers the way back
         if matches!(page, Page::Settings | Page::Pad | Page::Troubleshooting)
             || self.incompatible.is_some()
+            || self.on_debug_firmware()
         {
             watches.push(watch(IpcRequest::GetFirmwareUpdate, WATCH_FIRMWARE_MS));
         }

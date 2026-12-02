@@ -46,7 +46,7 @@ Las comprobaciones se escriben una sola vez, como funciones de shell en [scripts
 | `rust` | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` |
 | `firmware-host-tests` | `run_tests.sh` |
 | `proto-check` | `scripts/gen_proto.sh` con nanopb 0.4.9.1, y luego `git diff --exit-code firmware/main/protocol/` |
-| `firmware-build` | `idf.py set-target esp32s3 build` dentro de `espressif/idf:v5.5.2`, con el gestor de componentes fijado en `scripts/ci/versions.env`; falla si la compilación no usó exactamente los componentes que nombra `firmware/dependencies.lock` (`scripts/ci/check_idf_components.py`) |
+| `firmware-build` | `idf.py set-target esp32s3 build` dentro de `espressif/idf:v5.5.2`, y después el firmware de depuración que una versión también publica (`scripts/build_debug_firmware.sh`), ambos con el gestor de componentes fijado en `scripts/ci/versions.env`; falla si la compilación no usó exactamente los componentes que nombra `firmware/dependencies.lock` (`scripts/ci/check_idf_components.py`) |
 | `licences` | `scripts/check_reuse.py` (REUSE), `cargo deny check` y la generación de los avisos de terceros (`make notices`) |
 | `rust-windows` | fmt, clippy, compilación y pruebas en MSVC, todos los crates salvo `opad-gui` |
 | `rust-windows-gui` | clippy, compilación y pruebas de `opad-gui` en MSVC, aparte para que el port a Windows de un crate no oculte los demás |

@@ -42,6 +42,7 @@ flowchart TD
 * [Using with tosu](guides/use-with-tosu.md) — Live osu! telemetry, Linux `ptrace`, and custom `tosu` paths.
 * [Backup and Restore](guides/backup-and-restore.md) — Automatic and manual JSON backups via `opadctl` or `opad-gui`.
 * [Uninstalling the Software](guides/uninstall.md) — Clean removal on Linux and Windows.
+* [Reporting a Problem](guides/report-a-problem.md) — The report file for a bug report, and recording a key problem with the debug firmware.
 
 ### Technical Reference
 * [`opadctl` CLI Reference](reference/opadctl.md) — Verbatim `--help` output and option reference.
