@@ -173,28 +173,11 @@ jobs:
 
       - name: Assert glibc <= 2.31
         run: |
-          for bin in desktop/target/release/opad-daemon desktop/target/release/opad-gui \
-                     desktop/target/release/opadctl desktop/target/release/opad-update-helper \
-                     build/espflash/espflash; do
-            max_ver=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
-            echo "$bin: $max_ver"
-            if dpkg --compare-versions "${max_ver#GLIBC_}" gt "2.31"; then
-              echo "ERROR: $bin needs $max_ver, above glibc 2.31" >&2
-              exit 1
-            fi
-          done
+          scripts/release/assert_glibc.sh 2.31 desktop/target/release/opad-daemon desktop/target/release/opad-gui desktop/target/release/opadctl desktop/target/release/opad-update-helper build/espflash/espflash
           # tosu targets glibc 2.28 (see "Build bundled tosu"). Its native
           # addons are what the rebuild makes portable, and they are packed
           # inside the binary, so check them here where they are still files.
-          for bin in build/tosu/tosu build/tosu-src/packages/tosu/dist/*.node; do
-            [ -f "$bin" ] || { echo "ERROR: $bin is missing" >&2; exit 1; }
-            max_ver=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
-            echo "$bin: $max_ver"
-            if dpkg --compare-versions "${max_ver#GLIBC_}" gt "2.28"; then
-              echo "ERROR: $bin needs $max_ver, above glibc 2.28" >&2
-              exit 1
-            fi
-          done
+          scripts/release/assert_glibc.sh 2.28 build/tosu/tosu build/tosu-src/packages/tosu/dist/*.node
 
       - name: Build packages
         env:
@@ -209,24 +192,8 @@ jobs:
           dpkg-deb -x dist/*.deb pkgcheck/deb
           (cd pkgcheck/rpm && rpm2cpio ../../dist/*.rpm | cpio -idm --quiet)
           (cd pkgcheck && ../dist/*.AppImage --appimage-extract >/dev/null)
-          for bin in pkgcheck/{deb,rpm}/usr/bin/* pkgcheck/{deb,rpm}/usr/lib/opad/bin/espflash \
-                     pkgcheck/squashfs-root/usr/bin/* pkgcheck/squashfs-root/usr/lib/opad/bin/espflash; do
-            max_ver=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
-            echo "$bin: $max_ver"
-            if dpkg --compare-versions "${max_ver#GLIBC_}" gt "2.31"; then
-              echo "ERROR: $bin needs $max_ver, above glibc 2.31" >&2
-              exit 1
-            fi
-          done
-          for bin in pkgcheck/{deb,rpm,squashfs-root}/usr/lib/opad/tosu/tosu; do
-            [ -f "$bin" ] || { echo "ERROR: $bin is missing" >&2; exit 1; }
-            max_ver=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
-            echo "$bin: $max_ver"
-            if dpkg --compare-versions "${max_ver#GLIBC_}" gt "2.28"; then
-              echo "ERROR: $bin needs $max_ver, above glibc 2.28" >&2
-              exit 1
-            fi
-          done
+          scripts/release/assert_glibc.sh 2.31 pkgcheck/{deb,rpm}/usr/bin/* pkgcheck/{deb,rpm}/usr/lib/opad/bin/espflash pkgcheck/squashfs-root/usr/bin/* pkgcheck/squashfs-root/usr/lib/opad/bin/espflash
+          scripts/release/assert_glibc.sh 2.28 pkgcheck/{deb,rpm,squashfs-root}/usr/lib/opad/tosu/tosu
 
       # Install each package on clean distros and exercise it (install scripts,
       # libraries, daemon, espflash, tosu, removal)

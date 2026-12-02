@@ -93,15 +93,7 @@ jobs:
 
       - name: Assert glibc <= 2.28
         run: |
-          for bin in build/tosu/tosu build/tosu-src/packages/tosu/dist/*.node; do
-            [ -f "$bin" ] || { echo "ERROR: $bin is missing" >&2; exit 1; }
-            max_ver=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1)
-            echo "$bin: $max_ver"
-            if dpkg --compare-versions "${max_ver#GLIBC_}" gt "2.28"; then
-              echo "ERROR: $bin needs $max_ver, above glibc 2.28" >&2
-              exit 1
-            fi
-          done
+          scripts/release/assert_glibc.sh 2.28 build/tosu/tosu build/tosu-src/packages/tosu/dist/*.node
 
       - name: Sources and notices
         run: |

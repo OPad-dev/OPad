@@ -34,6 +34,10 @@ fi
 
 OPAD_PREBUILT=1 ./scripts/release/build_packages.sh
 
+# The same glibc ceilings the release checks, on what was packaged
+scripts/release/assert_glibc.sh 2.31 desktop/target/release/{opad-daemon,opad-gui,opadctl,opad-update-helper} build/espflash/espflash
+scripts/release/assert_glibc.sh 2.28 build/tosu/tosu
+
 if [ "${SKIP_TESTS:-0}" != 1 ]; then
     scripts/release/test_packages.sh ubuntu:22.04 debian:12 fedora:43
 fi
