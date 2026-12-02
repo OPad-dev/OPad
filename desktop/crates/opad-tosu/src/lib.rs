@@ -813,6 +813,20 @@ pub fn spawn_tosu_supervisor(
     supervisor
 }
 
+/// [`spawn_tosu_supervisor`] with the binary lookup and the launch passed in,
+/// so the daemon's own tests can supervise a stand-in tosu in a temp dir.
+/// `addr` is the `host:port` tosu would listen on.
+#[doc(hidden)]
+pub fn spawn_supervisor_with(
+    addr: String,
+    find_bin: impl Fn() -> Option<PathBuf> + Send + 'static,
+    launch: impl Fn(&Path) -> std::io::Result<tokio::process::Child> + Send + 'static,
+) -> TosuSupervisor {
+    let supervisor = TosuSupervisor::default();
+    tokio::spawn(supervise(supervisor.clone(), addr, find_bin, launch));
+    supervisor
+}
+
 const INITIAL_BACKOFF: Duration = Duration::from_secs(5);
 
 async fn until_paused(paused: &mut watch::Receiver<bool>) {

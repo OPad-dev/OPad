@@ -40,7 +40,7 @@ fn systemctl_user(args: &[&str]) -> Result<(), String> {
 }
 
 /// True when a systemd user manager is reachable and knows the OPad unit
-fn service_installed() -> bool {
+pub fn service_installed() -> bool {
     Command::new("systemctl")
         .args(["--user", "cat", SERVICE_NAME])
         .stdout(std::process::Stdio::null())
@@ -87,21 +87,38 @@ pub fn install_systemd_user_service(daemon_bin: &Path) -> Result<(), String> {
 }
 
 /// Restarts the daemon so the binary on disk (a newer version, after an
-/// update) is the one running
-pub fn restart_daemon(daemon_bin: &Path) -> Result<(), String> {
+/// update) is the one running. Under the user service systemd stops it with
+/// SIGTERM, which the daemon handles like an exit request. Otherwise the
+/// caller asked it to exit over IPC first, and `kill` is whether it is still
+/// to be stopped (it did not take the request).
+pub fn restart_daemon(daemon_bin: &Path, kill: bool) -> Result<(), String> {
     if service_installed() {
         return systemctl_user(&["restart", SERVICE_NAME]);
     }
-    let _ = Command::new("pkill")
-        .args(["-x", "-u", &user_name(), "opad-daemon"])
-        .status();
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    if kill {
+        let uid = current_uid().ok_or("Cannot tell which user this is")?;
+        let status = Command::new("pkill")
+            .args(pkill_args(uid))
+            .status()
+            .map_err(|e| format!("Failed to run pkill: {e}"))?;
+        // 0: stopped, 1: none was running; anything else is pkill failing
+        if !matches!(status.code(), Some(0 | 1)) {
+            return Err(format!("pkill could not stop opad-daemon ({status})"));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
     start_daemon(daemon_bin)
 }
 
-/// pkill -u's user: this user's own daemon only
-fn user_name() -> String {
-    std::env::var("USER").unwrap_or_default()
+/// This user's own daemon only. By uid: `$USER` can be unset (D5-04).
+fn pkill_args(uid: u32) -> [String; 4] {
+    ["-x", "-U", &uid.to_string(), "opad-daemon"].map(String::from)
+}
+
+/// The uid this process runs as: /proc/self belongs to it
+fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/proc/self").ok().map(|m| m.uid())
 }
 
 /// Starts the daemon through its user service when installed, so systemd supervises and logs it.
@@ -304,5 +321,19 @@ mod autostart_tests {
         assert!(!user.exists());
         assert!(!autostart_enabled_in(&user, &system));
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod restart_tests {
+    /// The fallback kill names this user by uid, not by $USER, which may be
+    /// unset, and then made pkill fail and kill nothing (D5-04)
+    #[test]
+    fn the_fallback_kill_is_this_users_by_uid() {
+        assert_eq!(
+            super::pkill_args(1000),
+            ["-x", "-U", "1000", "opad-daemon"].map(String::from)
+        );
+        assert!(super::current_uid().is_some());
     }
 }

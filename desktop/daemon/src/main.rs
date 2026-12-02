@@ -26,6 +26,7 @@ pub mod ipc_handlers;
 pub mod log_hub;
 pub mod osu_window;
 pub mod runtime;
+pub mod shutdown;
 pub mod sync;
 pub mod tap_stats;
 pub mod telemetry;
@@ -71,6 +72,17 @@ async fn main() -> Result<()> {
             socket_path.display()
         );
     }
+    // The listener before anything is started: of two daemons starting
+    // together, the one that loses exits here with nothing to leave behind,
+    // not after launching a tosu that exit() would orphan (D2-05)
+    let ipc_listener = match create_listener(&socket_path) {
+        Ok(l) => l,
+        Err(opad_ipc::IpcError::AlreadyRunning) => {
+            eprintln!("opad-daemon is already running");
+            std::process::exit(0);
+        }
+        Err(e) => return Err(e.into()),
+    };
 
     let db_path = opad_model::paths::database_path()
         .context("Cannot resolve where to keep the OPad database")?;
@@ -243,16 +255,8 @@ async fn main() -> Result<()> {
     let resend_data = Arc::new(AtomicBool::new(false));
     let device_cmd = device_actor::spawn(device_manager.clone(), resend_data.clone());
 
-    // Setup Local IPC Server
-    let socket_path = get_socket_path();
-    let ipc_listener = match create_listener(&socket_path) {
-        Ok(l) => l,
-        Err(opad_ipc::IpcError::AlreadyRunning) => {
-            eprintln!("opad-daemon is already running");
-            std::process::exit(0);
-        }
-        Err(e) => return Err(e.into()),
-    };
+    // Stopping stops this tosu too (shutdown::release)
+    let tosu_for_shutdown = tosu_supervisor.clone();
 
     // Updates: tosu (§U-1) and the app (§U-2). Idle-only, daily, and inert
     // until a signing key is compiled in (§U-0.3).
@@ -394,11 +398,20 @@ async fn main() -> Result<()> {
     let sync_gate = Arc::new(sync::SyncGate::default());
     let (sync_done_tx, mut sync_done_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<CounterState, String>>();
+    // SIGTERM, Ctrl+C or a closed console, or IpcRequest::Shutdown
+    let stop = shutdown::requested();
+    tokio::pin!(stop);
 
     loop {
         let mut event_opt = None;
 
         tokio::select! {
+            // 0. Asked to stop: leave the loop and release everything below
+            why = &mut stop => {
+                info!("Stopping opad-daemon: {why}");
+                break;
+            }
+
             // 1. Device hardware events
             res = device_rx.recv() => {
                 let dev_event = match res {
@@ -787,47 +800,13 @@ async fn main() -> Result<()> {
                         attempts,
                         period_days,
                     } => {
-                        // IDLE by construction. A failure keeps the attempts
-                        // queued for the next IDLE tick rather than losing them.
-                        let (unsaved, period_saved) = match storage.lock().as_ref() {
-                            None => (Some(attempts), period_days.is_none()),
-                            Some(s) => {
-                                let unsaved = match s.save_tap_attempts(&attempts) {
-                                    Ok(n) => {
-                                        if n > 0 {
-                                            info!("Saved the tap rate of {} attempts", n);
-                                        }
-                                        None
-                                    }
-                                    Err(e) => {
-                                        warn!(
-                                            "Cannot save the tap rate of {} attempts yet: {}",
-                                            attempts.len(),
-                                            e
-                                        );
-                                        Some(attempts)
-                                    }
-                                };
-                                let period_saved = period_days.is_none_or(|days| {
-                                    s.set_tap_history_days(days)
-                                        .map_err(|e| {
-                                            warn!(
-                                                "Cannot save the tap rate history period yet: {}",
-                                                e
-                                            )
-                                        })
-                                        .is_ok()
-                                });
-                                (unsaved, period_saved)
-                            }
-                        };
-                        if let Some(attempts) = unsaved {
-                            controller.requeue_tap_attempts(attempts);
-                        }
-                        if !period_saved {
-                            daemon_state.lock().tap.period_unsaved = true;
-                        }
-                        tap_stats::refresh_history(&storage, &daemon_state);
+                        save_tap_stats(
+                            &storage,
+                            &daemon_state,
+                            &mut controller,
+                            attempts,
+                            period_days,
+                        );
                     }
                     RuntimeAction::RefreshTapHistory => {
                         tap_stats::refresh_history(&storage, &daemon_state);
@@ -858,16 +837,87 @@ async fn main() -> Result<()> {
                             })
                             .filter(|p| p.exists())
                             .unwrap_or_else(|| std::path::PathBuf::from("opad-gui"));
-                        let mut cmd = std::process::Command::new(exe);
+                        let mut cmd = tokio::process::Command::new(exe);
                         cmd.arg("--page").arg("calibrate");
-                        if let Err(e) = cmd.spawn() {
-                            warn!("Failed to launch opad-gui on calibration page: {e}");
+                        match cmd.spawn() {
+                            // Reaped when it exits (a hand-off to a running
+                            // app exits at once), not left a zombie (D2-13)
+                            Ok(mut child) => {
+                                tokio::spawn(async move {
+                                    let _ = child.wait().await;
+                                });
+                            }
+                            Err(e) => warn!("Failed to launch opad-gui on calibration page: {e}"),
                         }
                     }
                 }
             }
         }
     }
+
+    // Stopping: what waits to be saved, then the pad's port and tosu
+    if let Some(RuntimeAction::SaveTapStats {
+        attempts,
+        period_days,
+    }) = controller.flush_on_shutdown()
+    {
+        save_tap_stats(
+            &storage,
+            &daemon_state,
+            &mut controller,
+            attempts,
+            period_days,
+        );
+    }
+    shutdown::release(&tosu_for_shutdown, &device_manager).await;
+    info!("opad-daemon stopped");
+    Ok(())
+}
+
+/// Saves the tap rate of ended attempts and the history period. IDLE by
+/// construction. A failure keeps the attempts queued for the next IDLE tick
+/// rather than losing them.
+fn save_tap_stats(
+    storage: &Arc<Mutex<Option<Storage>>>,
+    daemon_state: &Arc<Mutex<runtime::DaemonState>>,
+    controller: &mut RuntimeController,
+    attempts: Vec<opad_model::tap_rate::AttemptStats>,
+    period_days: Option<u32>,
+) {
+    let (unsaved, period_saved) = match storage.lock().as_ref() {
+        None => (Some(attempts), period_days.is_none()),
+        Some(s) => {
+            let unsaved = match s.save_tap_attempts(&attempts) {
+                Ok(n) => {
+                    if n > 0 {
+                        info!("Saved the tap rate of {} attempts", n);
+                    }
+                    None
+                }
+                Err(e) => {
+                    warn!(
+                        "Cannot save the tap rate of {} attempts yet: {}",
+                        attempts.len(),
+                        e
+                    );
+                    Some(attempts)
+                }
+            };
+            let period_saved = period_days.is_none_or(|days| {
+                s.set_tap_history_days(days)
+                    .map_err(|e| warn!("Cannot save the tap rate history period yet: {}", e))
+                    .is_ok()
+            });
+            (unsaved, period_saved)
+        }
+    };
+    if let Some(attempts) = unsaved {
+        controller.requeue_tap_attempts(attempts);
+    }
+    if !period_saved {
+        daemon_state.lock().tap.period_unsaved = true;
+    }
+    tap_stats::refresh_history(storage, daemon_state);
 }
 
 /// Level of a tosu output line (ANSI already stripped), from its wording

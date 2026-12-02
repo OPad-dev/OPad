@@ -31,7 +31,7 @@ Cada mensaje es una longitud `u32` little-endian de 4 bytes seguida de esa misma
 
 ## Handshake
 
-Toda conexión empieza con `Handshake` (`connect_and_handshake`). El daemon no atiende nada más hasta que uno tenga éxito: cualquier otra primera petición recibe `Error("Handshake required: ...")` y la conexión se cierra.
+Toda conexión empieza con `Handshake` (`connect_and_handshake`). El daemon no atiende nada más hasta que uno tenga éxito: cualquier otra primera petición recibe `Error("Handshake required: ...")` y la conexión se cierra. La única excepción es [`Shutdown`](#parar-el-daemon), que un cliente puede enviar a un daemon de otra versión.
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers.rs#refuse_before_handshake, /desktop/daemon/src/ipc_handlers.rs#serve_connection -->
 
 ```json
@@ -117,6 +117,16 @@ Los reinicios, restauraciones y sustituciones de contadores se rechazan durante 
 
 Si una conexión que pausó el teclado para un flasheo se cierra sin devolverlo, el daemon reanuda el teclado por su cuenta.
 <!-- src: /desktop/daemon/src/ipc_handlers.rs#serve_connection -->
+
+### Parar el daemon
+
+| Petición | Respuesta | Notas |
+|---|---|---|
+| `Shutdown` | `ShuttingDown` | Se acepta antes del handshake. El daemon responde, guarda el ritmo de toques pendiente si está en `Idle`, suelta el puerto del pad, para el tosu que ejecuta y termina. `OperationRejected` mientras se flashea el pad. Un daemon anterior a esta petición cierra la conexión. |
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Shutdown, /desktop/daemon/src/ipc_handlers.rs#refuse_before_handshake, /desktop/daemon/src/shutdown.rs, /desktop/daemon/src/main.rs#main -->
+
+SIGTERM y SIGINT (y Ctrl+C o cerrar la consola en Windows) paran el daemon del mismo modo. `opad-gui` reinicia el daemon tras una actualización de la app con `opad_ipc::request_shutdown`: envía `Shutdown`, espera hasta 15 s a que el daemon deje de responder y solo mata a un daemon que no aceptó la petición (`pkill -U <uid>` en Linux, `taskkill /F` de este usuario en Windows). Con el servicio de usuario de Linux reinicia la unidad, que para el daemon con SIGTERM.
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#request_shutdown_at, /desktop/gui/src/main.rs#restart_daemon_process, /desktop/gui/src/platform_linux.rs#restart_daemon, /desktop/gui/src/platform_windows.rs#restart_daemon -->
 
 ### Hall Effect
 

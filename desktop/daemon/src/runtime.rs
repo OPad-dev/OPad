@@ -425,7 +425,9 @@ pub struct RuntimeController {
     /// The last tosu frame was the results screen: what it plays is decided
     /// once, on its first frame
     on_results_screen: bool,
-    pub cal_gui_launched: bool,
+    /// The pads the app was opened on for calibration this run: a pad that
+    /// is plugged in again uncalibrated does not open it again (D2-13)
+    cal_gui_launched_for: std::collections::HashSet<String>,
 }
 
 impl RuntimeController {
@@ -521,7 +523,7 @@ impl RuntimeController {
             tosu_pending: Vec::new(),
             results_armed: false,
             on_results_screen: false,
-            cal_gui_launched: false,
+            cal_gui_launched_for: std::collections::HashSet::new(),
         }
     }
 
@@ -677,6 +679,28 @@ impl RuntimeController {
             self.tosu_pending.clear();
             self.publish_tap_attempt();
         }
+    }
+
+    /// What is still to be saved as the daemon stops: the tap rate of ended
+    /// attempts and the history period, as the IDLE tick would save them.
+    /// Nothing outside IDLE, where storage writes are off (P1-3).
+    pub fn flush_on_shutdown(&mut self) -> Option<RuntimeAction> {
+        if self.state.mode != RuntimeMode::Idle || self.state.storage_error.is_some() {
+            return None;
+        }
+        let period_days = self
+            .state
+            .tap
+            .period_unsaved
+            .then_some(self.state.tap.snapshot.period_days);
+        if self.tap_unsaved.is_empty() && period_days.is_none() {
+            return None;
+        }
+        self.state.tap.period_unsaved = false;
+        Some(RuntimeAction::SaveTapStats {
+            attempts: std::mem::take(&mut self.tap_unsaved),
+            period_days,
+        })
     }
 
     /// Attempts a `SaveTapStats` could not write go back in the queue, ahead
@@ -997,7 +1021,6 @@ impl RuntimeController {
                 self.state.he_calibration = None;
                 self.state.latest_he_progress = None;
                 self.state.key3 = None;
-                self.cal_gui_launched = false;
             }
 
             RuntimeEvent::DeviceCounters(c) => {
@@ -1058,8 +1081,13 @@ impl RuntimeController {
                             || (three_keys && !cal.key3_calibrated)
                     });
                     self.state.he_calibration = he_calibration;
-                    if uncalibrated && !self.cal_gui_launched {
-                        self.cal_gui_launched = true;
+                    let pad = self
+                        .state
+                        .device_info
+                        .as_ref()
+                        .map(|i| i.device_id.clone())
+                        .unwrap_or_default();
+                    if uncalibrated && self.cal_gui_launched_for.insert(pad) {
                         actions.push(RuntimeAction::LaunchGuiCalibration);
                     }
                 }

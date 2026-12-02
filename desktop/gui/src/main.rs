@@ -4110,14 +4110,42 @@ fn restart_args(mut args: Vec<std::ffi::OsString>, window_open: bool) -> Vec<std
     args
 }
 
+/// How long a restart waits for the daemon it asked to exit: it lets go of
+/// the pad (2 s at most) and stops tosu (10 s at most) first
+const DAEMON_EXIT_WAIT: Duration = Duration::from_secs(15);
+
+/// Whether a daemon asked to exit still has to be killed, or why it is left
+/// running
+fn kill_needed(outcome: opad_ipc::ShutdownOutcome) -> Result<bool, String> {
+    match outcome {
+        opad_ipc::ShutdownOutcome::Stopped => Ok(false),
+        opad_ipc::ShutdownOutcome::NotAnswered => Ok(true),
+        opad_ipc::ShutdownOutcome::Refused(reason) => {
+            Err(format!("opad-daemon was not restarted: {reason}"))
+        }
+    }
+}
+
+/// Restarts the daemon as the binary on disk. It is asked to exit over IPC
+/// first, so it saves what waits, lets go of the pad and stops tosu, and is
+/// killed only if it did not take that request (D5-04).
 async fn restart_daemon_process() -> Result<(), String> {
     let exe = find_daemon_executable();
+    // Under the user service systemd sends SIGTERM, handled the same way
     #[cfg(target_os = "linux")]
-    tokio::task::spawn_blocking(move || platform_linux::restart_daemon(&exe))
+    let kill = if platform_linux::service_installed() {
+        false
+    } else {
+        kill_needed(opad_ipc::request_shutdown(DAEMON_EXIT_WAIT).await)?
+    };
+    #[cfg(target_os = "linux")]
+    tokio::task::spawn_blocking(move || platform_linux::restart_daemon(&exe, kill))
         .await
         .map_err(|e| format!("Failed to restart opad-daemon: {}", e))??;
     #[cfg(windows)]
-    tokio::task::spawn_blocking(move || platform_windows::restart_daemon(&exe))
+    let kill = kill_needed(opad_ipc::request_shutdown(DAEMON_EXIT_WAIT).await)?;
+    #[cfg(windows)]
+    tokio::task::spawn_blocking(move || platform_windows::restart_daemon(&exe, kill))
         .await
         .map_err(|e| format!("Failed to restart opad-daemon: {}", e))??;
     #[cfg(not(any(target_os = "linux", windows)))]
@@ -4876,6 +4904,17 @@ mod tests {
         let _ = app.update(Message::CloseRequested(id));
         assert!(app.exit_if_no_tray, "hidden, exiting only if no tray comes");
         assert_eq!(app.window, None);
+    }
+
+    /// The restart asks the daemon to exit first: killing is only for one
+    /// that did not take the request, and a refusal is reported (D5-04)
+    #[test]
+    fn a_daemon_is_killed_only_when_it_did_not_take_the_exit_request() {
+        use opad_ipc::ShutdownOutcome;
+        assert_eq!(kill_needed(ShutdownOutcome::Stopped), Ok(false));
+        assert_eq!(kill_needed(ShutdownOutcome::NotAnswered), Ok(true));
+        let refused = kill_needed(ShutdownOutcome::Refused("flashing".into()));
+        assert!(refused.is_err_and(|e| e.contains("flashing")));
     }
 
     /// Restarting for a version fix keeps the window the person had open,

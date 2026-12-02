@@ -152,6 +152,18 @@ pub async fn handle_ipc_request<D: DeviceLink>(
             }
         }
 
+        IpcRequest::Shutdown => {
+            if state.lock().flash.is_some() {
+                return IpcResponse::OperationRejected {
+                    reason: "The pad is being flashed; the daemon stops once that is done"
+                        .to_string(),
+                };
+            }
+            info!("Asked to exit over IPC");
+            crate::shutdown::request();
+            IpcResponse::ShuttingDown
+        }
+
         IpcRequest::GetStatus => {
             // Storage first, then the state: the two locks are never held
             // together (see `handle_ipc_request`)
@@ -1961,7 +1973,10 @@ fn release_abandoned_client_flash(state: &Arc<Mutex<DaemonState>>) -> bool {
 /// turned away; without this gate it could skip it, or ignore the rejection,
 /// and still pause the pad or rewrite config.
 pub fn refuse_before_handshake(handshaken: bool, req: &IpcRequest) -> Option<IpcResponse> {
-    (!handshaken && !matches!(req, IpcRequest::Handshake { .. })).then(|| {
+    // Shutdown too: the app stops a daemon of another version with it, and
+    // that daemon would refuse its handshake (D5-04)
+    let allowed = matches!(req, IpcRequest::Handshake { .. } | IpcRequest::Shutdown);
+    (!handshaken && !allowed).then(|| {
         IpcResponse::Error(
             "Handshake required: complete a successful Handshake before any other request"
                 .to_string(),

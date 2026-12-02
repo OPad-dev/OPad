@@ -279,6 +279,12 @@ pub enum IpcRequest {
     Subscribe {
         watches: Vec<Watch>,
     },
+    /// Stop: let go of the pad, stop the tosu the daemon runs and exit.
+    /// Answered with `ShuttingDown` before it does, or `OperationRejected`
+    /// while the pad is being flashed. The one request taken before a
+    /// handshake, so the app can stop a daemon of another version (its
+    /// restart after an update). A daemon predating it closes the connection.
+    Shutdown,
 }
 
 /// One request the daemon answers again whenever its answer changes
@@ -626,6 +632,8 @@ pub enum IpcResponse {
     /// Answer to `GetTosuSource` and `SetTosuPath`
     TosuSource(opad_model::tosu_source::TosuSource),
     Error(String),
+    /// Answer to `Shutdown`: the daemon is stopping
+    ShuttingDown,
 }
 
 /// Either end of an IPC connection.
@@ -694,6 +702,53 @@ pub async fn send_request<S: IpcTransport + ?Sized>(
             .await
             .map_err(|_| IpcError::TimedOut(deadline))?,
         None => exchange.await,
+    }
+}
+
+/// What became of asking the daemon to exit (`request_shutdown`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShutdownOutcome {
+    /// It stopped answering, or none was running
+    Stopped,
+    /// It said no, and why (a flash is running): leave it running
+    Refused(String),
+    /// It did not take the request (a daemon predating it), or still answered
+    /// after the wait: stopping it is up to the caller
+    NotAnswered,
+}
+
+/// Asks this user's daemon to exit and waits up to `wait` for it to stop
+/// answering (D5-04)
+pub async fn request_shutdown(wait: Duration) -> ShutdownOutcome {
+    request_shutdown_at(get_socket_path(), wait).await
+}
+
+/// [`request_shutdown`] for the daemon at `path`. No handshake: the daemon
+/// may be another version, which a handshake would refuse.
+pub async fn request_shutdown_at<P: AsRef<Path>>(path: P, wait: Duration) -> ShutdownOutcome {
+    let path = path.as_ref();
+    let answer = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
+        let mut stream = connect(path).await?;
+        send_request(&mut stream, &IpcRequest::Shutdown).await
+    })
+    .await;
+    match answer {
+        Ok(Ok(IpcResponse::ShuttingDown)) => {}
+        Ok(Ok(IpcResponse::OperationRejected { reason })) => {
+            return ShutdownOutcome::Refused(reason)
+        }
+        Ok(Err(IpcError::NotConnected(_))) => return ShutdownOutcome::Stopped,
+        _ => return ShutdownOutcome::NotAnswered,
+    }
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        if connect(path).await.is_err() {
+            return ShutdownOutcome::Stopped;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return ShutdownOutcome::NotAnswered;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 

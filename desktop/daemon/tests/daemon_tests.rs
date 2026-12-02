@@ -4327,7 +4327,6 @@ fn uncalibrated_he_pad_launches_gui_calibration_once() {
         now,
     );
     assert!(actions.contains(&RuntimeAction::LaunchGuiCalibration));
-    assert!(controller.cal_gui_launched);
 
     // 2. Subsequent status does not trigger LaunchGuiCalibration again
     let actions2 = controller.on_event(
@@ -4347,10 +4346,29 @@ fn uncalibrated_he_pad_launches_gui_calibration_once() {
     );
     assert!(!actions2.contains(&RuntimeAction::LaunchGuiCalibration));
 
-    // 3. Disconnect resets cal_gui_launched
+    // 3. Disconnect forgets the calibration state...
     controller.on_event(RuntimeEvent::DeviceDisconnected, now);
-    assert!(!controller.cal_gui_launched);
     assert!(controller.state.he_calibration.is_none());
+
+    // ...but the same pad plugged in again, still uncalibrated, does not open
+    // the app again: once per pad per daemon run (D2-13)
+    let locked = || RuntimeEvent::DeviceStatus {
+        display_asleep: false,
+        key3: opad_model::Key3Counters::default(),
+        latency: opad_model::LatencyStats::default(),
+        he_calibration: Some(opad_model::HeCalibrationStatus {
+            is_locked: true,
+            ..Default::default()
+        }),
+    };
+    controller.state.device_connected = true;
+    let actions3 = controller.on_event(locked(), now);
+    assert!(!actions3.contains(&RuntimeAction::LaunchGuiCalibration));
+
+    // Another uncalibrated pad does
+    controller.state.device_info.as_mut().unwrap().device_id = "OPAD-OTHER".into();
+    let actions4 = controller.on_event(locked(), now);
+    assert!(actions4.contains(&RuntimeAction::LaunchGuiCalibration));
 }
 
 #[test]
@@ -4381,7 +4399,6 @@ fn calibrated_he_and_mx_pads_do_not_launch_gui_calibration() {
         now,
     );
     assert!(!actions.contains(&RuntimeAction::LaunchGuiCalibration));
-    assert!(!controller.cal_gui_launched);
 
     // MX pad (he_calibration: None in DeviceStatus) never launches calibration GUI
     controller
@@ -4400,7 +4417,6 @@ fn calibrated_he_and_mx_pads_do_not_launch_gui_calibration() {
         now,
     );
     assert!(!actions_mx.contains(&RuntimeAction::LaunchGuiCalibration));
-    assert!(!controller.cal_gui_launched);
 }
 
 #[test]
@@ -4431,16 +4447,17 @@ fn pre_calibration_firmware_status_does_not_launch_or_offer_calibration() {
         Instant::now(),
     );
     assert!(!actions.contains(&RuntimeAction::LaunchGuiCalibration));
-    assert!(!controller.cal_gui_launched);
     assert!(controller.state.he_calibration.is_none());
 }
 
 #[test]
-fn reconnect_allows_one_new_calibration_launch_and_clears_progress() {
+fn a_reconnect_does_not_launch_calibration_again_and_clears_progress() {
     let (mut controller, mut info) = left_alone_foreign_pad();
     info.he_calibration = true;
     let now = Instant::now();
-    for _ in 0..2 {
+    // The app opens once for this pad, not again when it is plugged back in
+    // still uncalibrated (D2-13)
+    for connection in 0..2 {
         controller.on_event(RuntimeEvent::DeviceConnected(info.clone(), None), now);
         for repeat in 0..3 {
             let actions = controller.on_event(
@@ -4457,7 +4474,7 @@ fn reconnect_allows_one_new_calibration_launch_and_clears_progress() {
             );
             assert_eq!(
                 actions.contains(&RuntimeAction::LaunchGuiCalibration),
-                repeat == 0
+                connection == 0 && repeat == 0
             );
         }
         controller.on_event(

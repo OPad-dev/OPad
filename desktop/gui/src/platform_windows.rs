@@ -96,16 +96,25 @@ pub fn daemon_autostart_installed() -> bool {
 }
 
 /// Restarts the daemon so the binary on disk (a newer version, after an
-/// update) is the one running. taskkill without admin rights can only end
-/// this user's own processes.
-pub fn restart_daemon(daemon_bin: &Path) -> Result<(), String> {
+/// update) is the one running. The caller asked it to exit over IPC first;
+/// `kill` is whether it is still to be stopped (it did not take the
+/// request). The kill is this user's daemon only (D5-04).
+pub fn restart_daemon(daemon_bin: &Path, kill: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = Command::new("taskkill")
-        .args(["/F", "/IM", "opad-daemon.exe"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    if kill {
+        let mut cmd = Command::new("taskkill");
+        cmd.arg("/F");
+        if let Ok(user) = std::env::var("USERNAME") {
+            cmd.arg("/FI").arg(format!("USERNAME eq {user}"));
+        }
+        // Exit code 128: none was running
+        cmd.args(["/IM", "opad-daemon.exe"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Failed to run taskkill: {e}"))?;
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
     start_daemon(daemon_bin)
 }
 

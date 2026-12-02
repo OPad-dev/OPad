@@ -7,6 +7,7 @@ pub mod ipc_handlers;
 pub mod log_hub;
 pub mod osu_window;
 pub mod runtime;
+pub mod shutdown;
 pub mod sync;
 pub mod tap_stats;
 pub mod telemetry;

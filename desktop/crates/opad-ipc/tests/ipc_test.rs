@@ -713,3 +713,93 @@ fn requests_that_take_long_get_longer_deadlines() {
     .deadline()
     .is_none());
 }
+
+/// A mock daemon for `request_shutdown_at`: answers `Shutdown` with
+/// `answer` (or closes without a word, as a daemon predating it does) and,
+/// if `exits`, stops listening as a daemon that stops would
+async fn shutdown_mock(name: &str, answer: Option<IpcResponse>, exits: bool) -> PathBuf {
+    let socket_path = test_addr(name);
+    let listener = create_listener(&socket_path).expect("create_listener");
+    tokio::spawn(async move {
+        loop {
+            let Ok(mut stream) = listener.accept().await else {
+                return;
+            };
+            if let Ok(IpcRequest::Shutdown) = read_request(&mut stream).await {
+                if let Some(answer) = &answer {
+                    let _ = send_response(&mut stream, answer).await;
+                }
+                if exits && answer.is_some() {
+                    return;
+                }
+            }
+        }
+    });
+    socket_path
+}
+
+/// The app's restart asks the daemon to exit and waits until it has, without
+/// a handshake: the daemon to be restarted is another version (D5-04)
+#[tokio::test]
+async fn a_daemon_asked_to_exit_is_waited_for() {
+    use opad_ipc::ShutdownOutcome;
+    use std::time::Duration;
+    let wait = Duration::from_secs(3);
+
+    let path = shutdown_mock("shutdown-ok", Some(IpcResponse::ShuttingDown), true).await;
+    let started = std::time::Instant::now();
+    assert_eq!(
+        opad_ipc::request_shutdown_at(&path, wait).await,
+        ShutdownOutcome::Stopped
+    );
+    assert!(started.elapsed() < wait);
+    cleanup_addr(&path);
+
+    // One predating Shutdown closes the connection: kill it instead
+    let path = shutdown_mock("shutdown-old", None, false).await;
+    assert_eq!(
+        opad_ipc::request_shutdown_at(&path, wait).await,
+        ShutdownOutcome::NotAnswered
+    );
+    cleanup_addr(&path);
+
+    // A refusal (a flash running) is reported, not overridden
+    let refusal = IpcResponse::OperationRejected {
+        reason: "busy".into(),
+    };
+    let path = shutdown_mock("shutdown-refused", Some(refusal), false).await;
+    assert_eq!(
+        opad_ipc::request_shutdown_at(&path, wait).await,
+        ShutdownOutcome::Refused("busy".into())
+    );
+    cleanup_addr(&path);
+
+    // Agreed but still answering after the wait: not stopped
+    let path = shutdown_mock("shutdown-stuck", Some(IpcResponse::ShuttingDown), false).await;
+    assert_eq!(
+        opad_ipc::request_shutdown_at(&path, Duration::from_millis(300)).await,
+        ShutdownOutcome::NotAnswered
+    );
+    cleanup_addr(&path);
+
+    // Nothing there at all: nothing to stop
+    let path = test_addr("shutdown-none");
+    assert_eq!(
+        opad_ipc::request_shutdown_at(&path, wait).await,
+        ShutdownOutcome::Stopped
+    );
+}
+
+/// `Shutdown` keeps one wire form across versions: it is the one request an
+/// older or newer daemon is sent before any handshake
+#[test]
+fn shutdown_keeps_its_wire_form() {
+    assert_eq!(
+        serde_json::to_string(&IpcRequest::Shutdown).unwrap(),
+        "\"Shutdown\""
+    );
+    assert_eq!(
+        serde_json::to_string(&IpcResponse::ShuttingDown).unwrap(),
+        "\"ShuttingDown\""
+    );
+}
