@@ -216,7 +216,7 @@ The pad keeps working as a keyboard and plays its `updating` animation while it 
 
 | Message | Direction | Purpose |
 |---|---|---|
-| `OtaBegin { image_size, sha256 }` → `OtaStatus READY` | host → pad → host | Answered at once; each 64 KB block of the other slot is erased when the writes reach it. |
+| `OtaBegin { image_size, sha256 }` → `OtaStatus READY` | host → pad → host | Answered at once; each 64 KB block of the other slot is erased when the writes reach it. After a `DONE`, until the restart, it is answered `ERROR` ("already updated") and nothing is written. |
 | `OtaChunk { offset, data }` → `OtaStatus WRITTEN` | host → pad → host | The next piece; `offset` must be where the last one ended. `written` is the total so far. The host keeps two in flight. A piece that does not start there (one before it was lost on the way) is answered `RESEND` with what is written, and nothing is written from it; the host sends again from there, as it does after 3 s without an answer, up to 5 times in a row. |
 | `OtaEnd` → `OtaStatus DONE` | host → pad → host | Checks size, SHA-256 and the image, makes the new slot boot once on trial (rolled back unless it configures USB) and restarts into it; its last animation frame stays up until the boot clip starts. |
 | `ota_abort` | host → pad | Give up; the running image is left as it was. |

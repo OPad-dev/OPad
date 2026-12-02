@@ -19,6 +19,9 @@ static const char *TAG = "ota_usb";
 
 static struct {
     bool active;
+    // DONE was answered: the new slot boots next and a restart is pending.
+    // Nothing may write that slot again before it (F7-03).
+    bool done;
     bool animating;
     uint32_t erased;  // bytes of the slot erased so far, from its start
     const esp_partition_t *part;
@@ -65,6 +68,13 @@ static bool running_image_confirmed(void)
 
 ota_usb_reply_t ota_usb_begin(uint32_t image_size, const uint8_t *sha256, size_t sha256_len)
 {
+    if (s.done) {
+        // A host that missed the DONE and starts over would erase the slot
+        // that boots next
+        return (ota_usb_reply_t){.stage = opad_OtaStage_OTA_STAGE_ERROR,
+                                 .written = s.size,
+                                 .message = "already updated: restarting into the new image"};
+    }
     if (s.active) finish_failed();  // a host that starts over
     s.written = 0;
     if (runtime_get_state() != OPAD_STATE_IDLE) {
@@ -164,6 +174,7 @@ ota_usb_reply_t ota_usb_end(void)
         return fail("could not select the new image");
     }
     ESP_LOGI(TAG, "%s verified; restarting into it", s.part->label);
+    s.done = true;
     // Counters, config and layouts are saved first, by the runtime task
     runtime_request_restart_then(s.animating ? before_restart : NULL);
     return reply(opad_OtaStage_OTA_STAGE_DONE, NULL);
@@ -176,6 +187,16 @@ void ota_usb_abort(void)
 
 bool ota_usb_poll(ota_usb_reply_t *out)
 {
+    if (s.done) {
+        // The restart waits for IDLE. A map that starts first gets its own
+        // screen back, and the restart after it comes without the animation.
+        if (s.animating && runtime_get_state() != OPAD_STATE_IDLE) {
+            flash_anim_stop(false);
+            s.animating = false;
+            runtime_request_restart_then(NULL);
+        }
+        return false;
+    }
     if (!s.active) return false;
     if (runtime_get_state() != OPAD_STATE_IDLE) {
         // No flash writes in a map: the pad is a keyboard first
