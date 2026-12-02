@@ -27,24 +27,20 @@ flowchart TD
 2. **Hardware directo (`flash`, `recover`, `bootloader`)**: con el daemon en marcha, `PrepareFlash` hace que libere el puerto serie; después, las rutinas de `opad_device::flash` hablan con el pad y con su bootloader de la ROM (`303a:1001`) ([crates](crates.md#5-opad-device)). Al terminar, `FinishFlash` reanuda el daemon y verifica el nuevo firmware, o `ResumeDevice` devuelve el puerto sin esperar a la app (tras `bootloader`, o cuando el flasheo falló). Un daemon antiguo que no conoce `ResumeDevice` recibe `FinishFlash` en su lugar. Sin daemon, estos comandos funcionan por sí solos.
 3. **Preparación local (`setup`)**: comprueba sin daemon la regla udev de Linux (`/etc/udev/rules.d/70-opad.rules` o `/usr/lib/udev/rules.d/70-opad.rules`) y `ptrace_scope` de Yama / `cap_sys_ptrace`, o informa de los drivers integrados en Windows.
 
-## Subcomandos (enum `Commands`)
+## Subcomandos
 
-Los 17 subcomandos públicos de [/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs):
-- `status`: muestra el modo del daemon, la información del pad, la ranura OTA en ejecución, el módulo de entrada y la calibración HE, los contadores, la propiedad, el estado de `tosu`, la latencia (`p50`/`p99.9`/`max`) y la configuración.
-- `sync`: envía `IpcRequest::ForceSync`.
-- `reset [--yes]`: reinicio destructivo de los contadores que incrementa la generación (se cancela sin `--yes`).
-- `export <FILE>` / `import [--yes] <FILE>`: exporta, o previsualiza e importa, archivos `JsonBackup`.
-- `monitor [-l <LIMIT>] [-f] [--level <LEVEL>] [--source <SOURCE>]`: muestra las últimas `LIMIT` (por defecto 50) entradas de log del daemon, del pad, del programa y de `tosu`; `-f` las sigue, sondeando cada 500 ms.
-- `flash [--port <PORT>] [--full] <FIRMWARE>`: actualización OTA a la ranura inactiva, o flasheo de recuperación con `--full`.
-- `recover [--timeout <SECONDS>] <FIRMWARE>`: espera (por defecto 300 s) a que aparezca el bootloader de la ROM tras volver a enchufar el cable y escribe el conjunto completo de imágenes; sin botones BOOT ni RESET ([Recuperación](../../recovery.md) §7.6–7.7).
-- `bootloader [--port <PORT>]`: reinicia el pad en el modo de descarga de la ROM (`303a:1001`) y lo deja ahí.
-- `firmware-update [--yes]`: comprueba el manifiesto de release firmado e instala la actualización de firmware con consentimiento explícito.
-- `update [--channel <CHANNEL>] [--check] [--install]`: muestra el estado de actualización de la app, cambia de canal (`stable`/`beta`), comprueba el feed (esperando hasta 120 s) o empieza a instalar una actualización de la app disponible mediante `IpcRequest::InstallUpdate`.
-- `latency [--reset]`: muestra o reinicia la latencia de pulsación a HID medida en el dispositivo (`p50`, `p99`, `p99.9`, `max`, número de diferidos).
-- `stats [--period <DAYS>]`: muestra la frecuencia de toques en KPM del intento y del historial (y, opcionalmente, cambia el periodo del historial; `0` = todo, máximo `3650`).
-- `board-test [--fix-pins] [--magnet]`: ejecuta la prueba de PCB de la placa portadora y del módulo (ID del módulo, orientación del FFC, líneas de tecla, cortos, ADS7028/sensores de HE V3).
-- `animation <NAME> [GRADE]`: previsualiza una animación de resultado (`pop`, `drop`, `burst`, un ID o `none`) para la nota `SS`/`S`/`A`/`B`/`C`/`D`.
-- `restart`: escribe los contadores y reinicia el pad cuando está en reposo.
-- `setup`: verifica los permisos de la plataforma (`udev` + `ptrace` en Linux).
+Los comandos públicos de [/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs) (`Cmd` y sus grupos), tal como los lista `opadctl --help`. Todos aceptan `--json`.
+- `status`: modo del daemon, datos del pad, ranura OTA en uso, módulo de entrada y calibración HE, contadores, propiedad, estado de tosu, latencia (`p50`/`p99.9`/`max`) y configuración.
+- `doctor`: comprueba la configuración del equipo (la regla udev y Yama `ptrace_scope` / `cap_sys_ptrace` en Linux, o los controladores integrados en Windows) sin daemon, y no cambia nada.
+- `counters sync` / `counters reset [--yes]`: una sincronización ahora (`IpcRequest::ForceSync`), o la puesta a cero que sube la generación.
+- `backup export <FICHERO>` / `backup import [--yes] <FICHERO>`: ficheros `JsonBackup`; importar enseña antes una vista previa.
+- `stats [--period <DÍAS>]`: ritmo de pulsaciones del intento y del historial en KPM; `--period` fija el periodo del historial (`0` = todo).
+- `latency` / `latency reset`: latencia de pulsación a HID medida en el pad (`p50`, `p99`, `p99.9`, `max`, reports diferidos), o borrarla.
+- `logs [-l <LÍMITE>] [-f] [--level <NIVEL>] [--source <ORIGEN>]`: las últimas `LÍMITE` entradas (50 por defecto) del daemon, el pad, el programa y tosu; `-f` las sigue.
+- `update` (`status`, `check`, `install`, `channel`, `auto`): actualizaciones de la app, tosu y el firmware. `check` espera a una comprobación terminada después de pedirla.
+- `pad restart`, `pad test`, `pad animation <NOMBRE> [NOTA]`: reiniciar cuando esté en reposo, el test de placas, la vista previa de una animación de resultado.
+- `pad flash [--port <PUERTO>] [--full] <FIRMWARE>` (también `flash`): actualización OTA a la ranura inactiva, o flasheo completo de recuperación con `--full`. Sin daemon, pregunta al pad por su ranura en uso.
+- `pad recover [--timeout <SEGUNDOS>] <FIRMWARE>` (también `recover`): espera al bootloader de la ROM tras reconectar el cable y escribe el conjunto completo de imágenes; sin botones BOOT ni RESET ([Recuperación](../../recovery.md) §7.6–7.7).
+- `pad bootloader [--port <PUERTO>]`: reinicia el pad en modo de descarga de la ROM (`303a:1001`) y lo deja ahí.
 
-Dos alias ocultos, `freaky67` y `easter-egg`, envían `IpcRequest::TriggerEasterEgg`. Uso y ejemplos de cara al usuario: [Referencia de opadctl](../../reference/opadctl.md).
+Los nombres planos antiguos (`sync`, `reset`, `export`, `import`, `monitor`, `firmware-update`, `restart`, `board-test`, `animation`, `bootloader`) siguen funcionando y no salen en la ayuda. `freaky67` (alias `easter-egg`) envía `IpcRequest::TriggerEasterEgg`. Uso y ejemplos de cara al usuario: [Referencia de opadctl](../../reference/opadctl.md).

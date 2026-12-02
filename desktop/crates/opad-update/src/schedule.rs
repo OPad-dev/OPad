@@ -1,9 +1,8 @@
 //! Check scheduling (§U-0.6).
 //!
-//! Once a day, with ETag caching. The unauthenticated GitHub API allows 60
-//! requests an hour per IP; a naive poll multiplied across users looks like
-//! abuse and gets the whole product rate-limited. Failures back off
-//! exponentially so an outage does not turn into a retry storm either.
+//! Once a day, with ETag caching: the feed is a static file on GitHub Pages,
+//! and a poll multiplied across every install still adds up. Failures back
+//! off exponentially so an outage does not turn into a retry storm either.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

@@ -17,10 +17,10 @@
 //!   image header itself. A correctly-signed image for another chip is still
 //!   an image that would not boot.
 //!
-//! What can still go wrong is honest and documented: interrupt the write and
-//! the app partition is incomplete, so the pad does not run as a keyboard
-//! until it is flashed again. It is not bricked — the ROM bootloader is in
-//! mask ROM — but it needs manual recovery. That is the argument for U-3c.
+//! The image goes to the OTA slot the pad is not running, and the pad goes
+//! back to the running one unless the new firmware brings USB up: an
+//! interrupted write leaves the old firmware in charge. A pad that does not
+//! enumerate at all is recovered over USB (docs/recovery.md).
 
 use crate::manifest::{Artifact, ArtifactKind, ReleaseManifest, FIRMWARE};
 use crate::version::is_newer;
@@ -246,9 +246,10 @@ pub fn consent_text(installed: &str, available: &str) -> String {
          Your pad will be unusable as a keyboard for about {TYPICAL_OUTAGE_SECONDS} seconds. \
          Do not unplug it.\n\
          \n\
-         Only the app partition is written, so your lifetime counters are kept. If the update \
-         is interrupted the pad will not work as a keyboard until it is flashed again — it is \
-         not damaged, and docs/recovery.md explains how.\n\
+         The new firmware goes beside the one the pad runs now, so your lifetime counters are \
+         kept, and if the update is interrupted the pad goes back to its current firmware. If \
+         it ever does not come back as OPad, docs/recovery.md explains how to recover it over \
+         USB.\n\
          \n\
          Plug the pad straight into the PC rather than through a hub you might disturb."
     )
@@ -280,7 +281,7 @@ mod tests {
             },
         );
         ReleaseManifest {
-            schema: 1,
+            schema: crate::manifest::SUPPORTED_SCHEMA,
             generated: "2026-09-17T00:00:00Z".to_string(),
             components,
             ..Default::default()
@@ -352,7 +353,7 @@ mod tests {
     #[test]
     fn a_release_with_no_firmware_component_changes_nothing() {
         let m = ReleaseManifest {
-            schema: 1,
+            schema: crate::manifest::SUPPORTED_SCHEMA,
             generated: "2026-09-17T00:00:00Z".to_string(),
             components: BTreeMap::new(),
             ..Default::default()

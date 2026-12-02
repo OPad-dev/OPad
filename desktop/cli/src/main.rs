@@ -263,11 +263,8 @@ enum Cmd {
     #[command(hide = true)]
     Bootloader(BootloaderArgs),
     /// Hidden command: trigger freaky 67 easter egg on the pad
-    #[command(hide = true)]
+    #[command(hide = true, alias = "easter-egg")]
     Freaky67,
-    /// Hidden command: trigger freaky 67 easter egg on the pad
-    #[command(hide = true)]
-    EasterEgg,
 }
 
 #[derive(Subcommand)]
@@ -590,7 +587,7 @@ impl From<Cmd> for Action {
             Cmd::Flash(args) => Action::Flash(args),
             Cmd::Recover(args) => Action::Recover(args),
             Cmd::Bootloader(args) => Action::Bootloader(args),
-            Cmd::Freaky67 | Cmd::EasterEgg => Action::EasterEgg,
+            Cmd::Freaky67 => Action::EasterEgg,
         }
     }
 }

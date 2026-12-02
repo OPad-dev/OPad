@@ -13,9 +13,9 @@
 //! - Nothing is applied while the user is playing (§U-0.1, P1-3).
 //! - Nothing is replaced except by an atomic rename onto a fsynced temporary
 //!   file, so a kill at any moment leaves the previous working version (§U-0.5).
-//! - Checks are daily with ETag caching (§U-0.6); the unauthenticated GitHub
-//!   API allows 60 requests an hour per IP, and a naive poll across many users
-//!   looks like abuse.
+//! - Checks are daily with ETag caching (§U-0.6): the feed is a static file
+//!   on GitHub Pages, and a poll multiplied across every install still adds
+//!   up.
 
 pub mod app;
 /// Off without the `net` feature, which is how the platform-independent half

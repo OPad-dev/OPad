@@ -246,7 +246,7 @@ mod tests {
             },
         );
         ReleaseManifest {
-            schema: 1,
+            schema: crate::manifest::SUPPORTED_SCHEMA,
             generated: "2026-09-16T00:00:00Z".to_string(),
             components,
             ..Default::default()
