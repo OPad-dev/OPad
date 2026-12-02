@@ -1203,7 +1203,7 @@ impl App {
                         tracing::info!(
                             "This GUI is {gui} and the daemon {daemon}; restarting the GUI"
                         );
-                        restart_gui();
+                        restart_gui(self.window.is_some());
                     }
                     _ => {
                         // The daemon that comes back may be another one
@@ -2405,8 +2405,10 @@ impl App {
             }
             Message::TrayTimeout => {
                 if self.tray_available.is_none() {
-                    tracing::warn!("Tray host not detected within 2 seconds; falling back to standard window lifecycle");
-                    self.tray_available = Some(false);
+                    tracing::warn!("Tray host not detected within 2 seconds; showing the window while it is still probed");
+                    // tray_available stays unknown: the tray stream may still
+                    // start it, and its Started or Unavailable decides what
+                    // closing the window does (D4-13)
                     if self.exit_if_no_tray {
                         // Closed during the probe: the tray stream's own
                         // verdict (Started or Unavailable, a few seconds at
@@ -4056,21 +4058,30 @@ fn take_restart_marker_at(path: &std::path::Path) -> bool {
     fresh
 }
 
-fn restart_gui() {
+/// Starts this GUI again and exits. With the window open it comes back with
+/// its window; without one it starts in the tray (D4-13).
+fn restart_gui(window_open: bool) {
     let exe = std::env::var_os("APPIMAGE")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::current_exe().ok());
     let Some(exe) = exe else {
         return;
     };
-    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    if !args.iter().any(|a| a == "--tray") {
-        args.push("--tray".into());
-    }
+    let args = restart_args(std::env::args_os().skip(1).collect(), window_open);
     match std::process::Command::new(&exe).args(&args).spawn() {
         Ok(_) => std::process::exit(0),
         Err(e) => tracing::warn!("Could not restart the GUI ({}): {}", exe.display(), e),
     }
+}
+
+/// This run's arguments for the next one, with `--tray` only when no window
+/// is open
+fn restart_args(mut args: Vec<std::ffi::OsString>, window_open: bool) -> Vec<std::ffi::OsString> {
+    args.retain(|a| a != "--tray");
+    if !window_open {
+        args.push("--tray".into());
+    }
+    args
 }
 
 async fn restart_daemon_process() -> Result<(), String> {
@@ -4788,6 +4799,36 @@ mod tests {
             .unwrap();
         assert!(!take_restart_marker_at(&path), "a restart that never came");
         assert!(!path.exists());
+    }
+
+    /// The 2 s fallback opens the window but leaves the tray probing: closing
+    /// it then hides it until the probe's own verdict, instead of quitting
+    /// an app whose tray is about to appear (D4-13)
+    #[tokio::test]
+    async fn the_tray_timeout_does_not_decide_that_there_is_no_tray() {
+        let (mut app, _) = App::new(true, None);
+        let _ = app.update(Message::TrayTimeout);
+        assert_eq!(app.tray_available, None, "still probing");
+        let id = app.window.expect("the fallback window is open");
+        let _ = app.update(Message::CloseRequested(id));
+        assert!(app.exit_if_no_tray, "hidden, exiting only if no tray comes");
+        assert_eq!(app.window, None);
+    }
+
+    /// Restarting for a version fix keeps the window the person had open,
+    /// and keeps a window-less copy in the tray (D4-13)
+    #[test]
+    fn a_restart_starts_in_the_tray_only_without_a_window() {
+        let args = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert_eq!(
+            restart_args(args(&["--page", "keys"]), false),
+            args(&["--page", "keys", "--tray"])
+        );
+        assert_eq!(restart_args(args(&["--tray"]), false), args(&["--tray"]));
+        assert_eq!(
+            restart_args(args(&["--tray", "--page", "keys"]), true),
+            args(&["--page", "keys"])
+        );
     }
 
     /// One dialog at a time: a backup preview that comes back while the pad
