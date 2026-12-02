@@ -6,6 +6,7 @@ compile_error!("opad-gui builds for Linux and Windows only");
 
 mod chrome;
 mod designer;
+mod dialogs;
 mod feed;
 mod he_monitor;
 mod ipc;
@@ -31,11 +32,13 @@ mod widgets;
 
 use troubleshooting as diagnostics;
 
+pub use dialogs::{FirmwareModalState, ImportModalState, Leave, Modal, RecoveryAction};
+
 use iced::widget::{
     button, checkbox, column, container, row, scrollable, stack, text, text_input, Space,
 };
 use iced::{window, Alignment, Element, Length, Size, Subscription, Task};
-use opad_ipc::{CurrentBackupState, IpcRequest, IpcResponse};
+use opad_ipc::{IpcRequest, IpcResponse};
 use opad_model::result_anim::{ResultAnimations, Trigger};
 use opad_model::swipe::{FreeKey, SwipeChoice, SwipeDir, SwipeSetting};
 use opad_model::ui_source::SourceValue;
@@ -128,13 +131,6 @@ pub enum Section {
 pub struct Target {
     pub page: Page,
     pub section: Section,
-}
-
-/// What waits on the answer to "Save your changes?"
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Leave {
-    To(Target),
-    Quit,
 }
 
 impl Page {
@@ -279,44 +275,6 @@ impl Target {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ImportModalState {
-    pub current: Option<CurrentBackupState>,
-    pub incoming: JsonBackup,
-    pub device_id_matches: bool,
-    pub is_counter_rollback: bool,
-    pub warnings: Vec<String>,
-    pub rollback_confirmed: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecoveryAction {
-    RestoreDeviceFromPc,
-    ImportPcFromDevice,
-}
-
-#[derive(Debug, Clone)]
-pub enum FirmwareModalState {
-    Consent {
-        consent_text: String,
-        from_version: String,
-        to_version: String,
-    },
-    Flashing {
-        from_version: String,
-        to_version: String,
-    },
-    Success {
-        from: String,
-        to: String,
-        firmware_version: String,
-        running_partition: Option<String>,
-    },
-    Failed {
-        error: String,
-    },
-}
-
 /// The updater state the Settings page and the update banner render (§U-0.4)
 #[derive(Debug, Clone, Default)]
 pub struct UpdateView {
@@ -394,11 +352,9 @@ pub struct App {
     /// What each updater knows (§U-0.4)
     pub updates: Option<UpdateView>,
     pub incompatible: Option<IncompatibleDevice>,
-    pub reset_modal: Option<String>,
-    pub import_modal: Option<ImportModalState>,
-    pub recovery_modal: Option<RecoveryAction>,
+    /// The dialog over the page, if any: one at a time (D4-10)
+    pub modal: Option<Modal>,
     pub firmware_offer: Option<opad_ipc::FirmwareOffer>,
-    pub firmware_modal: Option<FirmwareModalState>,
     pub ui_values: HashMap<u8, SourceValue>,
 
     // Settings form
@@ -427,8 +383,6 @@ pub struct App {
     pub capturing_key: Option<u8>,
     /// What the last key pressed while capturing was refused for
     pub capture_hint: Option<&'static str>,
-    /// Where the person was going when the pad's settings had unsaved changes
-    pub leave_prompt: Option<Leave>,
     /// "Save to pad" was answered to quitting: quit once the pad has them
     quit_after_save: bool,
     /// The pad whose settings the Keys and Screen pages hold. The same pad
@@ -755,11 +709,8 @@ impl App {
             appimage_udev: None,
             updates: None,
             incompatible: None,
-            reset_modal: None,
-            import_modal: None,
-            recovery_modal: None,
+            modal: None,
             firmware_offer: None,
-            firmware_modal: None,
             pc_counters: None,
             esp_counters: None,
             ui_values: HashMap::new(),
@@ -781,7 +732,6 @@ impl App {
             pad_sent: None,
             capturing_key: None,
             capture_hint: None,
-            leave_prompt: None,
             quit_after_save: false,
             config_pad: None,
             logs: Vec::new(),
@@ -999,14 +949,16 @@ impl App {
         [c.key1_char(), c.key2_char(), k3]
     }
 
-    /// Whether a dialog is up. They share the screen, and `view` shows only
-    /// the first one set, so a new one opens only when none is (D4-10).
-    fn dialog_open(&self) -> bool {
-        self.leave_prompt.is_some()
-            || self.reset_modal.is_some()
-            || self.import_modal.is_some()
-            || self.recovery_modal.is_some()
-            || self.firmware_modal.is_some()
+    /// Show `modal` unless the dialog up now stays (`dialogs::open`)
+    fn open_modal(&mut self, modal: Modal) -> bool {
+        dialogs::open(&mut self.modal, modal)
+    }
+
+    /// Close the dialog if it is the one `is` picks
+    fn close_modal(&mut self, is: impl Fn(&Modal) -> bool) {
+        if self.modal.as_ref().is_some_and(is) {
+            self.modal = None;
+        }
     }
 
     fn tray_status(&self) -> tray::TrayStatus {
@@ -1050,9 +1002,10 @@ impl App {
             Message::Navigate(page) => return self.go(page.at()),
             Message::Open(target) => return self.go(target),
             Message::LeaveAnswer(answer) => {
-                let Some(leave) = self.leave_prompt.take() else {
+                let Some(Modal::Leave(leave)) = self.modal else {
                     return Task::none();
                 };
+                self.modal = None;
                 return match (answer, leave) {
                     // Save: the result comes back as its own notice, and a
                     // refused save leaves the settings unsaved on their page
@@ -1282,21 +1235,20 @@ impl App {
                     is_counter_rollback,
                     warnings,
                 }) => {
-                    if self.dialog_open() {
-                        self.notify(
-                            Tone::Bad,
-                            "The backup was checked while another dialog was open. Import it again.",
-                        );
-                        return Task::none();
-                    }
-                    self.import_modal = Some(ImportModalState {
+                    let opened = self.open_modal(Modal::Import(Box::new(ImportModalState {
                         current,
                         incoming,
                         device_id_matches,
                         is_counter_rollback,
                         warnings,
                         rollback_confirmed: false,
-                    });
+                    })));
+                    if !opened {
+                        self.notify(
+                            Tone::Bad,
+                            "The backup was checked while another dialog was open. Import it again.",
+                        );
+                    }
                 }
                 Ok(IpcResponse::OperationRejected { reason }) => {
                     self.notify(Tone::Bad, format!("The backup was not imported: {reason}"));
@@ -1307,16 +1259,15 @@ impl App {
                 _ => {}
             },
             Message::ToggleImportRollbackConfirm(confirmed) => {
-                if let Some(modal) = &mut self.import_modal {
+                if let Some(Modal::Import(modal)) = &mut self.modal {
                     modal.rollback_confirmed = confirmed;
                 }
             }
-            Message::CancelImportModal => {
-                self.import_modal = None;
-            }
+            Message::CancelImportModal => self.close_modal(|m| matches!(m, Modal::Import(_))),
             Message::ConfirmApplyImport => {
-                if let Some(modal) = self.import_modal.take() {
-                    let backup = modal.incoming;
+                if let Some(Modal::Import(modal)) = &self.modal {
+                    let backup = modal.incoming.clone();
+                    self.modal = None;
                     return Task::perform(
                         ipc::request(IpcRequest::ImportBackup {
                             backup,
@@ -1345,29 +1296,27 @@ impl App {
                 }
                 _ => {}
             },
-            Message::PromptRestoreDeviceFromPc if !self.dialog_open() => {
-                self.recovery_modal = Some(RecoveryAction::RestoreDeviceFromPc);
+            Message::PromptRestoreDeviceFromPc => {
+                self.open_modal(Modal::Recovery(RecoveryAction::RestoreDeviceFromPc));
             }
             Message::ConfirmRestoreDeviceFromPc => {
-                self.recovery_modal = None;
+                self.close_modal(|m| matches!(m, Modal::Recovery(_)));
                 return Task::perform(
                     ipc::request(IpcRequest::RestoreDeviceFromPc { confirm: true }),
                     Message::RecoveryCompleted,
                 );
             }
-            Message::PromptImportPcFromDevice if !self.dialog_open() => {
-                self.recovery_modal = Some(RecoveryAction::ImportPcFromDevice);
+            Message::PromptImportPcFromDevice => {
+                self.open_modal(Modal::Recovery(RecoveryAction::ImportPcFromDevice));
             }
             Message::ConfirmImportPcFromDevice => {
-                self.recovery_modal = None;
+                self.close_modal(|m| matches!(m, Modal::Recovery(_)));
                 return Task::perform(
                     ipc::request(IpcRequest::ImportPcFromDevice { confirm: true }),
                     Message::RecoveryCompleted,
                 );
             }
-            Message::CancelRecoveryModal => {
-                self.recovery_modal = None;
-            }
+            Message::CancelRecoveryModal => self.close_modal(|m| matches!(m, Modal::Recovery(_))),
             Message::RecoveryCompleted(result) => match result {
                 Ok(IpcResponse::CountersRestored { counters }) => {
                     self.counters = counters.clone();
@@ -1388,37 +1337,38 @@ impl App {
                     self.firmware_offer = Some(offer);
                 }
             }
-            Message::PromptFirmwareConsent if !self.dialog_open() => {
+            Message::PromptFirmwareConsent => {
                 if let Some(offer) = &self.firmware_offer {
                     if let (Some(consent_text), Some(available)) =
                         (&offer.consent_text, &offer.available)
                     {
                         let from = offer.installed.clone().unwrap_or_else(|| "unknown".into());
-                        self.firmware_modal = Some(FirmwareModalState::Consent {
+                        let consent = FirmwareModalState::Consent {
                             consent_text: consent_text.clone(),
                             from_version: from,
                             to_version: available.clone(),
-                        });
+                        };
+                        self.open_modal(Modal::Firmware(consent));
                     }
                 }
             }
             Message::CancelFirmwareModal => {
-                self.firmware_modal = None;
+                self.close_modal(|m| matches!(m, Modal::Firmware(_)));
                 return self.poll();
             }
             Message::ConfirmFirmwareUpdate => {
-                if let Some(FirmwareModalState::Consent {
+                if let Some(Modal::Firmware(FirmwareModalState::Consent {
                     from_version,
                     to_version,
                     ..
-                }) = &self.firmware_modal
+                })) = &self.modal
                 {
                     let from = from_version.clone();
                     let to = to_version.clone();
-                    self.firmware_modal = Some(FirmwareModalState::Flashing {
+                    self.modal = Some(Modal::Firmware(FirmwareModalState::Flashing {
                         from_version: from,
                         to_version: to,
-                    });
+                    }));
                     return Task::perform(
                         ipc::request(IpcRequest::InstallFirmwareUpdate { confirm: true }),
                         Message::FirmwareUpdateResult,
@@ -1433,12 +1383,14 @@ impl App {
                     running_partition,
                     ..
                 }) => {
-                    self.firmware_modal = Some(FirmwareModalState::Success {
+                    // The update's result always shows: nothing covers a
+                    // flash under way (`dialogs::open`)
+                    self.modal = Some(Modal::Firmware(FirmwareModalState::Success {
                         from,
                         to,
                         firmware_version,
                         running_partition,
-                    });
+                    }));
                     return self.poll();
                 }
                 failed => {
@@ -1446,7 +1398,7 @@ impl App {
                     if let Some(raw) = raw {
                         self.log_event(LogSource::Program, LogLevel::Error, "gui", raw);
                     }
-                    self.firmware_modal = Some(FirmwareModalState::Failed { error });
+                    self.modal = Some(Modal::Firmware(FirmwareModalState::Failed { error }));
                     return self.poll();
                 }
             },
@@ -2039,22 +1991,17 @@ impl App {
             Message::Sync => {
                 return act(Action::Sync, IpcRequest::ForceSync);
             }
-            Message::PromptResetCounters if !self.dialog_open() => {
-                self.reset_modal = Some(String::new());
+            Message::PromptResetCounters => {
+                self.open_modal(Modal::Reset(String::new()));
             }
-            // Another dialog is up (D4-10)
-            Message::PromptResetCounters
-            | Message::PromptRestoreDeviceFromPc
-            | Message::PromptImportPcFromDevice
-            | Message::PromptFirmwareConsent => {}
             Message::ResetModalInput(input) => {
-                self.reset_modal = Some(input);
+                if let Some(Modal::Reset(typed)) = &mut self.modal {
+                    *typed = input;
+                }
             }
-            Message::CancelResetModal => {
-                self.reset_modal = None;
-            }
+            Message::CancelResetModal => self.close_modal(|m| matches!(m, Modal::Reset(_))),
             Message::ConfirmResetCounters => {
-                self.reset_modal = None;
+                self.close_modal(|m| matches!(m, Modal::Reset(_)));
                 return act(
                     Action::ResetCounters,
                     IpcRequest::ResetCounters { confirm: true },
@@ -2302,7 +2249,9 @@ impl App {
             Message::CloseRequested(id) => {
                 // With no tray (or none found yet) closing may quit the app
                 if self.tray_available != Some(true) && self.pad_dirty() {
-                    self.leave_prompt = Some(Leave::Quit);
+                    // Asked over the dialog up, or not at all while a
+                    // firmware update shows: the window stays either way
+                    self.open_modal(Modal::Leave(Leave::Quit));
                     return Task::none();
                 }
                 match self.tray_available {
@@ -2423,7 +2372,7 @@ impl App {
                     if !self.pad_dirty() {
                         return iced::exit();
                     }
-                    self.leave_prompt = Some(Leave::Quit);
+                    self.open_modal(Modal::Leave(Leave::Quit));
                     return self.open_window();
                 }
             },
@@ -2873,7 +2822,7 @@ impl App {
             stack![framed, notices_layer(&self.notices)].into()
         };
 
-        if let Some(leave) = self.leave_prompt {
+        if let Some(Modal::Leave(leave)) = self.modal {
             let (body, discard, save) = match leave {
                 Leave::To(_) => (
                     "Some settings on this page are not saved to the pad yet.",
@@ -2917,7 +2866,7 @@ impl App {
             return modal_over(framed, modal_box.into(), self.maximized);
         }
 
-        if let Some(input_text) = &self.reset_modal {
+        if let Some(Modal::Reset(input_text)) = &self.modal {
             let modal_box = container(
                 column![
                     text("Reset lifetime counters")
@@ -2971,7 +2920,7 @@ impl App {
             return modal_over(framed, modal_box.into(), self.maximized);
         }
 
-        if let Some(modal) = &self.import_modal {
+        if let Some(Modal::Import(modal)) = &self.modal {
             let cur_dev = modal
                 .current
                 .as_ref()
@@ -3229,7 +3178,7 @@ impl App {
             return modal_over(framed, modal_box.into(), self.maximized);
         }
 
-        if let Some(action) = self.recovery_modal {
+        if let Some(Modal::Recovery(action)) = self.modal {
             let (title, desc, confirm_msg) = match action {
                 RecoveryAction::RestoreDeviceFromPc => (
                     "Restore pad from PC",
@@ -3328,7 +3277,7 @@ impl App {
             return modal_over(framed, modal_box.into(), self.maximized);
         }
 
-        if let Some(modal) = &self.firmware_modal {
+        if let Some(Modal::Firmware(modal)) = &self.modal {
             let modal_box = match modal {
                 FirmwareModalState::Consent {
                     consent_text,
@@ -3601,7 +3550,8 @@ impl App {
     /// not, since the save bar and what it holds come along.
     fn go(&mut self, target: Target) -> Task<Message> {
         if self.page.edits_pad_settings() && !target.page.edits_pad_settings() && self.pad_dirty() {
-            self.leave_prompt = Some(Leave::To(target));
+            // A firmware update on screen keeps the page where it is
+            self.open_modal(Modal::Leave(Leave::To(target)));
             return Task::none();
         }
         self.arrive(target)
@@ -4853,10 +4803,10 @@ mod tests {
     #[tokio::test]
     async fn a_late_answer_does_not_open_a_dialog_over_another() {
         let (mut app, _) = App::new(true, None);
-        app.firmware_modal = Some(FirmwareModalState::Flashing {
+        app.modal = Some(Modal::Firmware(FirmwareModalState::Flashing {
             from_version: "1".into(),
             to_version: "2".into(),
-        });
+        }));
         let preview = || {
             Message::ImportPreviewReady(Ok(IpcResponse::ImportPreview {
                 current: None,
@@ -4871,19 +4821,21 @@ mod tests {
             }))
         };
         let _ = app.update(preview());
-        assert!(app.import_modal.is_none());
+        let flashing = |app: &App| {
+            matches!(
+                app.modal,
+                Some(Modal::Firmware(FirmwareModalState::Flashing { .. }))
+            )
+        };
+        assert!(flashing(&app));
         let _ = app.update(Message::PromptResetCounters);
         let _ = app.update(Message::PromptRestoreDeviceFromPc);
-        assert!(app.reset_modal.is_none() && app.recovery_modal.is_none());
-        assert!(matches!(
-            app.firmware_modal,
-            Some(FirmwareModalState::Flashing { .. })
-        ));
+        assert!(flashing(&app));
 
         // With nothing else open, the preview opens as before
-        app.firmware_modal = None;
+        app.modal = None;
         let _ = app.update(preview());
-        assert!(app.import_modal.is_some());
+        assert!(matches!(app.modal, Some(Modal::Import(_))));
     }
 
     /// The reset and recovery dialogs list Key 3 on a three-key pad, and
@@ -5126,11 +5078,11 @@ mod tests {
         // Keys and Screen share the save bar: no question between them
         let _ = app.update(Message::Navigate(Page::Screen));
         assert_eq!(app.page, Page::Screen);
-        assert!(app.leave_prompt.is_none());
+        assert!(app.modal.is_none());
 
         let _ = app.update(Message::Navigate(Page::Dashboard));
         assert_eq!(app.page, Page::Screen, "asked before leaving");
-        assert_eq!(app.leave_prompt, Some(Leave::To(Page::Dashboard.at())));
+        assert!(matches!(app.modal, Some(Modal::Leave(Leave::To(t))) if t == Page::Dashboard.at()));
         let _ = app.update(Message::LeaveAnswer(None));
         assert_eq!(app.page, Page::Screen);
         assert!(app.pad_dirty(), "Stay keeps the changes");
@@ -5369,9 +5321,9 @@ mod tests {
         let mut app = app_with_pad();
         let _ = app.update(Message::Brightness(40));
         let _ = app.update(quit());
-        assert_eq!(app.leave_prompt, Some(Leave::Quit));
+        assert!(matches!(app.modal, Some(Modal::Leave(Leave::Quit))));
         let _ = app.update(Message::LeaveAnswer(None));
-        assert!(app.leave_prompt.is_none());
+        assert!(app.modal.is_none());
         assert!(app.pad_dirty(), "Stay keeps the changes");
 
         // Save and quit: quits once the pad has them, not before
@@ -5391,14 +5343,14 @@ mod tests {
         let id = window::Id::unique();
         app.window = Some(id);
         let _ = app.update(Message::CloseRequested(id));
-        assert_eq!(app.leave_prompt, Some(Leave::Quit));
+        assert!(matches!(app.modal, Some(Modal::Leave(Leave::Quit))));
         assert_eq!(app.window, Some(id), "the window stays for the question");
 
         // Nothing unsaved: no question
         let _ = app.update(Message::LeaveAnswer(None));
         let _ = app.update(Message::RevertPad);
         let _ = app.update(quit());
-        assert!(app.leave_prompt.is_none());
+        assert!(app.modal.is_none());
     }
 
     fn entry(seq: u64) -> LogEntry {
