@@ -5,6 +5,7 @@ opad.HelloAck.device_id max_size:32
 opad.HelloAck.owner_id max_size:16
 opad.HelloAck.running_partition max_size:17
 opad.ClaimOwnership.owner_id max_size:16
+opad.ClaimOwnershipAck.message max_size:48
 opad.ConfigAck.message max_size:64
 opad.GameplayDisplayState.title max_size:64
 opad.GameplayDisplayState.artist max_size:64

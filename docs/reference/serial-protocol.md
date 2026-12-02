@@ -76,7 +76,7 @@ sequenceDiagram
     Note over H,P: marked host + frame_crc: both send checked frames from now on
 ```
 
-1. While the pad's framing is unknown, the host sends `Hello` every 400 ms (`HELLO_RETRY`), alternating marked and legacy framing. `Hello` carries `protocol_version = 1`, `he_calibration = true`, `frame_crc = true` and `config_revision = 1` (`CONFIG_REVISION`: the newest set of setting values the app knows; the pad keeps any setting whose stored value is newer, whatever the app sends for it).
+1. While the pad's framing is unknown, the host sends `Hello` every 400 ms (`HELLO_RETRY`), alternating marked and legacy framing. `Hello` carries `protocol_version = 1`, `he_calibration = true`, `frame_crc = true`, `claim_ownership_ack = true` and `config_revision = 1` (`CONFIG_REVISION`: the newest set of setting values the app knows; the pad keeps any setting whose stored value is newer, whatever the app sends for it).
 2. The pad sends nothing until it has decoded a message it recognises. The framing of that frame becomes the host's framing for the connection (a checked frame counts as marked), and the parser is locked to it.
 3. The pad answers `Hello` with `HelloAck` in that framing. `HelloAck.frame_crc` is true when the `Hello` asked for checked frames and the framing is marked; the `HelloAck` itself is still a marked frame, and every frame after it is checked.
 4. On `HelloAck.frame_crc = true` the host also sends checked frames. Firmware that predates `frame_crc` ignores the field, and both ends stay on marked frames.
@@ -105,6 +105,7 @@ New features are announced in `HelloAck` instead of by version number. Firmware 
 | `input_module` | The module found at boot (`InputModule`); `UNKNOWN` from older firmware. |
 | `frame_crc` | The pad switched to checked frames. |
 | `ota_chunk_max` | The pad takes a new app image over this connection, in pieces of up to this many bytes (4096); `0` = it is flashed through the ROM bootloader. |
+| `claim_ownership_ack` | The pad answers `ClaimOwnership` with `ClaimOwnershipAck` when the `Hello` asked for it; older firmware never answers. |
 <!-- src: /protocol/opad.proto#HelloAck -->
 
 ## Envelopes
@@ -153,6 +154,7 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | 11 | `HeCalibrationProgress he_calibration_progress` |
 | 12 | `HeLiveSample he_live_sample` |
 | 13 | `OtaStatus ota_status` |
+| 14 | `ClaimOwnershipAck claim_ownership_ack` |
 <!-- src: /protocol/opad.proto#HostToDevice, /protocol/opad.proto#DeviceToHost -->
 
 ## Message catalogue
@@ -162,7 +164,8 @@ Both envelopes carry a `sequence_number` and one `payload`:
 | Message | Direction | Purpose |
 |---|---|---|
 | `Hello` / `HelloAck` | host → pad / pad → host | Handshake. `HelloAck` also carries `firmware_version`, `board_profile`, `device_id`, `counter_generation`, key 1/2 lifetime totals, the 16-byte `owner_id`, `running_partition` (`ota_0`, `ota_1`, `factory`, or empty from firmware before the two-slot table), `current_config` and the capability flags above. |
-| `ClaimOwnership` | host → pad | Records a 16-byte owner ID in NVS. Refused outside `IDLE` and for a missing or all-zero ID. |
+| `ClaimOwnership` | host → pad | Records a 16-byte owner ID in NVS. Refused outside `IDLE` and for a missing or all-zero ID. The owner changes in RAM only once NVS has it. |
+| `ClaimOwnershipAck` | pad → host | Whether a `ClaimOwnership` stuck (`success`, `message`). Sent only to a host whose `Hello` said `claim_ownership_ack`. |
 | `request_status` → `DeviceStatus` | host → pad → host | Uptime, `DeviceState`, brightness, display asleep, lifetime and per-map counts for keys 1–3, on-pad latency (`latency_samples`, `latency_p50_us`, `latency_p99_us`, `latency_p999_us`, `latency_max_us`, `hid_deferred_reports`), `display_ok`, `nvs_ok`, `nvs_writes`, and `HeCalibrationStatus`. |
 | `HostStatus` | host → pad | `tosu_connected`, `playing`, `play_id` (a new value zeroes the map counters) and `osu_active` (volume swipes go to osu!). Sent every second (`HOST_STATUS_INTERVAL`) and on every change. |
 | `TimeSync` | host → pad | Wall-clock date and time. |

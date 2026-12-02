@@ -100,6 +100,13 @@ pub enum DeviceEvent {
     HeCalibrationProgress(proto::HeCalibrationProgress),
     /// The pad's answer to each step of a firmware update over USB
     OtaStatus(proto::OtaStatus),
+    /// Whether a ClaimOwnership stuck (F5-08). Only from firmware whose
+    /// HelloAck said `claim_ownership_ack`; older firmware never answers.
+    ClaimOwnershipAck {
+        seq: u32,
+        success: bool,
+        message: String,
+    },
 }
 
 /// How often the worker looks for a pad while none is connected (§W1-2).
@@ -1596,6 +1603,13 @@ fn handle_device_message(msg: &DeviceToHost, tx: &broadcast::Sender<DeviceEvent>
             proto::device_to_host::Payload::HeCalibrationProgress(prog) => {
                 let _ = tx.send(DeviceEvent::HeCalibrationProgress(prog.clone()));
             }
+            proto::device_to_host::Payload::ClaimOwnershipAck(ack) => {
+                let _ = tx.send(DeviceEvent::ClaimOwnershipAck {
+                    seq: msg.sequence_number,
+                    success: ack.success,
+                    message: ack.message.clone(),
+                });
+            }
         }
     }
 }
@@ -1919,6 +1933,8 @@ fn hello_message() -> HostToDevice {
             // Answered with HelloAck.frame_crc by firmware that reads them
             frame_crc: true,
             config_revision: opad_protocol::CONFIG_REVISION,
+            // Firmware that answers ClaimOwnership does so only when asked
+            claim_ownership_ack: true,
         })),
     }
 }
@@ -2227,6 +2243,32 @@ mod tests {
         assert!(
             matches!(rx.try_recv(), Ok(DeviceEvent::Ownership { owner_id }) if owner_id.is_empty())
         );
+    }
+
+    /// F5-08: a pad that answers ClaimOwnership says whether the owner stuck.
+    /// Every Hello asks for the answer; firmware predating it never sends one.
+    #[test]
+    fn a_claim_ownership_ack_reports_whether_the_owner_stuck() {
+        match hello_message().payload {
+            Some(host_to_device::Payload::Hello(hello)) => assert!(hello.claim_ownership_ack),
+            _ => panic!("not a Hello"),
+        }
+        let (tx, mut rx) = tokio::sync::broadcast::channel(8);
+        let msg = proto::DeviceToHost {
+            sequence_number: 9,
+            payload: Some(proto::device_to_host::Payload::ClaimOwnershipAck(
+                proto::ClaimOwnershipAck {
+                    success: false,
+                    message: "Could not save the owner".to_string(),
+                },
+            )),
+        };
+        handle_device_message(&msg, &tx);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(DeviceEvent::ClaimOwnershipAck { seq: 9, success: false, message })
+                if message == "Could not save the owner"
+        ));
     }
 
     fn usb(vid: u16, pid: u16, product: Option<&str>, serial: Option<&str>) -> SerialPortType {

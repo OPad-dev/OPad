@@ -76,7 +76,7 @@ sequenceDiagram
     Note over H,P: anfitrión marcado + frame_crc: a partir de aquí ambos envían tramas comprobadas
 ```
 
-1. Mientras desconoce el entramado del teclado, el anfitrión envía `Hello` cada 400 ms (`HELLO_RETRY`), alternando entramado marcado y heredado. `Hello` lleva `config_revision = 1` (`CONFIG_REVISION`: el conjunto más nuevo de valores de ajustes que conoce la app; el teclado conserva cualquier ajuste cuyo valor guardado sea más nuevo, envíe lo que envíe la app), `protocol_version = 1`, `he_calibration = true` y `frame_crc = true`.
+1. Mientras desconoce el entramado del teclado, el anfitrión envía `Hello` cada 400 ms (`HELLO_RETRY`), alternando entramado marcado y heredado. `Hello` lleva `config_revision = 1` (`CONFIG_REVISION`: el conjunto más nuevo de valores de ajustes que conoce la app; el teclado conserva cualquier ajuste cuyo valor guardado sea más nuevo, envíe lo que envíe la app), `protocol_version = 1`, `he_calibration = true`, `frame_crc = true` y `claim_ownership_ack = true`.
 2. El teclado no envía nada hasta haber decodificado un mensaje que reconoce. El entramado de esa trama pasa a ser el entramado del anfitrión durante la conexión (una trama comprobada cuenta como marcada), y el analizador queda fijado a él.
 3. El teclado responde a `Hello` con `HelloAck` en ese entramado. `HelloAck.frame_crc` es verdadero cuando el `Hello` pidió tramas comprobadas y el entramado es marcado; el propio `HelloAck` sigue siendo una trama marcada, y todas las tramas posteriores son comprobadas.
 4. Con `HelloAck.frame_crc = true`, el anfitrión también envía tramas comprobadas. El firmware anterior a `frame_crc` ignora el campo, y ambos extremos se quedan en tramas marcadas.
@@ -105,6 +105,7 @@ Las funciones nuevas se anuncian en `HelloAck` en lugar de por número de versi�
 | `input_module` | El módulo encontrado al arrancar (`InputModule`); `UNKNOWN` en firmware antiguo. |
 | `frame_crc` | El teclado pasó a tramas comprobadas. |
 | `ota_chunk_max` | El teclado acepta una imagen de aplicación nueva por esta conexión, en trozos de hasta este número de bytes (4096); `0` = se flashea por el bootloader de la ROM. |
+| `claim_ownership_ack` | El teclado responde a `ClaimOwnership` con `ClaimOwnershipAck` cuando el `Hello` lo pidió; el firmware anterior nunca responde. |
 <!-- src: /protocol/opad.proto#HelloAck -->
 
 ## Envolventes
@@ -153,6 +154,7 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | 11 | `HeCalibrationProgress he_calibration_progress` |
 | 12 | `HeLiveSample he_live_sample` |
 | 13 | `OtaStatus ota_status` |
+| 14 | `ClaimOwnershipAck claim_ownership_ack` |
 <!-- src: /protocol/opad.proto#HostToDevice, /protocol/opad.proto#DeviceToHost -->
 
 ## Catálogo de mensajes
@@ -162,7 +164,8 @@ Ambas envolventes llevan un `sequence_number` y un `payload`:
 | Mensaje | Dirección | Propósito |
 |---|---|---|
 | `Hello` / `HelloAck` | anfitrión → teclado / teclado → anfitrión | Handshake. `HelloAck` también lleva `firmware_version`, `board_profile`, `device_id`, `counter_generation`, los totales de por vida de las teclas 1 y 2, el `owner_id` de 16 bytes, `running_partition` (`ota_0`, `ota_1`, `factory`, o vacío en firmware anterior a la tabla de dos ranuras), `current_config` y los indicadores de capacidad de arriba. |
-| `ClaimOwnership` | anfitrión → teclado | Registra un ID de propietario de 16 bytes en NVS. Se rechaza fuera de `IDLE` y si el ID falta o es todo ceros. |
+| `ClaimOwnership` | anfitrión → teclado | Registra un ID de propietario de 16 bytes en NVS. Se rechaza fuera de `IDLE` y si el ID falta o es todo ceros. El propietario cambia en RAM solo cuando NVS ya lo tiene. |
+| `ClaimOwnershipAck` | teclado → anfitrión | Si un `ClaimOwnership` quedó guardado (`success`, `message`). Solo se envía a un anfitrión cuyo `Hello` dijo `claim_ownership_ack`. |
 | `request_status` → `DeviceStatus` | anfitrión → teclado → anfitrión | Tiempo encendido, `DeviceState`, brillo, pantalla en reposo, conteos de por vida y por mapa de las teclas 1–3, latencia medida en el teclado (`latency_samples`, `latency_p50_us`, `latency_p99_us`, `latency_p999_us`, `latency_max_us`, `hid_deferred_reports`), `display_ok`, `nvs_ok`, `nvs_writes` y `HeCalibrationStatus`. |
 | `HostStatus` | anfitrión → teclado | `tosu_connected`, `playing`, `play_id` (un valor nuevo pone a cero los contadores del mapa) y `osu_active` (los deslizamientos de volumen van a osu!). Se envía cada segundo (`HOST_STATUS_INTERVAL`) y en cada cambio. |
 | `TimeSync` | anfitrión → teclado | Fecha y hora de reloj. |

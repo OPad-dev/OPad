@@ -284,6 +284,7 @@ mod tests {
                 he_calibration: true,
                 frame_crc: false,
                 config_revision: CONFIG_REVISION,
+                claim_ownership_ack: true,
             })),
         };
 

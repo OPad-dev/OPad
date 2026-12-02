@@ -509,6 +509,15 @@ async fn main() -> Result<()> {
                     }
                     // Read by the update that asked for it (opad_device::ota)
                     DeviceEvent::OtaStatus(_) => {}
+                    // A refused claim leaves the previous owner on the pad;
+                    // the next HelloAck's owner_id decides again (§W3-2)
+                    DeviceEvent::ClaimOwnershipAck { success, message, .. } => {
+                        if success {
+                            info!("Pad ownership recorded");
+                        } else {
+                            warn!("Pad ownership claim not applied: {}", message);
+                        }
+                    }
                     DeviceEvent::HeCalibrationProgress(prog) => {
                         let stage = opad_model::HeCalStage::from_wire(prog.stage as u32);
                         let error = opad_model::HeCalError::from_wire(prog.error as u32);

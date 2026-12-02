@@ -15,6 +15,9 @@ PB_BIND(opad_HelloAck, opad_HelloAck, 2)
 PB_BIND(opad_ClaimOwnership, opad_ClaimOwnership, AUTO)
 
 
+PB_BIND(opad_ClaimOwnershipAck, opad_ClaimOwnershipAck, AUTO)
+
+
 PB_BIND(opad_DeviceStatus, opad_DeviceStatus, AUTO)
 
 

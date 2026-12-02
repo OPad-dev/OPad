@@ -129,6 +129,10 @@ typedef struct _opad_Hello {
  whatever the host sent for it. 0 from a host predating the field,
  which the pad reads as revision 1; firmware predating it ignores it. */
     uint32_t config_revision;
+    /* Host reads ClaimOwnershipAck. A pad that answers with
+ HelloAck.claim_ownership_ack replies to every ClaimOwnership with one;
+ firmware predating it ignores the field and never replies. */
+    bool claim_ownership_ack;
 } opad_Hello;
 
 typedef PB_BYTES_ARRAY_T(16) opad_ClaimOwnership_owner_id_t;
@@ -138,6 +142,15 @@ typedef PB_BYTES_ARRAY_T(16) opad_ClaimOwnership_owner_id_t;
 typedef struct _opad_ClaimOwnership {
     opad_ClaimOwnership_owner_id_t owner_id; /* 16 bytes */
 } opad_ClaimOwnership;
+
+/* Whether a ClaimOwnership stuck: sent only to a host whose Hello said
+ claim_ownership_ack. success is true once NVS holds the owner (or it
+ already did); a refusal (a map is running, a bad id, an NVS error) leaves
+ the previous owner in place, in RAM and in NVS. */
+typedef struct _opad_ClaimOwnershipAck {
+    bool success;
+    char message[48];
+} opad_ClaimOwnershipAck;
 
 /* Hall Effect input health, counted since boot (firmware he_backend_stats_t).
  A healthy pad shows frames rising at 20 000 a second and zeros in
@@ -345,6 +358,10 @@ typedef struct _opad_HelloAck {
  working: the largest OtaChunk.data it accepts. 0 from firmware predating
  it: the host then flashes through the ROM bootloader as before. */
     uint32_t ota_chunk_max;
+    /* The pad answers ClaimOwnership with a ClaimOwnershipAck when the host's
+ Hello said claim_ownership_ack. False from firmware predating it: the
+ host then learns the owner from the next HelloAck.owner_id. */
+    bool claim_ownership_ack;
 } opad_HelloAck;
 
 typedef struct _opad_SetConfig {
@@ -703,6 +720,7 @@ typedef struct _opad_DeviceToHost {
         opad_HeCalibrationProgress he_calibration_progress;
         opad_HeLiveSample he_live_sample;
         opad_OtaStatus ota_status;
+        opad_ClaimOwnershipAck claim_ownership_ack;
     } payload;
 } opad_DeviceToHost;
 
@@ -750,6 +768,7 @@ extern "C" {
 
 
 #define opad_HelloAck_input_module_ENUMTYPE opad_InputModule
+
 
 
 #define opad_DeviceStatus_state_ENUMTYPE opad_DeviceState
@@ -803,9 +822,10 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define opad_Hello_init_default                  {0, "", 0, 0, 0}
-#define opad_HelloAck_init_default               {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_default, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0}
+#define opad_Hello_init_default                  {0, "", 0, 0, 0, 0}
+#define opad_HelloAck_init_default               {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_default, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0, 0}
 #define opad_ClaimOwnership_init_default         {{0, {0}}}
+#define opad_ClaimOwnershipAck_init_default      {0, ""}
 #define opad_DeviceStatus_init_default           {0, _opad_DeviceState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeCalibrationStatus_init_default, 0, 0}
 #define opad_HeCalibrationStatus_init_default    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_default, 0}
 #define opad_HeHealth_init_default               {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
@@ -843,9 +863,10 @@ extern "C" {
 #define opad_HeLiveSample_init_default           {0, 0, 0, 0, 0, 0}
 #define opad_HostToDevice_init_default           {0, 0, {opad_Hello_init_default}}
 #define opad_DeviceToHost_init_default           {0, 0, {opad_HelloAck_init_default}}
-#define opad_Hello_init_zero                     {0, "", 0, 0, 0}
-#define opad_HelloAck_init_zero                  {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0}
+#define opad_Hello_init_zero                     {0, "", 0, 0, 0, 0}
+#define opad_HelloAck_init_zero                  {0, "", "", "", 0, 0, 0, {0, {0}}, "", false, opad_ConfigPayload_init_zero, 0, 0, 0, 0, 0, 0, 0, 0, 0, _opad_InputModule_MIN, 0, 0, 0}
 #define opad_ClaimOwnership_init_zero            {{0, {0}}}
+#define opad_ClaimOwnershipAck_init_zero         {0, ""}
 #define opad_DeviceStatus_init_zero              {0, _opad_DeviceState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeCalibrationStatus_init_zero, 0, 0}
 #define opad_HeCalibrationStatus_init_zero       {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, opad_HeHealth_init_zero, 0}
 #define opad_HeHealth_init_zero                  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
@@ -890,7 +911,10 @@ extern "C" {
 #define opad_Hello_he_calibration_tag            3
 #define opad_Hello_frame_crc_tag                 4
 #define opad_Hello_config_revision_tag           5
+#define opad_Hello_claim_ownership_ack_tag       6
 #define opad_ClaimOwnership_owner_id_tag         1
+#define opad_ClaimOwnershipAck_success_tag       1
+#define opad_ClaimOwnershipAck_message_tag       2
 #define opad_HeHealth_frames_tag                 1
 #define opad_HeHealth_late_frames_tag            2
 #define opad_HeHealth_long_gaps_tag              3
@@ -996,6 +1020,7 @@ extern "C" {
 #define opad_HelloAck_input_module_tag           20
 #define opad_HelloAck_frame_crc_tag              21
 #define opad_HelloAck_ota_chunk_max_tag          22
+#define opad_HelloAck_claim_ownership_ack_tag    23
 #define opad_SetConfig_config_tag                1
 #define opad_ConfigAck_success_tag               1
 #define opad_ConfigAck_message_tag               2
@@ -1177,6 +1202,7 @@ extern "C" {
 #define opad_DeviceToHost_he_calibration_progress_tag 11
 #define opad_DeviceToHost_he_live_sample_tag     12
 #define opad_DeviceToHost_ota_status_tag         13
+#define opad_DeviceToHost_claim_ownership_ack_tag 14
 
 /* Struct field encoding specification for nanopb */
 #define opad_Hello_FIELDLIST(X, a) \
@@ -1184,7 +1210,8 @@ X(a, STATIC,   SINGULAR, UINT32,   protocol_version,   1) \
 X(a, STATIC,   SINGULAR, STRING,   client_version,    2) \
 X(a, STATIC,   SINGULAR, BOOL,     he_calibration,    3) \
 X(a, STATIC,   SINGULAR, BOOL,     frame_crc,         4) \
-X(a, STATIC,   SINGULAR, UINT32,   config_revision,   5)
+X(a, STATIC,   SINGULAR, UINT32,   config_revision,   5) \
+X(a, STATIC,   SINGULAR, BOOL,     claim_ownership_ack,   6)
 #define opad_Hello_CALLBACK NULL
 #define opad_Hello_DEFAULT NULL
 
@@ -1210,7 +1237,8 @@ X(a, STATIC,   SINGULAR, BOOL,     tap_rate_per_second,  18) \
 X(a, STATIC,   SINGULAR, UINT32,   key_count,        19) \
 X(a, STATIC,   SINGULAR, UENUM,    input_module,     20) \
 X(a, STATIC,   SINGULAR, BOOL,     frame_crc,        21) \
-X(a, STATIC,   SINGULAR, UINT32,   ota_chunk_max,    22)
+X(a, STATIC,   SINGULAR, UINT32,   ota_chunk_max,    22) \
+X(a, STATIC,   SINGULAR, BOOL,     claim_ownership_ack,  23)
 #define opad_HelloAck_CALLBACK NULL
 #define opad_HelloAck_DEFAULT NULL
 #define opad_HelloAck_current_config_MSGTYPE opad_ConfigPayload
@@ -1219,6 +1247,12 @@ X(a, STATIC,   SINGULAR, UINT32,   ota_chunk_max,    22)
 X(a, STATIC,   SINGULAR, BYTES,    owner_id,          1)
 #define opad_ClaimOwnership_CALLBACK NULL
 #define opad_ClaimOwnership_DEFAULT NULL
+
+#define opad_ClaimOwnershipAck_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BOOL,     success,           1) \
+X(a, STATIC,   SINGULAR, STRING,   message,           2)
+#define opad_ClaimOwnershipAck_CALLBACK NULL
+#define opad_ClaimOwnershipAck_DEFAULT NULL
 
 #define opad_DeviceStatus_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   uptime_seconds,    1) \
@@ -1659,7 +1693,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (payload,key_presses,payload.key_presses),   
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,board_test,payload.board_test),  10) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,he_calibration_progress,payload.he_calibration_progress),  11) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,he_live_sample,payload.he_live_sample),  12) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (payload,ota_status,payload.ota_status),  13)
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,ota_status,payload.ota_status),  13) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,claim_ownership_ack,payload.claim_ownership_ack),  14)
 #define opad_DeviceToHost_CALLBACK NULL
 #define opad_DeviceToHost_DEFAULT NULL
 #define opad_DeviceToHost_payload_hello_ack_MSGTYPE opad_HelloAck
@@ -1674,10 +1709,12 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (payload,ota_status,payload.ota_status),  13)
 #define opad_DeviceToHost_payload_he_calibration_progress_MSGTYPE opad_HeCalibrationProgress
 #define opad_DeviceToHost_payload_he_live_sample_MSGTYPE opad_HeLiveSample
 #define opad_DeviceToHost_payload_ota_status_MSGTYPE opad_OtaStatus
+#define opad_DeviceToHost_payload_claim_ownership_ack_MSGTYPE opad_ClaimOwnershipAck
 
 extern const pb_msgdesc_t opad_Hello_msg;
 extern const pb_msgdesc_t opad_HelloAck_msg;
 extern const pb_msgdesc_t opad_ClaimOwnership_msg;
+extern const pb_msgdesc_t opad_ClaimOwnershipAck_msg;
 extern const pb_msgdesc_t opad_DeviceStatus_msg;
 extern const pb_msgdesc_t opad_HeCalibrationStatus_msg;
 extern const pb_msgdesc_t opad_HeHealth_msg;
@@ -1720,6 +1757,7 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_Hello_fields &opad_Hello_msg
 #define opad_HelloAck_fields &opad_HelloAck_msg
 #define opad_ClaimOwnership_fields &opad_ClaimOwnership_msg
+#define opad_ClaimOwnershipAck_fields &opad_ClaimOwnershipAck_msg
 #define opad_DeviceStatus_fields &opad_DeviceStatus_msg
 #define opad_HeCalibrationStatus_fields &opad_HeCalibrationStatus_msg
 #define opad_HeHealth_fields &opad_HeHealth_msg
@@ -1761,6 +1799,7 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 /* Maximum encoded size of messages (where known) */
 #define OPAD_OPAD_PB_H_MAX_SIZE                  opad_HostToDevice_size
 #define opad_BoardTestResult_size                482
+#define opad_ClaimOwnershipAck_size              51
 #define opad_ClaimOwnership_size                 18
 #define opad_ConfigAck_size                      330
 #define opad_ConfigPayload_size                  260
@@ -1782,8 +1821,8 @@ extern const pb_msgdesc_t opad_DeviceToHost_msg;
 #define opad_HeHealth_size                       89
 #define opad_HeKeySettings_size                  40
 #define opad_HeLiveSample_size                   24
-#define opad_HelloAck_size                       475
-#define opad_Hello_size                          49
+#define opad_HelloAck_size                       478
+#define opad_Hello_size                          51
 #define opad_HostStatus_size                     12
 #define opad_HostToDevice_size                   4309
 #define opad_KeyPressBatch_size                  625

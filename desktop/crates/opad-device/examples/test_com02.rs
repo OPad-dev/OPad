@@ -55,6 +55,7 @@ fn hello_msg(seq: u32, frame_crc: bool) -> HostToDevice {
             he_calibration: false,
             frame_crc,
             config_revision: 0,
+            claim_ownership_ack: false,
         })),
     }
 }

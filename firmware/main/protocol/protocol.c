@@ -59,6 +59,9 @@ static frame_format_t s_host_framing = FRAME_FORMAT_MARKED;
 // s_crc_answer is what the HelloAck being built says.
 static bool s_tx_crc = false;
 static bool s_crc_answer = false;
+// The host's Hello said claim_ownership_ack: ClaimOwnership gets an answer.
+// Off again when the port closes.
+static bool s_host_claim_ack = false;
 static uint32_t s_out_sequence = 1;
 
 // Live key view (he_live_view): streamed until this time, 0 = off. Written and
@@ -340,6 +343,7 @@ esp_err_t protocol_send_hello_ack(uint32_t seq)
     // Shows UI_FLAG_PER_SECOND tap rates in KPS (issue #8)
     msg.payload.hello_ack.tap_rate_per_second = true;
     msg.payload.hello_ack.frame_crc = s_crc_answer;
+    msg.payload.hello_ack.claim_ownership_ack = true;
     // Takes a new image over this connection (ota/ota_usb.c)
     msg.payload.hello_ack.ota_chunk_max = OTA_USB_CHUNK_MAX;
     // Hosts show the key pin settings only without a module (hand-wired)
@@ -456,6 +460,21 @@ esp_err_t protocol_send_config_ack(uint32_t seq, bool success, const char *text)
     fill_config_payload(&msg.payload.config_ack.current_config, &cfg);
 
     return send_envelope(&msg);
+}
+
+static void send_claim_ownership_ack(uint32_t seq, esp_err_t err)
+{
+    opad_DeviceToHost msg = opad_DeviceToHost_init_zero;
+    msg.sequence_number = seq ? seq : s_out_sequence++;
+    msg.which_payload = opad_DeviceToHost_claim_ownership_ack_tag;
+    msg.payload.claim_ownership_ack.success = err == ESP_OK;
+    const char *text = err == ESP_OK ? "Owner recorded"
+                     : err == ESP_ERR_INVALID_STATE ? "Refused: a map is running"
+                     : err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_ARG ? "Refused: invalid owner id"
+                     : "Could not save the owner";
+    strncpy(msg.payload.claim_ownership_ack.message, text,
+            sizeof(msg.payload.claim_ownership_ack.message) - 1);
+    send_envelope(&msg);
 }
 
 esp_err_t protocol_send_counter_sync_resp(uint32_t seq, bool success, const char *msg_text)
@@ -780,6 +799,7 @@ static void handle_host_message(const opad_HostToDevice *msg)
                                      : CONFIG_REVISION_BASE;
         // Checked frames only on the marked framing. The HelloAck goes out as
         // a marked frame; everything after it is checked.
+        s_host_claim_ack = msg->payload.hello.claim_ownership_ack;
         s_crc_answer = msg->payload.hello.frame_crc && s_host_framing != FRAME_FORMAT_LEGACY;
         s_tx_crc = false;
         protocol_send_hello_ack(msg->sequence_number);
@@ -793,15 +813,18 @@ static void handle_host_message(const opad_HostToDevice *msg)
         // instead of being deferred: the host claims at connect time, which is
         // already IDLE, and a deferred claim would be a silent one.
         const opad_ClaimOwnership_owner_id_t *req = &msg->payload.claim_ownership.owner_id;
+        esp_err_t err = ESP_ERR_INVALID_SIZE;
         if (req->size != OWNER_ID_LEN) {
             ESP_LOGW(TAG, "Ownership claim refused: %u bytes, expected %d",
                      (unsigned)req->size, OWNER_ID_LEN);
-            break;
+        } else {
+            err = device_config_claim_owner(req->bytes);
+            if (err != ESP_OK) {
+                ESP_LOGW(TAG, "Ownership claim not applied: %s", esp_err_to_name(err));
+            }
         }
-        esp_err_t err = device_config_claim_owner(req->bytes);
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG, "Ownership claim not applied: %s", esp_err_to_name(err));
-        }
+        // Only to a host that said it reads the answer (protocol-changes rule 4)
+        if (s_host_claim_ack) send_claim_ownership_ack(msg->sequence_number, err);
         break;
     }
 
@@ -1145,6 +1168,7 @@ void protocol_reset_rx(void)
     s_host_framing_known = false;
     s_tx_crc = false;
     s_crc_answer = false;
+    s_host_claim_ack = false;
     he_cal_ui_on_host_disconnect();
     s_live_until_us = 0;
     portENTER_CRITICAL(&s_progress_lock);

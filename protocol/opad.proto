@@ -47,6 +47,10 @@ message Hello {
     // whatever the host sent for it. 0 from a host predating the field,
     // which the pad reads as revision 1; firmware predating it ignores it.
     uint32 config_revision = 5;
+    // Host reads ClaimOwnershipAck. A pad that answers with
+    // HelloAck.claim_ownership_ack replies to every ClaimOwnership with one;
+    // firmware predating it ignores the field and never replies.
+    bool claim_ownership_ack = 6;
 }
 
 message HelloAck {
@@ -107,6 +111,10 @@ message HelloAck {
     // working: the largest OtaChunk.data it accepts. 0 from firmware predating
     // it: the host then flashes through the ROM bootloader as before.
     uint32 ota_chunk_max = 22;
+    // The pad answers ClaimOwnership with a ClaimOwnershipAck when the host's
+    // Hello said claim_ownership_ack. False from firmware predating it: the
+    // host then learns the owner from the next HelloAck.owner_id.
+    bool claim_ownership_ack = 23;
 }
 
 // Record a new owner in NVS (§W3-2). An NVS write, so the firmware must honour
@@ -114,6 +122,15 @@ message HelloAck {
 // sends it at connect time, which is already an IDLE-only moment.
 message ClaimOwnership {
     bytes owner_id = 1;  // 16 bytes
+}
+
+// Whether a ClaimOwnership stuck: sent only to a host whose Hello said
+// claim_ownership_ack. success is true once NVS holds the owner (or it
+// already did); a refusal (a map is running, a bad id, an NVS error) leaves
+// the previous owner in place, in RAM and in NVS.
+message ClaimOwnershipAck {
+    bool success = 1;
+    string message = 2;
 }
 
 message DeviceStatus {
@@ -721,5 +738,6 @@ message DeviceToHost {
         HeCalibrationProgress he_calibration_progress = 11;
         HeLiveSample he_live_sample = 12;
         OtaStatus ota_status = 13;
+        ClaimOwnershipAck claim_ownership_ack = 14;
     }
 }
