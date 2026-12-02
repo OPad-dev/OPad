@@ -50,6 +50,6 @@ Cualquier pulsación aceptada entre `counters_get(&current)` y `rebase_lifetime_
 - lo ha pedido una suspensión USB (`counters_request_checkpoint()` desde `usb_event_handler` en [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c));
 - está a punto de ejecutarse un reinicio pedido por el host.
 
-Una sincronización correcta con el host y `counters_reset()` (que incrementa la generación y lleva todas las teclas a 0) escriben al momento con `checkpoint_locked(true)`. Una sincronización cuya escritura falla responde `success = false` con `"nvs write failed"`. Sin NVS disponible (`CONFIG_OPAD_TEST_FAIL_NVS` lo demuestra), los contadores siguen funcionando solo en RAM.
+Una sincronización correcta con el host escribe al momento con `checkpoint_locked(true)`; un reinicio desde el host es una sincronización con una generación mayor y `force_restore`. Una sincronización cuya escritura falla responde `success = false` con `"nvs write failed"`. Sin NVS disponible (`CONFIG_OPAD_TEST_FAIL_NVS` lo demuestra), los contadores siguen funcionando solo en RAM.
 
 Cómo decide el escritorio qué recuentos ganan está en [Contadores y propiedad](../../explanation/counters-and-ownership.md).

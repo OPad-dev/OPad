@@ -39,10 +39,6 @@ void ui_set_tosu_connected(bool connected);
 bool ui_lock(void);
 void ui_unlock(void);
 
-/** Update data sources from the protocol task (takes the LVGL lock). */
-void ui_set_number(uint8_t source, double value);
-void ui_set_string(uint8_t source, const char *value);
-
 /** Replace a screen layout. Returns false with a reason if it is invalid. */
 bool ui_set_layout(uint8_t screen, const ui_layout_t *layout, char *err, size_t err_len);
 

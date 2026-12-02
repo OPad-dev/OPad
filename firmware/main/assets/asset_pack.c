@@ -78,7 +78,6 @@ esp_err_t asset_pack_open(asset_part_t part, asset_pack_t *out)
     out->header = (const asset_pack_header_t *)base;
     out->entries = entries;
     out->entry_count = h.entry_count;
-    out->partition_size = p->size;
     ESP_LOGI(TAG, "%s: pack \"%.16s\", %u entries, %lu bytes", p->label, h.label, h.entry_count,
              (unsigned long)h.pack_size);
     return ESP_OK;

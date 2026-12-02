@@ -9,7 +9,7 @@ static bool s_ready = false;
 
 esp_err_t nvs_storage_init(void)
 {
-#if defined(CONFIG_OPAD_TEST_FAIL_NVS) || defined(OPAD_TEST_FAIL_NVS)
+#if defined(CONFIG_OPAD_TEST_FAIL_NVS)
     ESP_LOGW(TAG, "FORCED NVS FAILURE (OPAD_TEST_FAIL_NVS active)");
     diag_record(DIAG_EVENT_NVS_INIT_FAILED, 3 /* ERROR */, (uint32_t)ESP_FAIL, 0);
     return ESP_FAIL;

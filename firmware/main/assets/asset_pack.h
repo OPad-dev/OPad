@@ -81,7 +81,6 @@ typedef struct {
     const asset_pack_header_t *header;
     const asset_pack_entry_t *entries;
     uint16_t entry_count;
-    uint32_t partition_size;
 } asset_pack_t;
 
 /*

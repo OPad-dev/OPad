@@ -171,7 +171,7 @@ static void update_sleep(int64_t now_us)
         s_asleep = false;
         board_display_wake();
         // The brightness may have changed while asleep
-        board_display_set_brightness(s_brightness);
+        board_backlight_set(s_brightness);
         lv_display_enable_invalidation(s_disp, true);
         lv_obj_invalidate(lv_screen_active());
         diag_record(DIAG_EVENT_DISPLAY_WAKE, 1 /* INFO */, 0, 0);
@@ -332,7 +332,7 @@ esp_err_t ui_init(void)
     lv_timer_create(pad_timer_cb, PAD_TIMER_PERIOD_MS, NULL);
     lvgl_port_unlock();
 
-    board_display_set_brightness(s_brightness);
+    board_backlight_set(s_brightness);
     s_ui_ok = true;
     ESP_LOGI(TAG, "LVGL UI started on core 1");
     return ESP_OK;
@@ -366,7 +366,7 @@ void ui_set_brightness(uint8_t percent)
     lvgl_port_lock(0);
     s_brightness = percent > 100 ? 100 : percent;
     if (!s_asleep) {
-        board_display_set_brightness(s_brightness);
+        board_backlight_set(s_brightness);
     }
     lvgl_port_unlock();
 }
@@ -404,22 +404,6 @@ bool ui_lock(void)
 void ui_unlock(void)
 {
     if (!s_ui_ok) return;
-    lvgl_port_unlock();
-}
-
-void ui_set_number(uint8_t source, double value)
-{
-    if (!s_ui_ok) return;
-    lvgl_port_lock(0);
-    ui_data_set_number(source, value);
-    lvgl_port_unlock();
-}
-
-void ui_set_string(uint8_t source, const char *value)
-{
-    if (!s_ui_ok) return;
-    lvgl_port_lock(0);
-    ui_data_set_string(source, value);
     lvgl_port_unlock();
 }
 

@@ -70,9 +70,6 @@ esp_err_t board_key3_arm(bool armed);
  */
 bool board_key3_read(void);
 
-/** @brief Key 3's pin, or -1 when the module has none the switches drive. */
-int board_get_key3_gpio(void);
-
 /**
  * @brief Set LCD backlight brightness (0-100%).
  */
@@ -120,11 +117,6 @@ esp_lcd_panel_handle_t board_display_get_panel_handle(void);
 esp_lcd_panel_io_handle_t board_display_get_io_handle(void);
 
 /**
- * @brief Set display backlight brightness (0-100%).
- */
-void board_display_set_brightness(uint8_t percent);
-
-/**
  * @brief Put display to sleep (turns off backlight and panel).
  */
 void board_display_sleep(void);
@@ -134,16 +126,6 @@ void board_display_sleep(void);
  * until the caller sets the brightness it wants.
  */
 void board_display_wake(void);
-
-/**
- * @brief Get GPIO number for physical Key 1.
- */
-int board_get_key1_gpio(void);
-
-/**
- * @brief Get GPIO number for physical Key 2.
- */
-int board_get_key2_gpio(void);
 
 /**
  * @brief Detected input module type from the ID voltage divider (GPIO8, or
@@ -179,13 +161,8 @@ board_module_type_t board_boot_module(void);
 bool board_boot_cable_reversed(void);
 
 /**
- * @brief GPIO the module ID is read from: GPIO8, or GPIO7 after
- *        board_detect_module found a turned-over V3 cable.
- */
-int board_module_id_gpio(void);
-
-/**
- * @brief Measure the module ID voltage (board_module_id_gpio): with the internal pull-down
+ * @brief Measure the module ID voltage (GPIO8, or GPIO7 after
+ *        board_detect_module found a turned-over V3 cable): with the internal pull-down
  *        off (open) and on (loaded), in mV, -1 where a read failed. Takes
  *        about 10 ms. ADC1 must be free (nothing else here uses it).
  */

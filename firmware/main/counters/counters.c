@@ -292,23 +292,3 @@ static esp_err_t checkpoint_locked(bool force)
              (unsigned long)s_nvs_writes);
     return ESP_OK;
 }
-
-esp_err_t counters_reset(void)
-{
-    if (runtime_get_state() != OPAD_STATE_IDLE) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (!s_counters_nvs_ok) {
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    counters_snapshot_t current;
-    counters_get(&current);
-    s_generation++;
-    rebase_lifetime_presses(&current, 0, 0);
-    key_event_add_lifetime_key3(0 - current.lifetime_key3);  // to 0, modulo 2^64
-    esp_err_t err = checkpoint_locked(true);
-    xSemaphoreGive(s_lock);
-    return err;
-}

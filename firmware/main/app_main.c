@@ -216,7 +216,7 @@ void app_main(void)
 
     // Step ii complete: HID is now fully operational! Everything below is NON-FATAL.
 
-#if defined(CONFIG_OPAD_BENCH_HID_ONLY) || defined(OPAD_BENCH_HID_ONLY)
+#if defined(CONFIG_OPAD_BENCH_HID_ONLY)
     ESP_LOGW(TAG, "========================================");
     ESP_LOGW(TAG, "  BENCHMARK STAGE A: HID-ONLY MODE      ");
     ESP_LOGW(TAG, "  CDC, Runtime, and Display Disabled    ");
@@ -282,7 +282,7 @@ void app_main(void)
         ESP_LOGE(TAG, "runtime_init failed: %s (continuing)", esp_err_to_name(err));
     }
 
-#if !defined(CONFIG_OPAD_BENCH_NO_DISPLAY) && !defined(OPAD_BENCH_NO_DISPLAY)
+#if !defined(CONFIG_OPAD_BENCH_NO_DISPLAY)
     // 7. Backlight PWM and Display UI (LVGL, core 1, NON-FATAL)
     err = board_backlight_init();
     if (err != ESP_OK) {

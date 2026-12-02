@@ -29,7 +29,7 @@ Los valores de `ui_ids.h` son formato de protocolo compartido con `protocol/opad
 - **Panel**: ST7789, 320×240 RGB565, `LCD_RGB_ENDIAN_RGB`, inversión de color activada; horizontal mediante `swap_xy` y `mirror_x` en el panel, reflejado en `.rotation` en la configuración de pantalla de LVGL. `.swap_bytes = true` da el RGB565 big-endian que quiere el panel.
 - **Bus**: `SPI2_HOST`, DMA (`buff_dma`), `BOARD_LCD_PIXEL_CLOCK_HZ = 80 MHz`: un fotograma completo en ~15 ms en lugar de ~31 ms. Está por encima del reloj de escritura nominal de 62,5 MHz del ST7789; se comprobó en un pad sin artefactos ([/firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h](https://github.com/OPad-dev/OPad/blob/main/firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h)).
 - **Afinidad de interrupciones**: la interrupción SPI del IO del panel se reserva en el núcleo 1 (`isr_cpu_id = ESP_INTR_CPU_AFFINITY_1`), así que las transferencias a la LCD nunca interrumpen al núcleo 0.
-- **Pines**: SCLK GPIO39, MOSI GPIO38, DC GPIO42, CS GPIO45, sin línea de reset, retroiluminación GPIO1 por PWM de LEDC (`board_backlight_init`, `board_display_set_brightness`).
+- **Pines**: SCLK GPIO39, MOSI GPIO38, DC GPIO42, CS GPIO45, sin línea de reset, retroiluminación GPIO1 por PWM de LEDC (`board_backlight_init`, `board_backlight_set`).
 
 ## Port de LVGL y bucle de renderizado (`ui_port.c`)
 
@@ -41,7 +41,7 @@ Los valores de `ui_ids.h` son formato de protocolo compartido con `protocol/opad
   - lanza el easter egg cuando un mapa acaba con un PP terminado en 67. Solo se reproduce una cosa encima cada vez: el easter egg sustituye a una animación de resultado, y no empieza ninguna mientras dura;
   - `update_sleep()`: tras `sleep_s` sin actividad (por defecto 600 s), desactiva la invalidación y suspende el panel; la actividad lo despierta y restaura el brillo;
   - mientras está despierta, `update_pad_sources()`: cuentas de por vida y por mapa de las dos tarjetas de teclas de juego (`game_keys_slots`), un destello de tecla mantenido 80 ms para que se vea un toque, totales, KPS móviles de 1 s, estado de PC/tosu (borra los valores que vienen del daemon cuando se cierra el puerto), tiempo encendido, y hora/fecha una vez por minuto cuando el host ya ha fijado la hora.
-- **API del lado del protocolo**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignorada durante un mapa), `ui_trigger_easter_egg()` (`FREAKY67`, `PlayAnimation` con id 127; solo en Idle) toman el bloqueo de LVGL desde la tarea del protocolo; `ui_lock()` / `ui_unlock()` agrupan varias actualizaciones y devuelven false sin pantalla.
+- **API del lado del protocolo**: `ui_set_layout()`, `ui_play_animation()` (ignorada durante un mapa), `ui_trigger_easter_egg()` (`FREAKY67`, `PlayAnimation` con id 127; solo en Idle) toman el bloqueo de LVGL desde la tarea del protocolo; `ui_lock()` / `ui_unlock()` agrupan varias actualizaciones y devuelven false sin pantalla.
 
 ## Colocación en memoria
 

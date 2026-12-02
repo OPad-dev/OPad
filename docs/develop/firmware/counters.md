@@ -50,6 +50,6 @@ Any press accepted between `counters_get(&current)` and `rebase_lifetime_presses
 - a USB suspend requested it (`counters_request_checkpoint()` from `usb_event_handler` in [/firmware/main/app_main.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/app_main.c));
 - a host-requested restart is about to run.
 
-A successful host sync and `counters_reset()` (which bumps the generation and rebases every key to 0) write at once with `checkpoint_locked(true)`. A sync whose write fails answers `success = false` with `"nvs write failed"`. With NVS unavailable (`CONFIG_OPAD_TEST_FAIL_NVS` proves it) counters keep running in RAM only.
+A successful host sync writes at once with `checkpoint_locked(true)`; a reset from the host is a sync with a higher generation and `force_restore`. A sync whose write fails answers `success = false` with `"nvs write failed"`. With NVS unavailable (`CONFIG_OPAD_TEST_FAIL_NVS` proves it) counters keep running in RAM only.
 
 How the desktop decides which side's counts win is in [Counters and Ownership](../../explanation/counters-and-ownership.md).

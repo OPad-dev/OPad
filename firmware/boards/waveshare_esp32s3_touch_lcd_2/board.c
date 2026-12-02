@@ -279,11 +279,6 @@ bool IRAM_ATTR board_key3_read(void)
     return s_key3_armed && gpio_get_level(gpio) == 0;
 }
 
-int board_get_key3_gpio(void)
-{
-    return s_key3_gpio == GPIO_NUM_NC ? -1 : s_key3_gpio;
-}
-
 // IRAM: called from the key ISR, which also runs while the flash cache is off
 bool IRAM_ATTR board_key1_read(void)
 {
@@ -327,16 +322,6 @@ uint8_t board_backlight_get(void)
     return s_backlight_percent;
 }
 
-int board_get_key1_gpio(void)
-{
-    return s_key1_gpio;
-}
-
-int board_get_key2_gpio(void)
-{
-    return s_key2_gpio;
-}
-
 // The ID pin: GPIO8 (ADC1_CH7), or GPIO7 (ADC1_CH6) once board_detect_module
 // found a V3 module's ID there (FFC turned over)
 static gpio_num_t s_id_gpio = BOARD_MODULE_ID_GPIO;
@@ -345,11 +330,6 @@ static bool s_boot_cable_reversed = false;
 static adc_channel_t id_channel(gpio_num_t gpio)
 {
     return gpio == BOARD_MODULE_ID_ALT_GPIO ? ADC_CHANNEL_6 : ADC_CHANNEL_7;
-}
-
-int board_module_id_gpio(void)
-{
-    return s_id_gpio;
 }
 
 bool board_boot_cable_reversed(void)

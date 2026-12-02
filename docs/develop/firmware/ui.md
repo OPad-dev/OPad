@@ -29,7 +29,7 @@ The screen is optional: if `ui_init()` fails the pad logs `DIAG_EVENT_LCD_INIT_F
 - **Panel**: ST7789, 320×240 RGB565, `LCD_RGB_ENDIAN_RGB`, colour inversion on; landscape via `swap_xy` and `mirror_x` on the panel, mirrored by `.rotation` in the LVGL display config. `.swap_bytes = true` gives the big-endian RGB565 the panel wants.
 - **Bus**: `SPI2_HOST`, DMA (`buff_dma`), `BOARD_LCD_PIXEL_CLOCK_HZ = 80 MHz`: a full frame in ~15 ms instead of ~31 ms. That is above the ST7789's rated 62.5 MHz write clock; it was checked on a pad with no artifacts ([/firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h](https://github.com/OPad-dev/OPad/blob/main/firmware/boards/waveshare_esp32s3_touch_lcd_2/board_pins.h)).
 - **Interrupt affinity**: the panel IO's SPI interrupt is allocated on core 1 (`isr_cpu_id = ESP_INTR_CPU_AFFINITY_1`), so LCD transfers never interrupt core 0.
-- **Pins**: SCLK GPIO39, MOSI GPIO38, DC GPIO42, CS GPIO45, no reset line, backlight GPIO1 on LEDC PWM (`board_backlight_init`, `board_display_set_brightness`).
+- **Pins**: SCLK GPIO39, MOSI GPIO38, DC GPIO42, CS GPIO45, no reset line, backlight GPIO1 on LEDC PWM (`board_backlight_init`, `board_backlight_set`).
 
 ## LVGL Port and Render Loop (`ui_port.c`)
 
@@ -41,7 +41,7 @@ The screen is optional: if `ui_init()` fails the pad logs `DIAG_EVENT_LCD_INIT_F
   - triggers the easter egg when a map ends with PP ending in 67. One thing plays on top at a time: the egg replaces a result animation, and none starts while it plays;
   - `update_sleep()`: after `sleep_s` without activity (default 600 s) disables invalidation and sleeps the panel; activity wakes it and restores brightness;
   - while awake, `update_pad_sources()`: lifetime and per-map counts of the two game-key cards (`game_keys_slots`), an 80 ms key-flash hold so a tap is visible, totals, 1 s rolling KPS, PC/tosu status (clears daemon-sourced values when the port closes), uptime, and clock/date once a minute after the host has set the time.
-- **Protocol-side API**: `ui_set_number()`, `ui_set_string()`, `ui_set_layout()`, `ui_play_animation()` (ignored during a map), `ui_trigger_easter_egg()` (`FREAKY67`, `PlayAnimation` id 127; only in Idle) take the LVGL lock from the protocol task; `ui_lock()` / `ui_unlock()` batch several updates and return false when headless.
+- **Protocol-side API**: `ui_set_layout()`, `ui_play_animation()` (ignored during a map), `ui_trigger_easter_egg()` (`FREAKY67`, `PlayAnimation` id 127; only in Idle) take the LVGL lock from the protocol task; `ui_lock()` / `ui_unlock()` batch several updates and return false when headless.
 
 ## Memory Placement
 

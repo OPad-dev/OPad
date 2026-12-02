@@ -77,11 +77,6 @@ void counters_request_checkpoint(void);
  */
 bool counters_take_checkpoint_request(void);
 
-/**
- * @brief Reset counters to initial state (generation incremented, counts zeroed).
- */
-esp_err_t counters_reset(void);
-
 #ifdef __cplusplus
 }
 #endif

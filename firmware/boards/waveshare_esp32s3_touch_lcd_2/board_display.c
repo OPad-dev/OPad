@@ -26,14 +26,6 @@ esp_lcd_panel_io_handle_t board_display_get_io_handle(void)
     return s_io_handle;
 }
 
-void board_display_set_brightness(uint8_t percent)
-{
-    if (percent > 100) {
-        percent = 100;
-    }
-    board_backlight_set(percent);
-}
-
 void board_display_sleep(void)
 {
     board_backlight_set(0);
@@ -51,7 +43,7 @@ void board_display_wake(void)
 
 esp_err_t board_display_init(esp_lcd_panel_io_handle_t *out_io, esp_lcd_panel_handle_t *out_panel)
 {
-#if defined(CONFIG_OPAD_TEST_FAIL_LCD) || defined(OPAD_TEST_FAIL_LCD)
+#if defined(CONFIG_OPAD_TEST_FAIL_LCD)
     ESP_LOGW(TAG, "FORCED LCD FAILURE (OPAD_TEST_FAIL_LCD active)");
     return ESP_FAIL;
 #endif

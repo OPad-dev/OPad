@@ -20,7 +20,7 @@ static volatile uint8_t s_game_keys = 0x03;
 
 void key_event_init(void)
 {
-#if defined(CONFIG_OPAD_BENCH_DEBUG_GPIO) || defined(OPAD_BENCH_DEBUG_GPIO)
+#if defined(CONFIG_OPAD_BENCH_DEBUG_GPIO)
     gpio_config_t dbg_io_conf = {
         .pin_bit_mask = (1ULL << CONFIG_OPAD_BENCH_DEBUG_GPIO_NUM),
         .mode = GPIO_MODE_OUTPUT,
@@ -80,7 +80,7 @@ void IRAM_ATTR key_event_report(uint8_t key_index, bool pressed, int64_t edge_us
         // The host reads nothing (unmounted or suspended): not the pad's wait
         break;
     }
-#if defined(CONFIG_OPAD_BENCH_DEBUG_GPIO) || defined(OPAD_BENCH_DEBUG_GPIO)
+#if defined(CONFIG_OPAD_BENCH_DEBUG_GPIO)
     gpio_set_level(CONFIG_OPAD_BENCH_DEBUG_GPIO_NUM, pressed ? 1 : 0);
 #endif
     if (pressed) {
