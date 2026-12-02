@@ -84,6 +84,47 @@ pub fn auto_install_due(failed: Option<&AutoFailure>, available: &str, now: u64)
     }
 }
 
+/// Whether the system says the network costs per byte (a phone hotspot, a
+/// metered connection). An automatic app update, tens of megabytes, waits
+/// for another network; Install pressed by hand still downloads (D3-15).
+/// Linux asks NetworkManager; elsewhere, and without it, the answer is no.
+async fn on_metered_network() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let metered = async {
+            let conn = zbus::Connection::system().await.ok()?;
+            let reply = conn
+                .call_method(
+                    Some("org.freedesktop.NetworkManager"),
+                    "/org/freedesktop/NetworkManager",
+                    Some("org.freedesktop.DBus.Properties"),
+                    "Get",
+                    &("org.freedesktop.NetworkManager", "Metered"),
+                )
+                .await
+                .ok()?;
+            let value: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
+            u32::try_from(value).ok()
+        };
+        let state = tokio::time::timeout(Duration::from_secs(2), metered)
+            .await
+            .ok()
+            .flatten();
+        if is_metered(state) {
+            debug!("Automatic update waits: the network is metered");
+            return true;
+        }
+    }
+    false
+}
+
+/// NetworkManager's NMMetered: 1 yes and 3 guessed yes are metered; 0
+/// unknown, 2 no and 4 guessed no are not
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_metered(state: Option<u32>) -> bool {
+    matches!(state, Some(1 | 3))
+}
+
 pub fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -512,6 +553,7 @@ pub fn spawn_update_worker(
             if let (true, Some(available)) = (ready, available) {
                 if read_flag(&storage, APP_ENABLED_KEY)
                     && auto_install_due(auto_failed.as_ref(), &available, unix_now())
+                    && !on_metered_network().await
                 {
                     if let Err(e) =
                         install_app(manifest.as_ref(), &daemon_state, &storage, &status, true).await
@@ -1368,6 +1410,15 @@ mod tests {
             ..staged
         };
         assert!(!staged_installer_ready(&old, "1.0.0"));
+    }
+
+    /// D3-15: only NetworkManager's "yes" and "guessed yes" are metered
+    #[test]
+    fn only_a_metered_network_holds_an_automatic_update() {
+        assert!(is_metered(Some(1)) && is_metered(Some(3)));
+        for not in [None, Some(0), Some(2), Some(4)] {
+            assert!(!is_metered(not), "{not:?}");
+        }
     }
 
     /// D3-06: the firmware auto-update's failure survives a restart

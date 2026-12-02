@@ -31,6 +31,10 @@ opad-layout = { path = "../crates/opad-layout" }
 # No lock poisoning: one panicking task must not wedge every other lock user
 parking_lot = "0.12"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# NetworkManager's Metered property: automatic downloads wait on a metered link
+zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+
 [target.'cfg(windows)'.dependencies]
 # Which program is in front, for osu_window
 windows-sys = { version = "0.59", features = [
