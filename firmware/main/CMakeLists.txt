@@ -38,6 +38,7 @@ idf_component_register(
         "counters/counter_sync_rules.c"
         "config/device_config.c"
         "config/config_validate.c"
+        "config/config_from_proto.c"
         "config/he_config_record.c"
         "config/owner.c"
         "config/nvs_ns.c"

@@ -6,6 +6,7 @@
 #include "usb/usb_hid.h"
 #include "boards/waveshare_esp32s3_touch_lcd_2/board.h"
 #include "config/device_config.h"
+#include "config/config_from_proto.h"
 #include "input/touch_retry.h"
 #include "input/keypad.h"
 #include "input/key_event.h"
@@ -243,28 +244,6 @@ static void fill_he_settings(opad_HeKeySettings *o, const he_key_settings_t *k)
     o->rt_mode = !k->rapid_trigger ? opad_HeRtMode_HE_RT_MODE_OFF :
         k->continuous ? opad_HeRtMode_HE_RT_MODE_CONTINUOUS :
         opad_HeRtMode_HE_RT_MODE_NORMAL;
-}
-
-// The fields the host sent; 0 / absent keeps the current value
-static void apply_he_settings(he_key_settings_t *k, const opad_HeKeySettings *c)
-{
-    if (c->actuation > 0) k->actuation = (uint16_t)c->actuation;
-    if (c->release_hyst > 0) k->release_hyst = (uint16_t)c->release_hyst;
-    if (c->top_reset > 0) k->top_reset = (uint16_t)c->top_reset;
-    if (c->rt_press > 0) k->rt_press = (uint16_t)c->rt_press;
-    if (c->rt_release > 0) k->rt_release = (uint16_t)c->rt_release;
-    if (c->has_bottom_dead_zone) k->bottom_dz = (uint16_t)c->bottom_dead_zone;
-    if (c->has_allow_below_noise_floor) k->no_floor = c->allow_below_noise_floor;
-    if (c->rt_mode == opad_HeRtMode_HE_RT_MODE_OFF) {
-        k->rapid_trigger = false;
-        k->continuous = false;
-    } else if (c->rt_mode == opad_HeRtMode_HE_RT_MODE_NORMAL) {
-        k->rapid_trigger = true;
-        k->continuous = false;
-    } else if (c->rt_mode == opad_HeRtMode_HE_RT_MODE_CONTINUOUS) {
-        k->rapid_trigger = true;
-        k->continuous = true;
-    }
 }
 
 static void fill_config_payload(opad_ConfigPayload *out, const device_config_data_t *cfg)
@@ -729,6 +708,10 @@ static bool layout_from_proto(const opad_SetLayout *in, ui_layout_t *out, char *
         w->source = src->source > UINT8_MAX ? UINT8_MAX : src->source;
         w->font = src->font > UINT8_MAX ? UINT8_MAX : src->font;
         w->align = src->align > UINT8_MAX ? UINT8_MAX : src->align;
+        if (src->x < INT16_MIN || src->x > INT16_MAX || src->y < INT16_MIN || src->y > INT16_MAX) {
+            snprintf(err, err_len, "widget %d: position out of range", i);
+            return false;
+        }
         w->x = (int16_t)src->x;
         w->y = (int16_t)src->y;
         w->w = src->w > INT16_MAX ? 0 : (int16_t)src->w;
@@ -825,72 +808,24 @@ static void handle_host_message(const opad_HostToDevice *msg)
     case opad_HostToDevice_set_config_tag:
         if (msg->payload.set_config.has_config) {
             const opad_ConfigPayload *c = &msg->payload.set_config.config;
-            device_config_data_t dcfg;
-            device_config_get(&dcfg);
-            he_key_settings_t he_keys[HE_KEYS_MAX];
-            device_config_get_he(he_keys);
-
-            if (c->key1_hid_usage > 0) dcfg.key1_usage = c->key1_hid_usage;
-            if (c->key2_hid_usage > 0) dcfg.key2_usage = c->key2_hid_usage;
-            if (c->debounce_us > 0) dcfg.debounce_us = c->debounce_us;
-            dcfg.brightness = c->brightness;
-            dcfg.sleep_s = c->display_sleep_seconds;
-            if (c->gameplay_display_hz > 0) dcfg.gameplay_display_hz = c->gameplay_display_hz;
-            if (c->key1_gpio > 0) dcfg.key1_gpio = c->key1_gpio;
-            if (c->key2_gpio > 0) dcfg.key2_gpio = c->key2_gpio;
-            // Out-of-range values are left for validation to reject, not truncated
-            if (c->swipe_left_action > 0) dcfg.swipe_left_action = c->swipe_left_action <= UINT8_MAX ? (uint8_t)c->swipe_left_action : 0;
-            if (c->swipe_right_action > 0) dcfg.swipe_right_action = c->swipe_right_action <= UINT8_MAX ? (uint8_t)c->swipe_right_action : 0;
-            if (c->swipe_left_key > 0) dcfg.swipe_left_key = c->swipe_left_key <= UINT8_MAX ? (uint8_t)c->swipe_left_key : 1;
-            if (c->swipe_right_key > 0) dcfg.swipe_right_key = c->swipe_right_key <= UINT8_MAX ? (uint8_t)c->swipe_right_key : 1;
-            if (c->swipe_up_action > 0) dcfg.swipe_up_action = c->swipe_up_action <= UINT8_MAX ? (uint8_t)c->swipe_up_action : 0;
-            if (c->swipe_down_action > 0) dcfg.swipe_down_action = c->swipe_down_action <= UINT8_MAX ? (uint8_t)c->swipe_down_action : 0;
-            if (c->swipe_up_key > 0) dcfg.swipe_up_key = c->swipe_up_key <= UINT8_MAX ? (uint8_t)c->swipe_up_key : 1;
-            if (c->swipe_down_key > 0) dcfg.swipe_down_key = c->swipe_down_key <= UINT8_MAX ? (uint8_t)c->swipe_down_key : 1;
-            // No "keep current" for modifiers: none is a value. An old host
-            // that does not know them sends 0 along with plain keys only.
-            const uint32_t mods[4] = {c->swipe_up_modifiers, c->swipe_down_modifiers,
-                                      c->swipe_left_modifiers, c->swipe_right_modifiers};
-            for (int i = 0; i < 4; i++) {
-                dcfg.swipe_mods[i] = (uint8_t)mods[i]; // HID modifiers are 8 bits
-            }
-            // A host older than a stored value cannot have chosen what it
-            // sent in its place (device_config.h, CONFIG_REVISION_*)
-            device_config_data_t stored;
-            device_config_get(&stored);
-            device_config_keep_newer_than_host(&dcfg, &stored, s_host_config_revision,
-                                               swipe_action_revision);
-
-            device_config_ext_t ext;
-            device_config_get_ext(&ext);
-            if (c->has_key3_hid_usage) {
-                // Out of range is left for validation to reject
-                ext.key3_usage = c->key3_hid_usage <= UINT8_MAX ? (uint8_t)c->key3_hid_usage : 1;
-            }
-            if (c->has_game_keys) {
-                ext.game_keys = c->game_keys <= UINT8_MAX ? (uint8_t)c->game_keys : 0;
-            }
-            if (c->has_key1_he) apply_he_settings(&he_keys[0], &c->key1_he);
-            if (c->has_key2_he) apply_he_settings(&he_keys[1], &c->key2_he);
-            if (c->has_key3_he) apply_he_settings(&he_keys[2], &c->key3_he);
-            const he_key_settings_t key3_pair[2] = {he_keys[2], he_keys[2]};
+            config_set_t next;
+            device_config_get(&next.cfg);
+            device_config_get_ext(&next.ext);
+            device_config_get_he(next.he);
 
             char err_msg[64] = "";
-            if (!device_config_validate(&dcfg, err_msg, sizeof(err_msg)) ||
-                !device_config_validate_he(he_keys, err_msg, sizeof(err_msg)) ||
-                !device_config_validate_he(key3_pair, err_msg, sizeof(err_msg)) ||
-                !device_config_validate_ext(&ext, err_msg, sizeof(err_msg))) {
+            if (!config_merge_set_config(c, s_host_config_revision, &next, err_msg, sizeof(err_msg))) {
                 diag_record(DIAG_EVENT_CONFIG_REJECTED, 2 /* WARN */, 1, 0);
                 protocol_send_config_ack(msg->sequence_number, false, err_msg);
             } else {
                 // Two NVS records: both are applied, and the ack says which one did not save
-                esp_err_t err = device_config_set(&dcfg);
+                esp_err_t err = device_config_set(&next.cfg);
                 if (err == ESP_OK && (c->has_key3_hid_usage || c->has_game_keys)) {
-                    err = device_config_set_ext(&ext);
+                    err = device_config_set_ext(&next.ext);
                 }
                 esp_err_t he_err = ESP_OK;
                 if (c->has_key1_he || c->has_key2_he || c->has_key3_he) {
-                    he_err = device_config_set_he(he_keys);
+                    he_err = device_config_set_he(next.he);
                 }
                 if (err != ESP_OK || he_err != ESP_OK) {
                     diag_record(DIAG_EVENT_CONFIG_REJECTED, 2 /* WARN */,
@@ -965,15 +900,17 @@ static void handle_host_message(const opad_HostToDevice *msg)
     case opad_HostToDevice_set_layout_tag: {
         EXT_RAM_BSS_ATTR static ui_layout_t layout;  // ~2 KB, protocol task only
         const opad_SetLayout *sl = &msg->payload.set_layout;
+        // Out of range becomes 255, which no screen has, never screen 0
+        const uint8_t screen = sl->screen > UINT8_MAX ? UINT8_MAX : (uint8_t)sl->screen;
         char err[64] = "";
         bool ok = layout_from_proto(sl, &layout, err, sizeof(err)) &&
-                  ui_set_layout((uint8_t)sl->screen, &layout, err, sizeof(err));
+                  ui_set_layout(screen, &layout, err, sizeof(err));
         if (ok) {
             if (runtime_get_state() != OPAD_STATE_IDLE) {
                 // Flash writes would stall the key core: apply in RAM now, deferred to IDLE
-                ui_store_save((uint8_t)sl->screen, &layout);
+                ui_store_save(screen, &layout);
                 snprintf(err, sizeof(err), "applied, will be saved after gameplay");
-            } else if (ui_store_save((uint8_t)sl->screen, &layout) != ESP_OK) {
+            } else if (ui_store_save(screen, &layout) != ESP_OK) {
                 snprintf(err, sizeof(err), "applied, but saving to flash failed");
             }
         } else {
