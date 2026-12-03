@@ -49,8 +49,10 @@ CONFIG_LV_USE_OBSERVER=y
 CONFIG_LV_USE_GIF=y
 # TJpgDec, for the MJPEG animations in the asset packs (ui/flash_anim.c)
 CONFIG_LV_USE_TJPGD=y
-# LVGL's own fixed pool: never contends with the heap used on the key/USB core.
-# It lives in PSRAM (OPAD_LVGL_PSRAM, on by default): internal RAM is for the keys
+# LVGL's first pool: never contends with the heap used on the key/USB core.
+# It lives in PSRAM (OPAD_LVGL_PSRAM, on by default): internal RAM is for the keys.
+# Not the whole budget: easter_egg_init adds 512 KB more from PSRAM at boot for
+# the GIF decoder, and LVGL serves everything from both (672 KB in all)
 CONFIG_LV_MEM_SIZE_KILOBYTES=160
 # Only the keys, USB and DMA stay in internal RAM: buffers nothing on the key
 # path touches are placed in PSRAM with EXT_RAM_BSS_ATTR
@@ -111,6 +113,7 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # The last crash goes to the coredump partition (64 KB, partitions.csv), ELF
 # with a CRC32, so a "restarted after an error" can be looked at afterwards
+# (docs/develop/firmware/diag.md, "Reading a Crash")
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y

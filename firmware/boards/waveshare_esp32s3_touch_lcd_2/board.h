@@ -6,6 +6,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_panel_ops.h"
+#include "driver/i2c_master.h"
 #include "board_pins.h"
 
 #ifdef __cplusplus
@@ -35,7 +36,7 @@ void board_keys_set_detached(bool detached);
 /**
  * @brief Initialize LCD backlight PWM (LEDC).
  */
-esp_err_t board_backlight_init(void);
+esp_err_t board_backlight_init(bool lit);
 
 /**
  * @brief Register ISR handler for the physical key inputs (arg is the 1-based key index).
@@ -159,6 +160,13 @@ board_module_type_t board_boot_module(void);
  *        another GPIO (board_pins.h, BOARD_V3_*).
  */
 bool board_boot_cable_reversed(void);
+
+/**
+ * @brief The onboard I2C bus (GPIO48 SDA, GPIO47 SCL, internal pull-ups): the
+ * touch controller today, the IMU too if it is ever used. Created on the
+ * first call (boot, one task), then the same handle for every device.
+ */
+esp_err_t board_i2c_bus(i2c_master_bus_handle_t *out);
 
 /**
  * @brief Measure the module ID voltage (GPIO8, or GPIO7 after

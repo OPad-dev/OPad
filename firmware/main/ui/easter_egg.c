@@ -16,13 +16,14 @@ static bool s_is_active = false;
 
 void easter_egg_init(void)
 {
-    // Try to allocate PSRAM pool for LVGL if PSRAM hardware is present
+    // LVGL's second pool, for the GIF decoder; LVGL serves every allocation
+    // from both (sdkconfig.defaults, CONFIG_LV_MEM_SIZE_KILOBYTES)
     void *psram_pool = heap_caps_malloc(512 * 1024, MALLOC_CAP_SPIRAM);
     if (psram_pool) {
         lv_mem_add_pool(psram_pool, 512 * 1024);
         ESP_LOGI(TAG, "Allocated 512KB PSRAM pool for LVGL GIF decoding");
     } else {
-        ESP_LOGI(TAG, "PSRAM not available or internal; using LVGL internal pool");
+        ESP_LOGW(TAG, "No PSRAM for the GIF's 512KB pool: the egg shares LVGL's own pool");
     }
 }
 

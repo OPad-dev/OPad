@@ -61,7 +61,9 @@ menu "OPad Testing and Benchmark"
             slower. The draw buffers stay in internal DMA RAM either way.
             On by default: with the pool in internal RAM, a Hall Effect V3
             pad had too little left for the draw buffers and booted with a
-            blank screen.
+            blank screen. Either way easter_egg_init adds a second, 512 KB
+            pool from PSRAM, which LVGL uses for everything: turning this
+            off compares a mixed heap, not internal RAM alone.
 
     config OPAD_BENCH_DEBUG_GPIO
         bool "Toggle debug GPIO right after HID submit"

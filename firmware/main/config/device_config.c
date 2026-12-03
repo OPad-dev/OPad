@@ -206,6 +206,8 @@ void device_config_apply(const device_config_data_t *cfg)
 
     // The UI owns the backlight: it knows whether the display is asleep
     ui_set_brightness((uint8_t)cfg->brightness);
+    ui_set_key_usage(0, (uint8_t)cfg->key1_usage);
+    ui_set_key_usage(1, (uint8_t)cfg->key2_usage);
     ui_set_sleep_timeout(cfg->sleep_s);
 
     // In gesture_t order: up, down, left, right
@@ -222,6 +224,7 @@ static void apply_ext(const device_config_ext_t *ext)
     // Like keys 1 and 2: reaches usb_hid through the keypad, never while key 3 is held
     keypad_set_key3_usage(ext->key3_usage, ext->game_keys);
     key_event_set_game_keys(ext->game_keys);
+    ui_set_key_usage(2, ext->key3_usage);
 }
 
 static esp_err_t write_ext_to_nvs(const device_config_ext_t *ext)
@@ -469,6 +472,15 @@ esp_err_t device_config_set(const device_config_data_t *cfg)
 
     device_config_data_t next = *cfg;
     write_lock();
+    // A SetConfig that changes nothing here (HE settings only, or a resend)
+    // costs no flash write: each one stalls both cores' cache (review F5-I3)
+    portENTER_CRITICAL(&s_config_lock);
+    bool unchanged = !s_dirty && memcmp(&s_current_config, &next, sizeof(next)) == 0;
+    portEXIT_CRITICAL(&s_config_lock);
+    if (unchanged) {
+        write_unlock();
+        return ESP_OK;
+    }
     config_store(&next);
     device_config_apply(&next);
 

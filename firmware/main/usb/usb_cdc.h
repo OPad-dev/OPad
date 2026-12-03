@@ -16,7 +16,7 @@ bool usb_cdc_is_connected(void);
 
 /**
  * @brief Queue one whole frame on the USB CDC interface, or none of it.
- * Waits briefly for FIFO room; call only from the protocol task.
+ * Waits briefly for FIFO room. Writers on different tasks are serialised.
  * @param data Data buffer to transmit
  * @param len Length in bytes
  * @return len when queued, 0 when the frame was dropped

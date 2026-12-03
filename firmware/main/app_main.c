@@ -21,6 +21,8 @@
 #include "runtime/runtime.h"
 #include "soc/rtc_cntl_reg.h"
 #include "esp_ota_ops.h"
+#include "ota/ota_usb.h"
+#include "ui/flash_anim.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -52,9 +54,7 @@ static const char *TAG = "app_main";
  */
 static void confirm_image_once_usb_works(void)
 {
-    esp_ota_img_states_t ota_state;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &ota_state) != ESP_OK ||
-        ota_state != ESP_OTA_IMG_PENDING_VERIFY) {
+    if (ota_running_image_confirmed()) {
         return;
     }
     ESP_LOGI(TAG, "New image: confirmed once the host configures USB");
@@ -282,7 +282,9 @@ void app_main(void)
 
 #if !defined(CONFIG_OPAD_BENCH_NO_DISPLAY)
     // 7. Backlight PWM and Display UI (LVGL, core 1, NON-FATAL)
-    err = board_backlight_init();
+    // Dark until ui_init has initialised the panel, unless an update's last
+    // frame is still up from before the restart
+    err = board_backlight_init(flash_anim_resuming());
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "board_backlight_init failed: %s (continuing)", esp_err_to_name(err));
     }

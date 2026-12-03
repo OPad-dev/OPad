@@ -43,3 +43,14 @@ Implementada en [/firmware/main/diag/board_test.c](https://github.com/OPad-dev/O
 1. **Prueba de pull de las líneas de tecla (`keypad_line_test`)**: cambia temporalmente cada GPIO de tecla armado entre pull-up y pull-down internos (`LINE_TEST_SETTLE_US = 300` µs) para comprobar si los pull-ups externos de 10 kΩ de un módulo MX mantienen la línea alta frente al pull-down, o si un interruptor está mantenido o cortocircuitado a `GND`.
 2. **Lectura del ID del módulo (`board_read_module_id`)**: muestrea las tensiones en abierto y con carga en el pin ADC del ID del módulo (`GPIO 8`) para clasificarlo como `HE_V3`, `MX_V3`, `PROTOTYPE` (un divisor por debajo de 1,35 V: un módulo anterior a V3, del que el pad no lee teclas) o `NONE`.
 3. **Prueba del ADS7028 de HE V3 (`he_adc_test_run`, [/firmware/main/diag/he_adc_test.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/he_adc_test.c))**: en `BOARD_MODULE_HE_V3`, reinicia el ADS7028, lee sus registros de estado y muestrea los sensores. Si el muestreador SPI está en marcha, se pausa durante la prueba (`he_backend_run_paused`, soltando antes las teclas); si en cambio en ese módulo están armados los pines de tecla MX, la prueba se omite con `"key input is on: restart the pad"`, porque seleccionar el ADC (CS es GPIO10) pulsaría una tecla.
+
+## Leer un fallo (coredump)
+
+Un pánico escribe un coredump ELF con CRC32 en la partición `coredump` (`0x420000`, 64 KB) antes del reinicio (`CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH`, [/firmware/sdkconfig.defaults](https://github.com/OPad-dev/OPad/blob/main/firmware/sdkconfig.defaults), [/firmware/partitions.csv](https://github.com/OPad-dev/OPad/blob/main/firmware/partitions.csv)), y el siguiente arranque registra `Device boot (reset reason: PANIC [4])` en `opadctl logs`. Ningún comando de `opadctl` lee todavía el volcado; sin botones:
+
+1. `opadctl pad bootloader` (pide al daemon que suelte el puerto) pone el teclado en el bootloader de la ROM por USB.
+2. `espflash read-flash --chip esp32s3 -p <puerto> --before no-reset --after no-reset-no-stub --non-interactive 0x420000 0x10000 core.bin`, con el espflash fijado (`make espflash`). `--after watchdog-reset` no hace nada en el S3, así que no lo uses.
+3. Desconecta y vuelve a conectar el teclado: arranca de nuevo su aplicación.
+4. `esp-coredump` rechaza un ELF de otra compilación (recompilar siempre lo cambia: la hora de compilación). Quita los 24 bytes de cabecera del volcado (`dd bs=1 skip=24 if=core.bin of=core.elf`) y ábrelo con `xtensa-esp32s3-elf-gdb` y un ELF compilado desde el commit exacto que tenía el teclado.
+
+<!-- src: /firmware/sdkconfig.defaults, /firmware/partitions.csv, /desktop/cli/src/main.rs#run, /desktop/crates/opad-model/src/diag.rs#format_diag_event -->

@@ -6,6 +6,11 @@
 #include "board.h"
 #include "libs/tjpgd/tjpgd.h"
 #include "display/lv_display_private.h"
+// flash_anim_boot writes lv_display_t.inv_p, LVGL's private queue of invalid
+// areas: a version other than the one firmware/dependencies.lock pins may
+// rename or rework it, so a bump has to come here first
+_Static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 5,
+               "flash_anim_boot clears LVGL 9.5's private inv_p: check it on this LVGL");
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
@@ -69,6 +74,8 @@ static clip_t s_boot;
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
 static uint16_t *s_frame;  // SCREEN_W x SCREEN_H, big-endian RGB565, PSRAM
+// Internal RAM, scarce on an HE V3 pad: allocated by the first frame of a clip
+// and freed when it ends (review F6-11). Only touched under s_decoder.
 static uint16_t *s_push;   // SCREEN_W x PUSH_LINES, internal DMA RAM
 static uint8_t *s_work;
 static bool s_send_failed;
@@ -119,6 +126,29 @@ static int jpeg_out(JDEC *jd, void *bitmap, JRECT *r)
     return 1;
 }
 
+// Under s_decoder: the internal-RAM buffers a frame needs
+static bool buffers_locked(void)
+{
+    if (!s_push) s_push = heap_caps_malloc(SCREEN_W * PUSH_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!s_work) s_work = heap_caps_malloc(JPEG_WORK_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_push || !s_work) {
+        ESP_LOGE(TAG, "No internal memory for an animation frame");
+        return false;
+    }
+    return true;
+}
+
+// A clip ended: its internal RAM goes back (the next frame takes it again)
+static void release_buffers(void)
+{
+    xSemaphoreTake(s_decoder, portMAX_DELAY);
+    heap_caps_free(s_push);
+    heap_caps_free(s_work);
+    s_push = NULL;
+    s_work = NULL;
+    xSemaphoreGive(s_decoder);
+}
+
 static bool draw_frame(const clip_t *c, uint32_t i)
 {
     const uint32_t *ends = (const uint32_t *)c->data;  // 4-byte aligned by the pack builder
@@ -129,6 +159,10 @@ static bool draw_frame(const clip_t *c, uint32_t i)
     jpeg_src_t src = {c->data + start, end - start};
     JDEC jd;
     xSemaphoreTake(s_decoder, portMAX_DELAY);
+    if (!buffers_locked()) {
+        xSemaphoreGive(s_decoder);
+        return false;
+    }
     JRESULT rc = jd_prepare(&jd, jpeg_in, s_work, JPEG_WORK_SIZE, &src);
     if (rc == JDR_OK && (jd.width != SCREEN_W || jd.height != SCREEN_H)) {
         rc = JDR_FMT3;
@@ -163,16 +197,11 @@ static bool prepare(void)
     s_panel = board_display_get_panel_handle();
     s_io = board_display_get_io_handle();
     s_frame = heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_push = heap_caps_malloc(SCREEN_W * PUSH_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    s_work = heap_caps_malloc(JPEG_WORK_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!s_decoder) s_decoder = xSemaphoreCreateMutex();
-    if (!s_panel || !s_io || !s_frame || !s_push || !s_work || !s_decoder) {
+    if (!s_panel || !s_io || !s_frame || !s_decoder) {
         ESP_LOGE(TAG, "No display or no memory for the animations");
         heap_caps_free(s_frame);
-        heap_caps_free(s_push);
-        heap_caps_free(s_work);
-        s_frame = s_push = NULL;
-        s_work = NULL;
+        s_frame = NULL;
         return false;
     }
     s_updating = find_clip(FLASH_ANIM_ASSET);
@@ -306,6 +335,7 @@ void flash_anim_stop(bool for_restart)
     }
     board_backlight_release();
     hand_back_to_lvgl();
+    release_buffers();
 }
 
 // ---- boot ---------------------------------------------------------------------------
@@ -325,6 +355,7 @@ static void boot_task(void *arg)
     (void)arg;
     play(&s_boot, 0, 1, INT64_MAX, NULL);
     hand_back_to_lvgl();
+    release_buffers();
     xSemaphoreGive(s_boot_done);
     vTaskDelete(NULL);
 }
@@ -334,19 +365,28 @@ void flash_anim_boot(lv_display_t *disp)
     if (!prepare() || !s_boot.e) return;
     s_boot_done = xSemaphoreCreateBinary();
     if (!s_boot_done) return;
-    // Nothing LVGL has queued so far is drawn, and nothing until the clip ends
+    // Nothing LVGL has queued so far is drawn, and nothing until the clip ends.
+    // Invalidation off only stops new areas: the ones ui_init already queued
+    // would still be drawn over the clip, so they are dropped here, through
+    // LVGL's private state (review F6-15: keep it, lv_refr_now would draw the
+    // half-built UI instead). Checked against the pinned LVGL below.
     lv_display_enable_invalidation(disp, false);
     disp->inv_p = 0;
     // A panel just reset shows whatever its memory held at power-on: black
     // until the first frame. One left up by an update stays as it is.
     if (!flash_anim_resuming()) {
-        memset(s_frame, 0, SCREEN_W * SCREEN_H * 2);
-        s_send_failed = false;
-        push_frame();
+        xSemaphoreTake(s_decoder, portMAX_DELAY);
+        if (buffers_locked()) {
+            memset(s_frame, 0, SCREEN_W * SCREEN_H * 2);
+            s_send_failed = false;
+            push_frame();
+        }
+        xSemaphoreGive(s_decoder);
     }
     if (xTaskCreatePinnedToCore(boot_task, "boot_anim", TASK_STACK, NULL, BOOT_PRIO, NULL, 1) != pdPASS) {
         lv_display_enable_invalidation(disp, true);
         lv_obj_invalidate(lv_screen_active());
+        release_buffers();
         xSemaphoreGive(s_boot_done);
     }
 }

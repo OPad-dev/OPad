@@ -59,7 +59,7 @@ static ota_usb_reply_t fail(const char *why)
     return reply(opad_OtaStage_OTA_STAGE_ERROR, why);
 }
 
-static bool running_image_confirmed(void)
+bool ota_running_image_confirmed(void)
 {
     esp_ota_img_states_t st;
     return esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) != ESP_OK ||
@@ -81,7 +81,7 @@ ota_usb_reply_t ota_usb_begin(uint32_t image_size, const uint8_t *sha256, size_t
         return reply(opad_OtaStage_OTA_STAGE_ERROR, "not idle: a map is being played");
     }
     // Updating from an image still on trial would leave neither one to fall back to
-    if (!running_image_confirmed()) {
+    if (!ota_running_image_confirmed()) {
         return reply(opad_OtaStage_OTA_STAGE_ERROR, "the running image is not confirmed yet");
     }
     if (sha256_len != sizeof(s.sha256)) {

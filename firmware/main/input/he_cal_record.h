@@ -23,6 +23,11 @@ extern "C" {
 #endif
 
 #define HE_CAL_MAGIC        0x4F504341u  // "OPCA" (OPad CAlibration)
+// Never bump in place: he_cal_record_validate accepts this version only, so
+// after two saves under a new version both A/B slots would be unreadable to
+// a firmware an OTA rollback returns to, and that pad would lock until it is
+// recalibrated. A format change takes new NVS keys (as cal3_* did for key 3)
+// and keeps writing this record too (review F3-I4).
 #define HE_CAL_VERSION      1u
 
 // Factory defaults (provisional bench values, docs/specs/v2-hall-effect-decisions.md D7)

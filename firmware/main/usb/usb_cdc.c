@@ -12,6 +12,7 @@
 #include "hal/usb_serial_jtag_ll.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include <string.h>
 
 static const char *TAG = "usb_cdc";
@@ -19,6 +20,11 @@ static volatile bool s_cdc_connected = false;
 static volatile bool s_download_mode_armed = false;
 static volatile bool s_need_bootloader_reboot = false;
 static TaskHandle_t s_cdc_task = NULL;
+// One writer at a time through the room check and the write: the protocol
+// task writes most frames, and the calibration task sends its progress from
+// its own (review F7-15). Core 1 only, never a key task.
+static StaticSemaphore_t s_write_mutex_buf;
+static SemaphoreHandle_t s_write_mutex;
 // Set by the TinyUSB task (core 0) on DTR drop; the framing buffer is only touched by the protocol task
 static volatile bool s_rx_reset_requested = false;
 
@@ -51,17 +57,24 @@ size_t usb_cdc_write(const uint8_t *data, size_t len)
         return 0;
     }
 
+    if (s_write_mutex) xSemaphoreTake(s_write_mutex, portMAX_DELAY);
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(CDC_TX_WAIT_MS);
+    bool room = true;
     while (tud_cdc_n_write_available(0) < len) {
         tud_cdc_n_write_flush(0);
         if (!tud_cdc_n_connected(0) || (int32_t)(xTaskGetTickCount() - deadline) >= 0) {
-            return 0;
+            room = false;
+            break;
         }
         vTaskDelay(1);
     }
 
-    uint32_t written = tud_cdc_n_write(0, data, len);
-    tud_cdc_n_write_flush(0);
+    uint32_t written = 0;
+    if (room) {
+        written = tud_cdc_n_write(0, data, len);
+        tud_cdc_n_write_flush(0);
+    }
+    if (s_write_mutex) xSemaphoreGive(s_write_mutex);
     return written;
 }
 
@@ -223,6 +236,8 @@ static void usb_cdc_task(void *arg)
 
 esp_err_t usb_cdc_start_task(void)
 {
+    // Before any writer exists
+    if (!s_write_mutex) s_write_mutex = xSemaphoreCreateMutexStatic(&s_write_mutex_buf);
     BaseType_t res = xTaskCreatePinnedToCore(usb_cdc_task, "cdc_proto", 6144, NULL,
                                              tskIDLE_PRIORITY + 3, &s_cdc_task, 1);
     return res == pdPASS ? ESP_OK : ESP_FAIL;

@@ -70,6 +70,15 @@ static bool rebuild_screen(uint8_t screen)
     return true;
 }
 
+// Each key's HID usage, pushed by the config (ui_set_key_usage) rather than
+// read from it every 20 ms
+static atomic_uchar s_key_usage[GAME_KEYS_MAX];
+
+void ui_set_key_usage(uint8_t key, uint8_t usage)
+{
+    if (key < GAME_KEYS_MAX) atomic_store(&s_key_usage[key], usage);
+}
+
 static void update_pad_sources(int64_t now_us)
 {
     uint64_t life[GAME_KEYS_MAX] = {0};
@@ -88,17 +97,12 @@ static void update_pad_sources(int64_t now_us)
     static const uint8_t MAP_SRC[2] = {UI_SRC_PAD_K1_MAP, UI_SRC_PAD_K2_MAP};
     static const uint8_t DOWN_SRC[2] = {UI_SRC_PAD_K1_DOWN, UI_SRC_PAD_K2_DOWN};
     static const uint8_t LABEL_SRC[2] = {UI_SRC_PAD_K1_LABEL, UI_SRC_PAD_K2_LABEL};
-    device_config_data_t cfg;
-    device_config_get(&cfg);
-    device_config_ext_t ext;
-    device_config_get_ext(&ext);
-    const uint8_t usage[GAME_KEYS_MAX] = {(uint8_t)cfg.key1_usage, (uint8_t)cfg.key2_usage, ext.key3_usage};
     for (int i = 0; i < 2; i++) {
         int k = slot[i];
         bool down = k >= 0 && (key_event_is_down((keypad_key_id_t)k) ||
                                (now_us - key_event_get_last_press_us((keypad_key_id_t)k)) < KEY_FLASH_HOLD_US);
         char label[2];
-        game_keys_label(k >= 0 ? usage[k] : 0, label);
+        game_keys_label(k >= 0 ? atomic_load(&s_key_usage[k]) : 0, label);
         ui_data_set_number(LIFE_SRC[i], k >= 0 ? (double)life[k] : 0);
         ui_data_set_number(MAP_SRC[i], k >= 0 ? (double)map[k] : 0);
         ui_data_set_number(DOWN_SRC[i], down);
@@ -258,6 +262,9 @@ esp_err_t ui_init(void)
         ESP_LOGE(TAG, "board_display_init failed: %s", esp_err_to_name(err));
         return err;
     }
+    // The panel is initialised: light it now (board_backlight_init left it
+    // dark), before the boot clip, which plays while the screens are built
+    board_backlight_set(s_brightness);
 
     // Core 1, low priority: rendering never competes with the key/USB path on core 0
     lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();

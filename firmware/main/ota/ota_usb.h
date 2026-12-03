@@ -33,6 +33,11 @@ bool ota_usb_poll(ota_usb_reply_t *out);
 
 bool ota_usb_active(void);
 
+// False while the running image is still on trial (PENDING_VERIFY, see
+// app_main.c): restarting or updating then would leave no confirmed slot to
+// go back to. True when its state cannot be read (a factory image).
+bool ota_running_image_confirmed(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -143,7 +143,7 @@ static uint32_t backlight_duty(uint8_t percent)
     return percent >= 100 ? 256 : (percent * 255u) / 100u;
 }
 
-esp_err_t board_backlight_init(void)
+esp_err_t board_backlight_init(bool lit)
 {
     ESP_LOGI(TAG, "Initializing Backlight PWM (LEDC)...");
     // board_backlight_hold_on() before a restart into the ROM bootloader may
@@ -170,7 +170,9 @@ esp_err_t board_backlight_init(void)
         .timer_sel      = LEDC_TIMER_0,
         .intr_type      = LEDC_INTR_DISABLE,
         .gpio_num       = BOARD_LCD_BL_GPIO,
-        .duty           = backlight_duty(s_backlight_percent),
+        // Dark until the panel is initialised (ui_init lights it), unless a
+        // restart kept an image up (lit): no power-on garbage on show
+        .duty           = backlight_duty(lit ? s_backlight_percent : 0),
         .hpoint         = 0,
     };
     err = ledc_channel_config(&ledc_channel);
@@ -180,7 +182,7 @@ esp_err_t board_backlight_init(void)
     }
 
     ESP_LOGI(TAG, "Backlight initialized successfully (BL: GPIO%d, duty: %u%%)",
-             BOARD_LCD_BL_GPIO, s_backlight_percent);
+             BOARD_LCD_BL_GPIO, lit ? s_backlight_percent : 0);
     return ESP_OK;
 }
 
@@ -613,4 +615,27 @@ board_module_type_t board_detect_module(void)
 board_module_type_t board_boot_module(void)
 {
     return s_boot_module;
+}
+
+static i2c_master_bus_handle_t s_i2c_bus;
+
+esp_err_t board_i2c_bus(i2c_master_bus_handle_t *out)
+{
+    if (!s_i2c_bus) {
+        i2c_master_bus_config_t cfg = {
+            .i2c_port = I2C_NUM_0,
+            .sda_io_num = BOARD_I2C_SDA_GPIO,
+            .scl_io_num = BOARD_I2C_SCL_GPIO,
+            .clk_source = I2C_CLK_SRC_DEFAULT,
+            .glitch_ignore_cnt = 7,
+            .flags.enable_internal_pullup = true,
+        };
+        esp_err_t err = i2c_new_master_bus(&cfg, &s_i2c_bus);
+        if (err != ESP_OK) {
+            s_i2c_bus = NULL;
+            return err;
+        }
+    }
+    *out = s_i2c_bus;
+    return ESP_OK;
 }

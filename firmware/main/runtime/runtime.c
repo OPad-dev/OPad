@@ -10,7 +10,7 @@
 #include "freertos/semphr.h"
 #include "esp_timer.h"
 #include "esp_log.h"
-#include "esp_ota_ops.h"
+#include "ota/ota_usb.h"
 #include "esp_system.h"
 #include <stdatomic.h>
 
@@ -36,15 +36,6 @@ static void flush_layouts(void)
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Deferred layout write failed: %s (kept, retrying later)", esp_err_to_name(err));
     }
-}
-
-// A freshly flashed image is confirmed once a host configures USB (app_main.c);
-// restarting before that would make the bootloader roll it back
-static bool image_confirmed(void)
-{
-    esp_ota_img_states_t st;
-    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) != ESP_OK ||
-           st != ESP_OTA_IMG_PENDING_VERIFY;
 }
 
 // Run last before a requested restart (runtime_request_restart_then)
@@ -98,7 +89,8 @@ static void runtime_supervisor_task(void *pvParameters)
         vTaskDelay(pdMS_TO_TICKS(100));
         // IDLE: counters are never written in a map or its cooldown
         if (atomic_load(&s_restart_requested) && atomic_load(&s_state) == OPAD_STATE_IDLE &&
-            image_confirmed()) {
+            // Restarting an image still on trial would roll it back
+            ota_running_image_confirmed()) {
             restart_now();
         }
         int64_t now = esp_timer_get_time();

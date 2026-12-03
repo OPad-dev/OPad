@@ -26,6 +26,8 @@ void ui_notify_activity(void);
 void ui_set_time(uint32_t year, uint32_t month, uint32_t day, uint32_t hour, uint32_t minute, uint32_t second);
 void ui_set_brightness(uint8_t percent);
 void ui_set_sleep_timeout(uint32_t seconds);
+/** The HID usage of key 0-2, for the key cards' labels (device_config_apply). Any task, before ui_init too. */
+void ui_set_key_usage(uint8_t key, uint8_t usage);
 bool ui_is_asleep(void);
 
 /** tosu connection state reported by the host. Clears tosu-derived values on disconnect. */

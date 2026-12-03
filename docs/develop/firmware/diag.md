@@ -43,3 +43,14 @@ Implemented in [/firmware/main/diag/board_test.c](https://github.com/OPad-dev/OP
 1. **Key line pull test (`keypad_line_test`)**: Temporarily switches each armed key GPIO between internal pull-up and pull-down (`LINE_TEST_SETTLE_US = 300` µs) to verify whether an MX module's external 10 kΩ pull-ups hold the line high against pull-down, or whether a switch is held / shorted to `GND`.
 2. **Module ID read (`board_read_module_id`)**: Samples open and loaded voltages on the module ID ADC pin (`GPIO 8`) to classify `HE_V3`, `MX_V3`, `PROTOTYPE` (a divider below 1.35 V: a module from before V3, which the pad reads no keys from) or `NONE`.
 3. **HE V3 ADS7028 test (`he_adc_test_run`, [/firmware/main/diag/he_adc_test.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/diag/he_adc_test.c))**: For `BOARD_MODULE_HE_V3`, resets the ADS7028, reads its status registers and samples the sensors. If the SPI sampler is running it is paused for the test (`he_backend_run_paused`, keys released first); if instead the MX key pins are armed on that module, the test is skipped with `"key input is on: restart the pad"`, since selecting the ADC (CS is GPIO10) would press a key.
+
+## Reading a Crash (coredump)
+
+A panic writes an ELF coredump with a CRC32 to the `coredump` partition (`0x420000`, 64 KB) before the restart (`CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH`, [/firmware/sdkconfig.defaults](https://github.com/OPad-dev/OPad/blob/main/firmware/sdkconfig.defaults), [/firmware/partitions.csv](https://github.com/OPad-dev/OPad/blob/main/firmware/partitions.csv)), and the next boot logs `Device boot (reset reason: PANIC [4])` in `opadctl logs`. No `opadctl` command reads the dump yet; with no buttons:
+
+1. `opadctl pad bootloader` (it asks the daemon to release the port) puts the pad in the ROM bootloader over USB.
+2. `espflash read-flash --chip esp32s3 -p <port> --before no-reset --after no-reset-no-stub --non-interactive 0x420000 0x10000 core.bin`, with the pinned espflash (`make espflash`). `--after watchdog-reset` does nothing on the S3, so leave it out.
+3. Unplug and replug the pad: it boots its app again.
+4. `esp-coredump` refuses an ELF whose build differs (a rebuild always differs: the build time). Strip the dump's 24-byte header (`dd bs=1 skip=24 if=core.bin of=core.elf`) and open it with `xtensa-esp32s3-elf-gdb` and an ELF built from the exact commit that was on the pad.
+
+<!-- src: /firmware/sdkconfig.defaults, /firmware/partitions.csv, /desktop/cli/src/main.rs#run, /desktop/crates/opad-model/src/diag.rs#format_diag_event -->
