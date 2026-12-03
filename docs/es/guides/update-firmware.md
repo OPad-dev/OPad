@@ -53,7 +53,7 @@ opadctl flash firmware/build/opad-firmware.bin
 2. pregunta al daemon desde qué ranura se ejecuta el teclado y elige la otra (`ota_0` en `0x20000` u `ota_1` en `0x220000`); <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update -->
 3. pide al daemon que libere el puerto serie del teclado y reinicia el teclado en modo de descarga por USB; <!-- src: /desktop/cli/src/main.rs#prepare_flash --> <!-- src: /desktop/crates/opad-device/src/flash.rs#enter_bootloader -->
 4. escribe la imagen con el `espflash` incluido y luego reinicia el teclado con ella; <!-- src: /desktop/crates/opad-device/src/flash.rs#write_images --> <!-- src: /desktop/crates/opad-device/src/flash.rs#reset_to_app -->
-5. espera hasta 45 segundos a que vuelva el teclado y te dice si se ejecuta desde la ranura nueva o si se ha revertido. <!-- src: /desktop/cli/src/main.rs#report_slot_after_flash -->
+5. espera hasta 45 segundos a que vuelva el teclado y te dice si se ejecuta desde la ranura nueva o si se ha revertido. <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app -->
 
 > [!WARNING]
 > Sin el daemon (o con un firmware demasiado antiguo para comunicar su ranura), `opadctl flash` no puede saber qué ranura se está ejecutando. Entonces escribe `ota_0`, deja en blanco la selección de arranque para que arranque `ota_0`, y muestra `Running slot unknown: writing ota_0 and making it the slot that boots, with no fallback`. Si ese flasheo se interrumpe, recupera el teclado con `opadctl recover` ([Recuperación §7.7](../recovery.md#77-un-teclado-que-no-aparece-como-opad-opadctl-recover)). <!-- src: /desktop/cli/src/main.rs#run -->

@@ -30,9 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tracing::{info, warn};
 
+use opad_device::app_flash::{self, PadWatcher};
 use opad_device::flash;
 use opad_ipc::FirmwareOffer;
-use opad_model::DeviceInfo;
 use opad_storage::Storage;
 use opad_update::firmware::{
     blockers, consent_text, is_ota_slot, Blocker, FirmwareAction, Preconditions,
@@ -41,14 +41,7 @@ use opad_update::firmware::{
 use opad_update::{may_update_now, DeferReason, ReleaseManifest, UpdateError};
 
 use crate::runtime::DaemonState;
-use crate::sync::{await_event, DeviceLink};
-
-/// How long to wait for the pad to come back as the app after the reboot.
-/// Generous: a first boot after a flash also initialises NVS and the display.
-/// A rejected image restarts into the old one ~20 s after the host gives up
-/// on it (IMAGE_CONFIRM_TIMEOUT_US in firmware/main/app_main.c), so this
-/// covers that as well as a plain reboot.
-const RECONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+use crate::sync::DeviceLink;
 
 /// How long the pad must go unused before an automatic firmware update
 pub const AUTO_IDLE: Duration = Duration::from_secs(30 * 60);
@@ -238,7 +231,7 @@ pub enum FirmwareUpdateOutcome {
     Installed {
         from: String,
         to: String,
-        info: DeviceInfo,
+        info: app_flash::PadBack,
     },
     /// Refused before anything was downloaded or written. The pad is untouched.
     Refused { reasons: Vec<String> },
@@ -479,6 +472,10 @@ async fn flash_and_verify<D: DeviceLink>(
     state: &Arc<Mutex<DaemonState>>,
     device: &D,
 ) -> Result<FirmwareUpdateOutcome, FirmwareUpdateError> {
+    // Subscribed before anything is written, so the pad's Hello on the way
+    // back cannot be missed
+    let mut events = device.subscribe();
+
     // Step 4a. A pad that takes the image over its own connection gets it
     // there: it stays a keyboard and shows its update animation while it
     // writes the slot it is not running, then restarts into it on trial
@@ -486,7 +483,6 @@ async fn flash_and_verify<D: DeviceLink>(
         // The bytes that were verified, not the file read back from disk:
         // nothing can change in between (D3-13). The file is for espflash.
         let bytes = image.bytes;
-        let events = device.subscribe();
         info!("Sending the firmware over USB");
         match device
             .update_over_usb(bytes, &|done, total| {
@@ -497,87 +493,95 @@ async fn flash_and_verify<D: DeviceLink>(
             .await
         {
             Ok(()) => {
-                let target = match running {
-                    Some("ota_0") => Some("ota_1"),
-                    Some("ota_1") => Some("ota_0"),
-                    _ => None,
-                };
-                return verify_back(events, target, installed, available).await;
+                let back = events.wait_back(app_flash::ROLLBACK_WINDOW).await;
+                let outcome = app_flash::judge(app_flash::other_slot(running), back);
+                return verify_back(outcome, installed, available);
             }
             Err(opad_device::ota::OtaError::Unsupported) => {}
             Err(e) => return Err(FirmwareUpdateError::OverUsb(e)),
         }
     }
 
-    // Step 4. Windows serial handles are exclusive, so this is a precondition
-    // for the flash rather than politeness towards the device loop (§W1-3).
-    info!("Releasing the serial port for the firmware flash");
-    if !device.pause_and_release(Duration::from_secs(2)).await {
-        device.resume();
-        return Err(FirmwareUpdateError::PortNotReleased);
-    }
-    state.lock().device_connected = false;
-    let app_port = device.port().or_else(opad_device::find_target_port);
-
-    // Step 5. The app image beside the running one, which stays as the
-    // fallback (flash::plan_app_update), and nothing else.
+    // Steps 4-6 (app_flash::install_app): the port is released (Windows
+    // serial handles are exclusive, so this is a precondition, §W1-3), the
+    // app image goes beside the running one, which stays as the fallback,
+    // and nothing else is written; whatever happens, the device loop gets
+    // its port back, as the pad may still be a working keyboard on the old
+    // image.
     let scratch = image.path.parent().unwrap_or(std::path::Path::new("."));
-    let plan = match flash::plan_app_update(image.path, running, scratch) {
-        Ok(plan) => plan,
-        Err(e) => {
-            // Nothing written yet: the pad is still the keyboard it was
-            device.resume();
-            return Err(e.into());
-        }
+    let mut pad = DaemonPad {
+        device,
+        state,
+        events,
     };
-    let flashed = flash::flash(&plan.images, app_port.as_deref(), device_id, &|m| {
+    let outcome = app_flash::install_app(image.path, running, scratch, device_id, &mut pad, &|m| {
         info!("{m}")
     })
-    .await;
+    .await
+    .map_err(|e| match e {
+        app_flash::AppFlashError::PortNotTaken(_) => FirmwareUpdateError::PortNotReleased,
+        app_flash::AppFlashError::Flash(e) => FirmwareUpdateError::Flash(e),
+    })?;
+    verify_back(outcome, installed, available)
+}
 
-    // Step 6. Whatever happened, the device loop gets its port back: if the
-    // write failed the pad may still be a working keyboard on the old image,
-    // and refusing to talk to it again would help nobody.
-    let events = device.subscribe();
-    device.resume();
-    flashed?;
-    verify_back(events, plan.target_slot, installed, available).await
+/// The pad as the daemon's own device loop holds it: it lends its port to
+/// the flash, and sees the pad back when it says Hello again
+struct DaemonPad<'a, D> {
+    device: &'a D,
+    state: &'a Arc<Mutex<DaemonState>>,
+    events: tokio::sync::broadcast::Receiver<opad_device::DeviceEvent>,
+}
+
+impl<D: DeviceLink> app_flash::PortLease for DaemonPad<'_, D> {
+    async fn take(&mut self) -> Result<Option<String>, String> {
+        info!("Releasing the serial port for the firmware flash");
+        if !self.device.pause_and_release(Duration::from_secs(2)).await {
+            self.device.resume();
+            return Err("the serial port was not released".to_string());
+        }
+        self.state.lock().device_connected = false;
+        Ok(self.device.port().or_else(opad_device::find_target_port))
+    }
+
+    async fn give_back(&mut self) {
+        self.device.resume();
+    }
+}
+
+impl<D> PadWatcher for DaemonPad<'_, D> {
+    async fn wait_back(&mut self, within: Duration) -> Option<app_flash::PadBack> {
+        self.events.wait_back(within).await
+    }
 }
 
 /// Step 7: the pad has to come back, from the slot it was given, running the
 /// version it was given
-async fn verify_back(
-    mut events: tokio::sync::broadcast::Receiver<opad_device::DeviceEvent>,
-    target_slot: Option<&str>,
+fn verify_back(
+    outcome: app_flash::Outcome,
     installed: &str,
     available: &str,
 ) -> Result<FirmwareUpdateOutcome, FirmwareUpdateError> {
-    let reconnected = await_event(&mut events, RECONNECT_TIMEOUT, |e| match e {
-        opad_device::DeviceEvent::Connected(info, _) => Some(info),
-        _ => None,
-    })
-    .await;
-
-    let Ok(info) = reconnected else {
-        warn!("The pad did not come back after the firmware flash");
-        return Err(FirmwareUpdateError::NoReconnect(RECONNECT_TIMEOUT));
+    let back = match outcome {
+        app_flash::Outcome::Updated(back) => back,
+        app_flash::Outcome::NotBack => {
+            warn!("The pad did not come back after the firmware flash");
+            return Err(FirmwareUpdateError::NoReconnect(app_flash::ROLLBACK_WINDOW));
+        }
+        app_flash::Outcome::RolledBack { slot } => {
+            warn!("The pad rejected the new image and is back on {slot}");
+            return Err(FirmwareUpdateError::RolledBack(slot));
+        }
     };
 
-    if let (Some(target), Some(back)) = (target_slot, info.running_partition.as_deref()) {
-        if back != target {
-            warn!("The pad rejected the image written to {target} and is back on {back}");
-            return Err(FirmwareUpdateError::RolledBack(back.to_string()));
-        }
-    }
-
-    if info.firmware_version != available {
+    if back.firmware_version != available {
         warn!(
             "The pad came back running {} after being flashed with {}",
-            info.firmware_version, available
+            back.firmware_version, available
         );
         return Err(FirmwareUpdateError::WrongVersionBack {
             expected: available.to_string(),
-            found: info.firmware_version.clone(),
+            found: back.firmware_version.clone(),
         });
     }
 
@@ -585,12 +589,12 @@ async fn verify_back(
         "Firmware updated from {} to {} (running from {})",
         installed,
         available,
-        info.running_partition.as_deref().unwrap_or("unknown")
+        back.running_partition.as_deref().unwrap_or("unknown")
     );
     Ok(FirmwareUpdateOutcome::Installed {
         from: installed.to_string(),
         to: available.to_string(),
-        info,
+        info: back,
     })
 }
 
@@ -606,6 +610,7 @@ fn capitalise(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opad_model::DeviceInfo;
     use opad_model::{CounterState, RuntimeMode};
 
     fn state_with(mode: RuntimeMode, connected: bool, firmware: &str) -> Arc<Mutex<DaemonState>> {

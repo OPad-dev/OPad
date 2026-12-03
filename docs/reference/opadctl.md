@@ -290,13 +290,13 @@ Usage: opadctl flash [OPTIONS] <FIRMWARE>
 
 **App update over USB (no `--full`, no `--port`).** With the daemon running and a pad whose firmware takes it (`HelloAck.ota_chunk_max`), the image goes over the pad's own connection (`FlashOverUsb`): the pad stays a keyboard, shows its update animation, and restarts into the new image on trial. Otherwise it is flashed through the bootloader as below; a daemon that stops answering mid-flash fails the command instead of falling back. <!-- src: /desktop/cli/src/main.rs#flash_over_usb -->
 
-**App update through the bootloader.** `opadctl` asks the daemon which slot the pad runs from and writes the image to the other slot, followed by an `otadata` image that boots it once on trial. The running image stays as the fallback: the firmware confirms the new one only after the host configures USB, otherwise the bootloader returns to the old one. <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update -->
+**App update through the bootloader.** `opadctl` asks the daemon (or, with no daemon running, the pad itself) which slot the pad runs from and writes the image to the other slot, followed by an `otadata` image that boots it once on trial. The running image stays as the fallback: the firmware confirms the new one only after the host configures USB, otherwise the bootloader returns to the old one. It then waits up to 45 s for the pad: back on the new slot is success, back on the old one means the image was rolled back, and not back at all means `opadctl recover`. <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update, /desktop/crates/opad-device/src/app_flash.rs#install_app -->
 
 | Running slot | Writes |
 |---|---|
 | `ota_0` | App at `0x220000` (`ota_1`), then `otadata` at `0xf000` |
 | `ota_1` | App at `0x20000` (`ota_0`), then `otadata` at `0xf000` |
-| Unknown (no daemon, or firmware that does not report it) | App at `0x20000` (`ota_0`) and a blank `otadata`, so `ota_0` is what boots; no fallback |
+| Unknown (no answer, or firmware that does not report it) | App at `0x20000` (`ota_0`) and a blank `otadata`, so `ota_0` is what boots; no fallback |
 | Anything else (`factory`, the old partition layout) | Refused: use `--full` |
 <!-- src: /desktop/crates/opad-device/src/flash.rs#APP_PARTITION_OFFSET, /desktop/crates/opad-device/src/flash.rs#OTA_1_OFFSET, /desktop/crates/opad-device/src/flash.rs#OTADATA_OFFSET -->
 

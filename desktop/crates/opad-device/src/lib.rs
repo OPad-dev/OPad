@@ -1,3 +1,4 @@
+pub mod app_flash;
 mod capabilities;
 mod convert;
 pub mod flash;

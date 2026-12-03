@@ -17,6 +17,7 @@ use crate::log_hub::LogHub;
 use crate::runtime::{DaemonState, FlashHolder, PendingCounterReset, PendingOperations};
 use crate::sync::{await_event, perform_sync, AwaitError, DeviceLink};
 use crate::updater::{self, UpdateService};
+use opad_device::app_flash::{self, PadWatcher};
 
 /// The pad takes about 30 ms; this covers a busy USB link and a slow protocol task
 const BOARD_TEST_TIMEOUT: Duration = Duration::from_secs(3);
@@ -1826,30 +1827,16 @@ async fn flash_over_usb<D: DeviceLink>(
 
     // It restarts into the new slot: back within the trial boot's window, or
     // rolled back to the old one
-    let back = await_event(&mut events, Duration::from_secs(45), |e| match e {
-        DeviceEvent::Connected(info, _) => Some(info),
-        _ => None,
-    })
-    .await;
+    let back = events.wait_back(app_flash::ROLLBACK_WINDOW).await;
     state.lock().flash = None;
-    match back {
-        Ok(info) => {
-            if before.is_some() && info.running_partition == before {
-                return IpcResponse::Error(format!(
-                    "The pad did not accept the new firmware and went back to the previous one on {}. It works as before.",
-                    before.unwrap_or_default()
-                ));
-            }
-            IpcResponse::FlashOverUsbFinished {
-                compatible: info.protocol_version == opad_protocol::DEVICE_PROTOCOL_VERSION,
-                firmware_version: info.firmware_version,
-                running_partition: info.running_partition,
-                protocol_version: info.protocol_version,
-            }
-        }
-        _ => IpcResponse::Error(
-            "The firmware was written, but the pad did not come back within 45 s. Run `opadctl recover` and replug it (docs/recovery.md).".to_string(),
-        ),
+    match app_flash::judge(app_flash::other_slot(before.as_deref()), back) {
+        app_flash::Outcome::Updated(back) => IpcResponse::FlashOverUsbFinished {
+            compatible: back.protocol_version == opad_protocol::DEVICE_PROTOCOL_VERSION,
+            firmware_version: back.firmware_version,
+            running_partition: back.running_partition,
+            protocol_version: back.protocol_version,
+        },
+        other => IpcResponse::Error(other.problem().unwrap_or_default()),
     }
 }
 

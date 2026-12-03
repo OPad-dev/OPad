@@ -53,7 +53,7 @@ opadctl flash firmware/build/opad-firmware.bin
 2. asks the daemon which slot the pad runs from and picks the other one (`ota_0` at `0x20000` or `ota_1` at `0x220000`); <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update -->
 3. asks the daemon to release the pad's serial port and reboots the pad into download mode over USB; <!-- src: /desktop/cli/src/main.rs#prepare_flash --> <!-- src: /desktop/crates/opad-device/src/flash.rs#enter_bootloader -->
 4. writes the image with the bundled `espflash`, then restarts the pad into it; <!-- src: /desktop/crates/opad-device/src/flash.rs#write_images --> <!-- src: /desktop/crates/opad-device/src/flash.rs#reset_to_app -->
-5. waits up to 45 seconds for the pad to come back, and tells you whether it runs the new slot or rolled back. <!-- src: /desktop/cli/src/main.rs#report_slot_after_flash -->
+5. waits up to 45 seconds for the pad to come back, and tells you whether it runs the new slot or rolled back. <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app -->
 
 > [!WARNING]
 > Without the daemon (or with firmware too old to report its slot), `opadctl flash` cannot tell which slot is running. It then writes `ota_0`, blanks the boot selection so `ota_0` is what boots, and prints `Running slot unknown: writing ota_0 and making it the slot that boots, with no fallback`. If that flash is interrupted, recover the pad with `opadctl recover` ([Recovery §7.7](../recovery.md#77-a-pad-that-does-not-show-up-as-opad-opadctl-recover)). <!-- src: /desktop/cli/src/main.rs#run -->

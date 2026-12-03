@@ -290,13 +290,13 @@ Usage: opadctl flash [OPTIONS] <FIRMWARE>
 
 **Actualización de la aplicación por USB (sin `--full` ni `--port`).** Con el daemon en marcha y un teclado cuyo firmware lo admite (`HelloAck.ota_chunk_max`), la imagen va por la propia conexión del teclado (`FlashOverUsb`): el teclado sigue siendo un teclado, muestra su animación de actualización y se reinicia en la imagen nueva a prueba. Si no, se flashea por el bootloader como se explica abajo; un daemon que deja de responder a mitad del flasheo hace fallar el comando en vez de recurrir al bootloader. <!-- src: /desktop/cli/src/main.rs#flash_over_usb -->
 
-**Actualización de la aplicación por el bootloader.** `opadctl` pregunta al daemon desde qué ranura funciona el teclado y escribe la imagen en la otra ranura, seguida de una imagen `otadata` que la arranca una vez a prueba. La imagen en ejecución se queda como respaldo: el firmware solo confirma la nueva después de que el anfitrión configure el USB; si no, el bootloader vuelve a la antigua. <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update -->
+**Actualización de la aplicación por el bootloader.** `opadctl` pregunta al daemon (o, si no hay daemon en marcha, al propio teclado) desde qué ranura funciona el teclado y escribe la imagen en la otra ranura, seguida de una imagen `otadata` que la arranca una vez a prueba. La imagen en ejecución se queda como respaldo: el firmware solo confirma la nueva después de que el anfitrión configure el USB; si no, el bootloader vuelve a la antigua. Después espera hasta 45 s al teclado: si vuelve en la ranura nueva, ha funcionado; si vuelve en la antigua, la imagen se ha revertido; y si no vuelve, toca `opadctl recover`. <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update, /desktop/crates/opad-device/src/app_flash.rs#install_app -->
 
 | Ranura en ejecución | Escribe |
 |---|---|
 | `ota_0` | Aplicación en `0x220000` (`ota_1`), después `otadata` en `0xf000` |
 | `ota_1` | Aplicación en `0x20000` (`ota_0`), después `otadata` en `0xf000` |
-| Desconocida (sin daemon, o firmware que no la comunica) | Aplicación en `0x20000` (`ota_0`) y un `otadata` en blanco, así que arranca `ota_0`; sin respaldo |
+| Desconocida (sin respuesta, o firmware que no la comunica) | Aplicación en `0x20000` (`ota_0`) y un `otadata` en blanco, así que arranca `ota_0`; sin respaldo |
 | Cualquier otra (`factory`, la disposición de particiones antigua) | Rechazado: usa `--full` |
 <!-- src: /desktop/crates/opad-device/src/flash.rs#APP_PARTITION_OFFSET, /desktop/crates/opad-device/src/flash.rs#OTA_1_OFFSET, /desktop/crates/opad-device/src/flash.rs#OTADATA_OFFSET -->
 

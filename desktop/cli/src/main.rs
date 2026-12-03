@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use opad_device::app_flash;
 use opad_device::flash::{self, APP_PARTITION_OFFSET};
 use opad_ipc::{send_request, IpcRequest, IpcResponse, IpcStream, TapStatsSnapshot};
 use opad_model::board_test;
@@ -1270,7 +1271,7 @@ async fn run(action: Action) -> Result<()> {
             port,
             full,
         }) => {
-            let mut images = resolve_flash_set(&firmware, full)?;
+            let images = resolve_flash_set(&firmware, full)?;
             // The app image is always the last of the set, and it is the one
             // whose header has to match this board
             let (_, app_image) = images.last().cloned().expect("flash set is never empty");
@@ -1288,42 +1289,8 @@ async fn run(action: Action) -> Result<()> {
                 }
             }
 
-            // An app update goes beside the running image, which stays
-            // there to fall back to (see flash::plan_app_update)
-            let mut target_slot = None;
-            // A directory of this run's own for the generated otadata, not a
-            // fixed name in the shared /tmp (D1-14); kept until the flash ends
-            let scratch = tempfile::Builder::new()
-                .prefix("opadctl-flash-")
-                .tempdir()
-                .context("Cannot create a temporary directory for the flash")?;
             if !full {
-                let mut running = running_slot(stream.as_mut()).await;
-                if running.is_none() && stream.is_none() {
-                    // No daemon to ask: ask the pad itself, so the image goes
-                    // beside the running one instead of over it (D6-01)
-                    let app_port = port.clone().or_else(opad_device::find_target_port);
-                    if let Some(app_port) = app_port {
-                        running = tokio::task::spawn_blocking(move || {
-                            opad_device::running_partition(&app_port)
-                        })
-                        .await
-                        .ok()
-                        .flatten();
-                    }
-                }
-                let plan = flash::plan_app_update(&app_image, running.as_deref(), scratch.path())?;
-                images = plan.images;
-                target_slot = plan.target_slot;
-                match target_slot {
-                    Some(slot) => say!(
-                        "Writing slot {slot}; {} stays as the fallback if the new firmware never comes up on USB",
-                        running.as_deref().unwrap_or("?")
-                    ),
-                    None => say!(
-                        "Running slot unknown: writing ota_0 and making it the slot that boots, with no fallback"
-                    ),
-                }
+                return flash_app(stream.as_mut(), &app_image, port).await;
             }
 
             for (offset, path) in &images {
@@ -1343,12 +1310,6 @@ async fn run(action: Action) -> Result<()> {
             result?;
             let finish_resp = finish_flash(stream.as_mut()).await;
             release(&interrupt);
-
-            if let Some(slot) = target_slot {
-                // A rejected image restarts ~20 s after the host gives up on
-                // it, so the verification above may have timed out on it
-                return report_slot_after_flash(stream.as_mut(), slot, finish_resp).await;
-            }
 
             match finish_resp {
                 Some(IpcResponse::FlashFinished {
@@ -2281,51 +2242,146 @@ fn print_flash_success(firmware_version: &str, protocol_version: u32, compatible
     }
 }
 
-/// How long a rejected image takes to give up and fall back, with margin:
-/// IMAGE_CONFIRM_TIMEOUT_US in firmware/main/app_main.c, then a reboot
-const ROLLBACK_WAIT: Duration = Duration::from_secs(45);
-
-/// After an A/B flash: success only if the pad came back running the slot
-/// that was written. Back on the old slot means it rejected the new image.
-async fn report_slot_after_flash(
-    mut stream: Option<&mut IpcStream>,
-    target: &str,
-    finish: Option<IpcResponse>,
+/// An app update (opad_device::app_flash): the image goes beside the
+/// running one, which stays as the fallback, and the slot the pad comes back
+/// on is the verdict. Through the daemon when one runs; otherwise the pad is
+/// asked directly.
+async fn flash_app(
+    stream: Option<&mut IpcStream>,
+    app_image: &Path,
+    port: Option<String>,
 ) -> Result<()> {
-    if let Some(IpcResponse::FlashFinished {
-        firmware_version,
-        protocol_version,
-        compatible,
-    }) = &finish
-    {
-        if running_slot(stream.as_deref_mut()).await.as_deref() == Some(target) {
-            print_flash_success(firmware_version, *protocol_version, *compatible);
-            say!("  Running Slot:     {target}");
-            return Ok(());
-        }
-    }
-    say!("Waiting to see which image the pad settles on...");
-    let deadline = tokio::time::Instant::now() + ROLLBACK_WAIT;
-    while tokio::time::Instant::now() < deadline {
-        match running_slot(stream.as_deref_mut()).await {
-            Some(slot) if slot == target => {
-                say!("✓ Flash succeeded! Running Slot: {target}");
-                emit(serde_json::json!({ "ok": true, "running_slot": target }));
-                return Ok(());
+    // A directory of this run's own for the generated otadata, not a fixed
+    // name in the shared /tmp (D1-14); kept until the flash ends
+    let scratch = tempfile::Builder::new()
+        .prefix("opadctl-flash-")
+        .tempdir()
+        .context("Cannot create a temporary directory for the flash")?;
+    let say = |m: &str| say!("{m}");
+    let outcome = match stream {
+        Some(stream) => {
+            let running = running_slot(Some(&mut *stream)).await;
+            let mut pad = DaemonFlash {
+                stream,
+                port,
+                interrupt: None,
+                refused: None,
+            };
+            let result = app_flash::install_app(
+                app_image,
+                running.as_deref(),
+                scratch.path(),
+                None,
+                &mut pad,
+                &say,
+            )
+            .await;
+            if let Some(refused) = pad.refused.take() {
+                return Err(refused);
             }
-            Some(slot) => bail!(
-                "The pad did not accept the new firmware (it never came up as a working USB \
-                 device) and went back to the previous one on {slot}. It works as before; \
-                 nothing else is needed."
-            ),
-            None => tokio::time::sleep(Duration::from_secs(1)).await,
+            result?
+        }
+        None => {
+            // No daemon to ask: ask the pad itself, so the image goes beside
+            // the running one instead of over it (D6-01)
+            let app_port = port.clone().or_else(opad_device::find_target_port);
+            let running = match app_port {
+                Some(app_port) => {
+                    tokio::task::spawn_blocking(move || opad_device::running_partition(&app_port))
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => None,
+            };
+            let mut pad = app_flash::LocalPad { port };
+            app_flash::install_app(
+                app_image,
+                running.as_deref(),
+                scratch.path(),
+                None,
+                &mut pad,
+                &say,
+            )
+            .await?
+        }
+    };
+    match outcome {
+        app_flash::Outcome::Updated(back) => {
+            match &back.port {
+                // Seen on its own port: no daemon told us more
+                Some(p) => {
+                    say!("✓ Flash succeeded! The pad came back on {}", p);
+                    emit(serde_json::json!({ "ok": true, "port": p }));
+                }
+                None => print_flash_success(
+                    &back.firmware_version,
+                    back.protocol_version,
+                    back.protocol_version == opad_protocol::DEVICE_PROTOCOL_VERSION,
+                ),
+            }
+            if let Some(slot) = &back.running_partition {
+                say!("  Running Slot:     {slot}");
+            }
+            Ok(())
+        }
+        other => bail!("{}", other.problem().unwrap_or_default()),
+    }
+}
+
+/// The pad as the daemon holds it: it lends the port (`PrepareFlash`, given
+/// back with `ResumeDevice`, and on Ctrl-C), and says when the pad is back
+struct DaemonFlash<'a> {
+    stream: &'a mut IpcStream,
+    port: Option<String>,
+    interrupt: Option<Arc<AtomicBool>>,
+    /// Why the daemon would not lend the port, with its exit status
+    refused: Option<anyhow::Error>,
+}
+
+impl app_flash::PortLease for DaemonFlash<'_> {
+    async fn take(&mut self) -> std::result::Result<Option<String>, String> {
+        match prepare_flash(Some(&mut *self.stream), self.port.clone()).await {
+            Ok(port) => {
+                self.interrupt = resume_on_interrupt(true);
+                Ok(port)
+            }
+            Err(e) => {
+                let message = e.to_string();
+                self.refused = Some(e);
+                Err(message)
+            }
         }
     }
-    bail!(
-        "Firmware was written, but the pad did not come back within {}s. Run `opadctl \
-         recover` and replug it; see docs/recovery.md.",
-        ROLLBACK_WAIT.as_secs()
-    )
+
+    async fn give_back(&mut self) {
+        resume_device(Some(&mut *self.stream)).await;
+        release(&self.interrupt);
+    }
+}
+
+impl app_flash::PadWatcher for DaemonFlash<'_> {
+    async fn wait_back(&mut self, within: Duration) -> Option<app_flash::PadBack> {
+        say!("Waiting for the pad to come back with the new firmware...");
+        let deadline = tokio::time::Instant::now() + within;
+        while tokio::time::Instant::now() < deadline {
+            if let Ok(IpcResponse::Status {
+                device_connected: true,
+                device_info: Some(info),
+                ..
+            }) = send_request(&mut *self.stream, &IpcRequest::GetStatus).await
+            {
+                return Some(app_flash::PadBack {
+                    running_partition: info.running_partition,
+                    firmware_version: info.firmware_version,
+                    protocol_version: info.protocol_version,
+                    port: None,
+                });
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        None
+    }
 }
 
 /// Hand the port back to the daemon and let it verify what is now running.
