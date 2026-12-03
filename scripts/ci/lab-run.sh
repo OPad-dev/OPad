@@ -36,8 +36,9 @@ export CARGO_TERM_COLOR=never
 # info, neither of which changes what the jobs check
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 
-jobs="$(scripts/ci/jobs.sh list)"
+jobs="$(scripts/ci/jobs.sh list)" || { echo "JOBS"; exit 1; }
 echo "JOBS $jobs"
+[ -n "$jobs" ] || exit 1
 failed=0
 for job in $jobs; do
     start=$SECONDS

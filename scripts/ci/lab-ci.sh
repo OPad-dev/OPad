@@ -108,11 +108,21 @@ wait "$windows" || wstatus=$?
 echo
 results="$(grep -h '^RESULT ' "$out/linux.log" "$out/windows.log" | tr -d '\r' || true)"
 printf '%s\n' "$results" | awk 'NF { printf "  %-22s %-4s %s\n", $2, $3, $4 }'
-# Every job both halves listed must report, or the run did not finish
+# Every job both halves listed must report, or the run did not finish. The
+# lists come from the commit under test, so each must also hold the jobs
+# named here: an empty or shortened list is not a pass (X1-03)
 expected=0
-for log in "$out/linux.log" "$out/windows.log"; do
+for half in "linux:versions rust firmware-host-tests proto-check firmware-build licences" \
+    "windows:rust-windows rust-windows-gui"; do
+    log="$out/${half%%:*}.log"
     line="$(grep -m1 '^JOBS ' "$log" | tr -d '\r' || true)"
     [ -n "$line" ] || { lstatus=1; continue; }
+    for job in ${half#*:}; do
+        if ! grep -qw -- "$job" <<<"${line#JOBS }"; then
+            echo "  ${half%%:*} did not list the job $job"
+            lstatus=1
+        fi
+    done
     expected=$((expected + $(wc -w <<<"$line") - 1))
 done
 reported="$(printf '%s\n' "$results" | grep -c '^RESULT ' || true)"

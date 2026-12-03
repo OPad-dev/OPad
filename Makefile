@@ -94,6 +94,8 @@ lazer-calculator:
 	@if [ ! -d "$(LAZER_DIR)/src" ]; then \
 		git clone --depth 1 --branch v$(LAZER_VERSION) $(LAZER_REPO) "$(LAZER_DIR)/src"; \
 	fi
+	@test "$$(git -C "$(LAZER_DIR)/src" describe --tags --exact-match 2>/dev/null)" = "v$(LAZER_VERSION)" || \
+		{ echo "$(LAZER_DIR)/src is not at v$(LAZER_VERSION): delete that clone so it is fetched again" >&2; exit 1; }
 	docker run --rm -v "$(abspath $(LAZER_DIR)/src):/src" \
 		-v "$(abspath scripts/release/lazer-calculator/build-in-container.sh):/build.sh:ro" \
 		almalinux:8 /build.sh
@@ -155,7 +157,9 @@ else
 	@printf '#!/bin/sh\nDIR="$$(cd "$$(dirname "$$0")" && pwd)"\nif [ -f "$$DIR/index.js" ]; then\n  exec node "$$DIR/index.js" "$$@"\nelif [ -f "$$DIR/dist/index.js" ]; then\n  exec node "$$DIR/dist/index.js" "$$@"\nelse\n  echo "tosu: index.js not found in $$DIR" >&2\n  exit 1\nfi\n' > $(TOSU_BUILD_DIR)/tosu
 	@chmod +x $(TOSU_BUILD_DIR)/tosu
 endif
-	install -m 644 licenses/tosu/VERSION $(TOSU_BUILD_DIR)/VERSION
+	# The version actually built (checked against TOSU_COMMIT above), so a
+	# build left from an older pin is told apart from this one (X1-08)
+	printf '%s\n' "$(TOSU_VERSION:v%=%)" > $(TOSU_BUILD_DIR)/VERSION
 	install -m 644 licenses/tosu/NOTICE $(TOSU_BUILD_DIR)/NOTICE
 	install -m 644 licenses/tosu/LICENSE $(TOSU_BUILD_DIR)/LICENSE
 	install -m 644 licenses/tosu/THIRD_PARTY_NOTICES.txt $(TOSU_BUILD_DIR)/THIRD_PARTY_NOTICES.txt
@@ -335,6 +339,8 @@ lvgl:
 	else \
 		git clone --depth 1 --branch v$(LVGL_VERSION) https://github.com/lvgl/lvgl.git "$(LVGL_DIR)"; \
 	fi
+	@test "$$(git -C "$(LVGL_DIR)" describe --tags --exact-match 2>/dev/null)" = "v$(LVGL_VERSION)" || \
+		{ echo "$(LVGL_DIR) is not at v$(LVGL_VERSION) (firmware/dependencies.lock): delete that clone so it is fetched again" >&2; exit 1; }
 
 # Licences of every Rust crate in the shipped binaries (desktop/about.toml).
 # Needs cargo-about: cargo install cargo-about --locked --features cli

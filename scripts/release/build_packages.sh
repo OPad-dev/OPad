@@ -19,8 +19,10 @@ echo "=========================================="
 # 1. Ensure prerequisites (tosu bundle & host release binaries)
 echo ""
 echo "--- [1/5] Ensuring bundled tosu and host binaries ---"
-if [ ! -f "${REPO_ROOT}/build/tosu/tosu" ] || [ ! -f "${REPO_ROOT}/build/tosu/VERSION" ]; then
-    echo "Building bundled tosu (v4.26.2)..."
+# Rebuilt when the built version is not the one the tree pins (X1-08)
+if [ ! -f "${REPO_ROOT}/build/tosu/tosu" ] ||
+    ! cmp -s "${REPO_ROOT}/build/tosu/VERSION" "${REPO_ROOT}/licenses/tosu/VERSION"; then
+    echo "Building bundled tosu ($(cat "${REPO_ROOT}/licenses/tosu/VERSION"))..."
     make -C "${REPO_ROOT}" tosu
 else
     echo "✓ Bundled tosu already present in build/tosu"

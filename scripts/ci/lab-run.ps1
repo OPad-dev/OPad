@@ -29,6 +29,8 @@ Invoke-Git clean -q -ffdx -e /desktop/target/
 $failed = 0
 $list = & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\jobs.ps1 list
 Write-Output "JOBS $list"
+# A list that failed or came back empty is not a run that passed (X1-03)
+if ($LASTEXITCODE -ne 0 -or -not $list) { exit 1 }
 $jobs = $list.Split(" ")
 foreach ($job in $jobs) {
     $t = Get-Date
