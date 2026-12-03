@@ -71,7 +71,7 @@ cd firmware
 idf.py set-target esp32s3 build
 ```
 
-`make firmware` desde la raíz hace la misma compilación si `idf.py` está en tu `PATH`, y si no la omite. La primera compilación descarga los componentes gestionados (LVGL, TinyUSB y otros, fijados en [dependencies.lock](https://github.com/OPad-dev/OPad/blob/main/firmware/dependencies.lock)) en `firmware/managed_components/`.
+`make firmware` desde la raíz hace la misma compilación si `idf.py` está en tu `PATH`, y si no la omite. La primera compilación descarga los componentes gestionados (LVGL, TinyUSB y otros, fijados en [dependencies.lock](https://github.com/OPad-dev/OPad/blob/main/firmware/dependencies.lock)) en `firmware/managed_components/`. Si una compilación cambia `dependencies.lock`, no compiló los componentes fijados: lo hace el gestor de componentes de IDF 2.4.2 que trae la imagen `espressif/idf:v5.5.2`, y por eso el CI y la release usan el 2.5.2. `python3 scripts/ci/check_idf_components.py` dice si los componentes descargados son los del lock. <!-- src: /scripts/ci/jobs.sh#job_firmware-build, /scripts/ci/versions.env, /scripts/ci/check_idf_components.py -->
 
 Los resultados en `firmware/build/`:
 

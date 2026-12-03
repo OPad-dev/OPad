@@ -83,12 +83,12 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
+      # The same build CI checks, which also proves the image is made of the
+      # components firmware/dependencies.lock pins (the image's own component
+      # manager does not keep to it; see jobs.sh)
       - name: Build firmware
         shell: bash
-        run: |
-          . /opt/esp/idf/export.sh
-          cd firmware
-          idf.py set-target esp32s3 build
+        run: scripts/ci/jobs.sh firmware-build
 
       - name: The image reports the tagged version
         shell: bash

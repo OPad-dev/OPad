@@ -56,8 +56,28 @@ job_firmware-build() {
         . /opt/esp/idf/export.sh
         export CCACHE_DIR="${CCACHE_DIR:-$PWD/.ccache}"
         if command -v ccache >/dev/null; then export IDF_CCACHE_ENABLE=1; fi
-        cd firmware
-        idf.py set-target esp32s3 build
+        # The image's IDF component manager (2.4.2) solves the dependencies
+        # again on its second configure pass, takes the components it just
+        # downloaded for local ones and builds the newest LVGL and TinyUSB
+        # instead of those in firmware/dependencies.lock. The pinned one, the
+        # one the firmware is developed with, keeps to the lock. It goes in a
+        # directory of its own: the image's Python environment is root's and
+        # the lab builds as a user.
+        # shellcheck source=versions.env
+        . scripts/ci/versions.env
+        cm="${TMPDIR:-/tmp}/opad-idf-component-manager-$IDF_COMPONENT_MANAGER_VERSION"
+        [ -d "$cm/idf_component_manager" ] || pip install --quiet --no-deps --target "$cm" \
+            "idf-component-manager==$IDF_COMPONENT_MANAGER_VERSION" "pathvalidate==$PATHVALIDATE_VERSION"
+        export PYTHONPATH="$cm${PYTHONPATH:+:$PYTHONPATH}"
+        # A component kept from an earlier build that is not the locked one
+        python3 scripts/ci/check_idf_components.py --prune
+        locked="$(sha256sum <firmware/dependencies.lock)"
+        (cd firmware && idf.py set-target esp32s3 build)
+        # Whatever the manager did: the image is built from the pinned
+        # components, or this is not the firmware that was tested
+        [ "$(sha256sum <firmware/dependencies.lock)" = "$locked" ] ||
+            { echo "ERROR: the build rewrote firmware/dependencies.lock" >&2; exit 1; }
+        python3 scripts/ci/check_idf_components.py
         if command -v ccache >/dev/null; then ccache --show-stats; fi
     else
         # The lab: the same image GitHub uses, as this user so that nothing

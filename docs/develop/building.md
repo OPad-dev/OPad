@@ -71,7 +71,7 @@ cd firmware
 idf.py set-target esp32s3 build
 ```
 
-`make firmware` from the root does the same build if `idf.py` is on your `PATH`, and skips it otherwise. The first build downloads the managed components (LVGL, TinyUSB and others, pinned in [dependencies.lock](https://github.com/OPad-dev/OPad/blob/main/firmware/dependencies.lock)) into `firmware/managed_components/`.
+`make firmware` from the root does the same build if `idf.py` is on your `PATH`, and skips it otherwise. The first build downloads the managed components (LVGL, TinyUSB and others, pinned in [dependencies.lock](https://github.com/OPad-dev/OPad/blob/main/firmware/dependencies.lock)) into `firmware/managed_components/`. If a build changes `dependencies.lock`, it did not build the pinned components: the IDF component manager 2.4.2 that ships in the `espressif/idf:v5.5.2` image does that, which is why CI and the release run 2.5.2. `python3 scripts/ci/check_idf_components.py` tells you whether the downloaded components are the locked ones. <!-- src: /scripts/ci/jobs.sh#job_firmware-build, /scripts/ci/versions.env, /scripts/ci/check_idf_components.py -->
 
 The outputs in `firmware/build/`:
 
