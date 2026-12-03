@@ -981,8 +981,10 @@ mod tests {
         let makefile =
             std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Makefile"))
                 .unwrap();
+        // By line: a Windows checkout may end them in CRLF
+        let pin = format!("ESPFLASH_VERSION ?= {ESPFLASH_VERSION}");
         assert!(
-            makefile.contains(&format!("ESPFLASH_VERSION ?= {ESPFLASH_VERSION}\n")),
+            makefile.lines().any(|line| line == pin),
             "Makefile and flash.rs pin different espflash versions"
         );
     }
