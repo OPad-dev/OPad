@@ -229,7 +229,8 @@ does it itself only when no app is there.
   back up more than `rest_pressed_margin` (72 counts, provisional) past the
   measured rest, on the side away from its presses, rest was taken with it
   held and the attempt
-  fails (`HE_CAL_ERR_REST_PRESSED`, `firmware/main/input/he_cal_capture.c`).
+  fails at that reading (`HE_CAL_ERR_REST_PRESSED`,
+  `firmware/main/input/he_cal_capture.c`).
 - **A magnet may face either way (owner, 2026-11-30).** A reversed magnet
   makes the reading fall as the key goes down. Capture takes the direction
   from the first excursion of `press_arm_span` (120 counts) either side of
@@ -239,6 +240,13 @@ does it itself only when no app is there.
   host always gets a rising key. Firmware older than this rejects such a
   record and asks for a calibration, which it then cannot finish for that
   key, as before.
+- **A step that cannot finish fails instead of waiting (review F3-03).** It
+  counts movement, not time, so the no-timeout rule above still holds: 10
+  movements that never reach the press point fail with
+  `HE_CAL_ERR_SPAN_TOO_SMALL`, and 10 re-presses without the key coming back
+  up fail with `HE_CAL_ERR_TOO_FEW_PEAKS`. A press counts only after 8
+  samples (2 ms) past the press point, so a blip of a frame is not a press
+  (`firmware/main/input/he_cal_capture.c`).
 
 - **Record & NVS storage (`firmware/main/input/he_cal_record.c`, `firmware/main/input/he_cal.c`):**
   Pure-C record `he_cal_record_t` with schema versioning (`HE_CAL_VERSION = 1`),

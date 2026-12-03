@@ -25,6 +25,14 @@ static void simulate_stroke(he_cal_runner_t *r, int key, int32_t rest, int32_t p
             feed2(r, rest, v);
         }
     }
+    // Held at the peak 2.5 ms: a stroke counts once armed for 8 samples
+    for (int i = 0; i < 10; i++) {
+        if (key == 1) {
+            feed2(r, peak, rest);
+        } else {
+            feed2(r, rest, peak);
+        }
+    }
     // Falling stroke back below release arm threshold
     for (int32_t v = peak; v >= rest; v -= 30) {
         if (key == 1) {
@@ -320,6 +328,10 @@ static void stroke3(he_cal_runner_t *r, int key, const int32_t rest[3], int32_t 
     for (int32_t v = rest[key]; v <= peak; v += 30) {
         raw[key] = v;
         he_cal_runner_feed(r, raw);
+    }
+    raw[key] = peak;
+    for (int i = 0; i < 10; i++) {
+        he_cal_runner_feed(r, raw);  // held 2.5 ms, as in simulate_stroke
     }
     for (int32_t v = peak; v >= rest[key]; v -= 30) {
         raw[key] = v;

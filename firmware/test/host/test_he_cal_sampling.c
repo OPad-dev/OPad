@@ -70,7 +70,12 @@ static void test_frame_batches_preserve_real_peaks(bool mixed_durations)
     rng = 42;
     stream_t s = {0};
     he_cal_runner_init(&s.runner, NULL);
-    he_cal_runner_init(&s.old, NULL);
+    // The previous firmware armed a stroke on one sample; at one snapshot per
+    // 20 ms a stroke never gets the 8 a stroke needs now
+    he_cal_capture_cfg_t old_cfg;
+    he_cal_capture_default_cfg(&old_cfg);
+    old_cfg.press_arm_samples = 1;
+    he_cal_runner_init(&s.old, &old_cfg);
     he_cal_runner_start(&s.runner);
     he_cal_runner_start(&s.old);
     he_cal_samples_reset(&s.batch);

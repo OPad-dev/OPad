@@ -10,9 +10,18 @@
  *    inside those bounds looks like rest here; step 2 catches it afterwards.
  * 2. Full press: user presses fully 5 times. Detects the 5 peaks, selects the
  *    median peak (softer than bottoming out hard into the damper), and validates
- *    span and peak consistency. A key that comes back up clearly past the
- *    measured rest (rest_pressed_margin) was held during rest:
- *    HE_CAL_ERR_REST_PRESSED.
+ *    span and peak consistency. A press counts once it has read at or past
+ *    the arm level for press_arm_samples (a blip of a frame or two is not a
+ *    press) and the key came back to the release level. Fails at once,
+ *    without waiting for the 5 peaks:
+ *    - a reading clearly past the measured rest on the side away from the
+ *      presses (rest_pressed_margin): rest was taken with the key held,
+ *      HE_CAL_ERR_REST_PRESSED;
+ *    - max_missed_strokes movements that never armed (a weak key, or presses
+ *      not all the way down): HE_CAL_ERR_SPAN_TOO_SMALL;
+ *    - max_missed_strokes re-presses without the key coming back up to the
+ *      release level in between: HE_CAL_ERR_TOO_FEW_PEAKS.
+ *    These count movement, not time: a step still has no timeout (D7).
  *
  * Magnet polarity: the first movement away from rest says which way this
  * switch's readings go when pressed. One that reads lower (S pole towards the
@@ -64,6 +73,8 @@ typedef struct {
     int32_t  release_arm_span;    // Return towards rest to confirm peak (e.g. 60)
     int32_t  max_peak_diff;       // Max allowable deviation from median peak (e.g. 120)
     int32_t  rest_pressed_margin; // A release this far past rest means rest was held (e.g. 72)
+    uint8_t  press_arm_samples;   // Samples at or above arm before a stroke counts (8 = 2 ms)
+    uint8_t  max_missed_strokes;  // Strokes that never armed, or never released, before failing (10)
 } he_cal_capture_cfg_t;
 
 typedef struct {
@@ -79,8 +90,15 @@ typedef struct {
     int32_t calculated_rest;
 
     // Press stroke peak tracking
-    bool in_stroke;
+    bool moving;                  // above the release level since it last came back down
+    bool in_stroke;               // ...and armed: its peak counts when it comes back down
+    uint8_t above_arm;            // samples at or above the arm level in this movement
     int32_t current_stroke_peak;
+    bool swing_down;              // armed, and fell by min_span / 2 since swing_high
+    int32_t swing_high;
+    int32_t swing_low;
+    uint8_t missed_strokes;       // movements that came back down without arming
+    uint8_t unreleased_strokes;   // re-presses while armed, without a release
     uint8_t peak_count;
     int32_t peaks[HE_CAL_MAX_PEAKS];
     int32_t press_min;            // lowest and highest reading while pressing,

@@ -34,8 +34,9 @@ static size_t make_stroke(int32_t *buf, size_t max_len, int32_t rest, int32_t pe
         int32_t target = rest + (peak - rest) * step / 10;
         buf[idx++] = target + prng_noise_sd5();
     }
-    // Peak hold: 3 steps
-    for (int step = 0; step < 3 && idx < max_len; step++) {
+    // Peak hold: 10 steps (2.5 ms at 4 kHz; a real press is held longer, and
+    // a stroke must stay armed for press_arm_samples to count)
+    for (int step = 0; step < 10 && idx < max_len; step++) {
         buf[idx++] = peak + prng_noise_sd5();
     }
     // Fall: 10 steps
@@ -329,6 +330,114 @@ static void test_rest_pressed_no_false_alarm(void)
     printf("✓ test_rest_pressed_no_false_alarm passed\n");
 }
 
+// A capture past rest (key 1 rest from rest_raw), for the stroke cases below
+static void capture_at_rest(he_cal_capture_t *cap, int32_t rest_raw)
+{
+    he_cal_capture_cfg_t cfg;
+    he_cal_capture_default_cfg(&cfg);
+    he_cal_capture_init(cap, &cfg);
+    for (int i = 0; i < 64; i++) {
+        he_cal_capture_feed_rest(cap, rest_raw);
+    }
+    assert(cap->stage == HE_CAL_STAGE_PRESSES);
+}
+
+// One press at a human pace (4 kHz): 5 ms down, 10 ms held at `peak`, 5 ms
+// up to `low`, then 10 ms there. Stops early once the capture leaves PRESSES.
+static void feed_slow_stroke(he_cal_capture_t *cap, int32_t from, int32_t peak, int32_t low)
+{
+    int32_t trace[100];
+    int n = 0;
+    for (int i = 1; i <= 20; i++) trace[n++] = from + (peak - from) * i / 20;
+    for (int i = 0; i < 40; i++) trace[n++] = peak;
+    for (int i = 1; i <= 20; i++) trace[n++] = peak + (low - peak) * i / 20;
+    for (int i = 0; i < 20; i++) trace[n++] = low;
+    for (int i = 0; i < n && cap->stage == HE_CAL_STAGE_PRESSES; i++) {
+        he_cal_capture_feed_press(cap, trace[i]);
+    }
+}
+
+// P1: rest taken with the key held deep (2450; really 2086 up, 2536 down).
+// Letting it go reads like a magnet that faces the other way. The first real
+// press then goes past that "rest" the wrong way and fails at that reading:
+// it does not wait for five strokes.
+static void test_deep_hold_at_rest_fails_on_the_first_press(void)
+{
+    he_cal_capture_t cap;
+    capture_at_rest(&cap, 2450);
+    for (int i = 0; i < 400 && cap.stage == HE_CAL_STAGE_PRESSES; i++) {
+        he_cal_capture_feed_press(&cap, 2450 + (2086 - 2450) * (i < 20 ? i : 20) / 20);
+    }
+    assert(cap.stage == HE_CAL_STAGE_PRESSES);
+    feed_slow_stroke(&cap, 2086, 2536, 2086);
+    assert(cap.stage == HE_CAL_STAGE_FAILED);
+    assert(cap.error == HE_CAL_ERR_REST_PRESSED);
+    printf("✓ test_deep_hold_at_rest_fails_on_the_first_press passed\n");
+}
+
+// P2: a weak key (+110, never reaching the +120 arm level) fails after a
+// bounded number of strokes instead of waiting forever
+static void test_weak_key_fails_after_bounded_strokes(void)
+{
+    he_cal_capture_t cap;
+    capture_at_rest(&cap, 2086);
+    int strokes = 0;
+    while (cap.stage == HE_CAL_STAGE_PRESSES && strokes < 50) {
+        feed_slow_stroke(&cap, 2086, 2086 + 110, 2086);
+        strokes++;
+    }
+    assert(cap.stage == HE_CAL_STAGE_FAILED);
+    assert(cap.error == HE_CAL_ERR_SPAN_TOO_SMALL);
+    assert(strokes <= cap.cfg.max_missed_strokes);
+    printf("✓ test_weak_key_fails_after_bounded_strokes passed (%d strokes)\n", strokes);
+}
+
+// P3: full presses, but the key is never let up below rest + 60 between them
+// (here it comes back to +80, or to +150, above the arm level): no stroke
+// ends, so none counts, and it fails after a bounded number of them
+static void test_never_released_fails_after_bounded_strokes(void)
+{
+    const int32_t lows[2] = {2086 + 80, 2086 + 150};
+    for (int l = 0; l < 2; l++) {
+        he_cal_capture_t cap;
+        capture_at_rest(&cap, 2086);
+        int strokes = 0;
+        int32_t from = 2086;
+        while (cap.stage == HE_CAL_STAGE_PRESSES && strokes < 50) {
+            feed_slow_stroke(&cap, from, 2086 + 450, lows[l]);
+            from = lows[l];
+            strokes++;
+        }
+        assert(cap.stage == HE_CAL_STAGE_FAILED);
+        assert(cap.error == HE_CAL_ERR_TOO_FEW_PEAKS);
+        assert(cap.peak_count == 0);
+        assert(strokes <= cap.cfg.max_missed_strokes + 1);
+    }
+    printf("✓ test_never_released_fails_after_bounded_strokes passed\n");
+}
+
+// P4: one-sample blips of +314 with nothing pressed are not presses
+static void test_one_sample_blips_are_not_presses(void)
+{
+    he_cal_capture_t cap;
+    capture_at_rest(&cap, 2086);
+    for (int b = 0; b < 5; b++) {
+        he_cal_capture_feed_press(&cap, 2086 + 314);
+        for (int i = 0; i < 40; i++) {
+            he_cal_capture_feed_press(&cap, 2086);
+        }
+    }
+    assert(cap.stage == HE_CAL_STAGE_PRESSES);
+    assert(cap.peak_count == 0);
+    // Real presses after them still complete the key
+    for (int p = 0; p < 5; p++) {
+        feed_slow_stroke(&cap, 2086, 2086 + 450, 2086);
+    }
+    assert(cap.stage == HE_CAL_STAGE_COMPLETE);
+    assert(cap.result.full == 2086 + 450);
+    printf("✓ test_one_sample_blips_are_not_presses passed\n");
+}
+
 int main(void)
 {
     printf("=== Running Hall Effect Calibration Capture Host Tests ===\n");
@@ -343,6 +452,10 @@ int main(void)
     test_reject_rest_out_of_range();
     test_reject_rest_taken_while_held();
     test_rest_pressed_no_false_alarm();
+    test_deep_hold_at_rest_fails_on_the_first_press();
+    test_weak_key_fails_after_bounded_strokes();
+    test_never_released_fails_after_bounded_strokes();
+    test_one_sample_blips_are_not_presses();
     printf("All Hall Effect calibration capture tests passed successfully!\n");
     return 0;
 }
