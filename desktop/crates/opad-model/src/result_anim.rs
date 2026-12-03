@@ -48,15 +48,6 @@ pub enum Trigger {
 }
 
 impl Trigger {
-    pub const ALL: [Trigger; 6] = [
-        Trigger::SS,
-        Trigger::S,
-        Trigger::A,
-        Trigger::B,
-        Trigger::C,
-        Trigger::D,
-    ];
-
     pub fn index(self) -> usize {
         self as usize
     }

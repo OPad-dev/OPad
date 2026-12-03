@@ -128,7 +128,7 @@ impl CounterState {
 pub const DEVICE_ID_PREFIX: &str = "OPAD-";
 /// What firmware up to 1.0.0-rc put before the MAC. The same pad: kept only so
 /// an older pad, its stored row and its backups still map to `OPAD-<MAC>`.
-pub const LEGACY_DEVICE_ID_PREFIX: &str = "OSUPAD-";
+pub(crate) const LEGACY_DEVICE_ID_PREFIX: &str = "OSUPAD-";
 
 /// The part after the prefix (the MAC), for either prefix
 pub fn device_id_suffix(id: &str) -> Option<&str> {

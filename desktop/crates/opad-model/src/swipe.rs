@@ -12,7 +12,7 @@ use std::fmt;
 pub const MOD_CTRL: u32 = 0x01;
 pub const MOD_SHIFT: u32 = 0x02;
 pub const MOD_ALT: u32 = 0x04;
-pub const MOD_GUI: u32 = 0x08;
+pub(crate) const MOD_GUI: u32 = 0x08;
 
 /// HID keyboard usages of the keys named below
 mod usage {
@@ -189,7 +189,7 @@ pub const OSU_SHORTCUTS: &[OsuShortcut] = {
 
 /// The shortcut a key and modifiers trigger, if osu! has one (and it is
 /// offered on this platform)
-pub fn osu_shortcut(usage: u32, modifiers: u32) -> Option<OsuShortcut> {
+pub(crate) fn osu_shortcut(usage: u32, modifiers: u32) -> Option<OsuShortcut> {
     OSU_SHORTCUTS
         .iter()
         .copied()

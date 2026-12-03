@@ -99,7 +99,7 @@ fn decode_failed_message(len: u32, detail: u32) -> String {
 
 /// The pad's boot reason: ESP-IDF's `esp_reset_reason_t`, which the firmware
 /// sends in DIAG_EVENT_BOOT (`esp_reset_reason()` in `firmware/main/app_main.c`)
-pub fn reset_reason_to_str(reason: u32) -> &'static str {
+pub(crate) fn reset_reason_to_str(reason: u32) -> &'static str {
     match reason {
         1 => "POWERON_RESET",
         2 => "EXT_RESET",

@@ -1,7 +1,7 @@
 //! HID keyboard usages as text
 
 /// Helper converting standard HID usage to character representation
-pub fn hid_usage_to_char(usage: u32) -> String {
+pub(crate) fn hid_usage_to_char(usage: u32) -> String {
     match usage {
         0x04..=0x1D => {
             let ch = (b'A' + (usage - 0x04) as u8) as char;
