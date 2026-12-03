@@ -91,14 +91,74 @@ static void test_single_key_fault_and_recovery(void)
     assert(!res.key_fault_started[0] && !res.key_fault_started[1]);
     assert(h.key_faulted[1]);
 
-    // Readings for key 1 resume at t=8000
-    he_health_record_frame(&h, 8000);
-    he_health_record_valid(&h, 0, 8000);
-    he_health_record_valid(&h, 1, 8000);
-    res = he_health_check(&h, 8000);
-    assert(!res.adc_stalled);
-    assert(res.key_fault_cleared[1]);
+    // Readings for key 1 resume at t=8000: the fault clears only after
+    // HE_CLEAR_FRAMES frames in a row carried one
+    int64_t t = 8000;
+    for (int i = 0; i < HE_CLEAR_FRAMES; i++, t += 50) {
+        he_health_record_frame(&h, t);
+        he_health_record_valid(&h, 0, t);
+        he_health_record_valid(&h, 1, t);
+        res = he_health_check(&h, t);
+        assert(!res.adc_stalled);
+        assert(res.key_fault_cleared[1] == (i == HE_CLEAR_FRAMES - 1));
+    }
     assert(!h.key_faulted[1]);
+}
+
+// A faulted key that gets a single valid reading (a stray word that passed
+// the CRC on a floating MISO) stays faulted, and so do scattered ones (F2-01)
+static void test_one_valid_reading_does_not_clear_a_fault(void)
+{
+    he_health_t h;
+    he_health_init(&h, 0);
+    h.adc_ok = true;
+    int64_t t = 0;
+    // Key 0 healthy, key 1 never read: faulted after HE_STALL_US
+    for (; t <= HE_STALL_US + 50; t += 50) {
+        he_health_record_frame(&h, t);
+        he_health_record_valid(&h, 0, t);
+        if (t > 0 && t % HE_CHECK_US == 0) {
+            he_health_check(&h, t);  // he_task, on time: a late check forgives
+        }
+    }
+    he_health_check_result_t res = he_health_check(&h, t);
+    assert(h.key_faulted[1]);
+
+    // One valid reading, then none
+    he_health_record_frame(&h, t);
+    he_health_record_valid(&h, 0, t);
+    he_health_record_valid(&h, 1, t);
+    res = he_health_check(&h, t);
+    assert(!res.key_fault_cleared[1] && h.key_faulted[1]);
+
+    // Valid readings in every other frame, for a long time: never a run
+    for (int i = 0; i < 10 * HE_CLEAR_FRAMES; i++) {
+        t += 50;
+        he_health_record_frame(&h, t);
+        he_health_record_valid(&h, 0, t);
+        if (i % 2 == 0) {
+            he_health_record_valid(&h, 1, t);
+        }
+        res = he_health_check(&h, t);
+        assert(!res.key_fault_cleared[1] && h.key_faulted[1]);
+    }
+
+    // A run one frame short of HE_CLEAR_FRAMES, a gap, then a short run
+    for (int i = 0; i < HE_CLEAR_FRAMES - 1; i++) {
+        t += 50;
+        he_health_record_frame(&h, t);
+        he_health_record_valid(&h, 1, t);
+    }
+    t += 50;
+    he_health_record_frame(&h, t);
+    for (int i = 0; i < 2; i++) {
+        t += 50;
+        he_health_record_frame(&h, t);
+        he_health_record_valid(&h, 1, t);
+    }
+    res = he_health_check(&h, t);
+    assert(!res.key_fault_cleared[1] && h.key_faulted[1]);
+    printf("✓ test_one_valid_reading_does_not_clear_a_fault passed\n");
 }
 
 static void test_recovery_requires_key_seen_up(void)
@@ -371,6 +431,7 @@ int main(void)
 
     printf("Running test_single_key_fault_and_recovery...\n");
     test_single_key_fault_and_recovery();
+    test_one_valid_reading_does_not_clear_a_fault();
 
     printf("Running test_recovery_requires_key_seen_up...\n");
     test_recovery_requires_key_seen_up();

@@ -48,6 +48,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "boards/waveshare_esp32s3_touch_lcd_2/board.h"
+#include <stdatomic.h>
 
 static const char *TAG = "he";
 
@@ -89,7 +90,9 @@ static const he_rt_params_t HE_PARAMS_NEVER = {
 // caller does its work, says done, he_task starts it. Only he_task stops and
 // starts the source.
 typedef enum { PROBE_IDLE, PROBE_ASKED, PROBE_PAUSED, PROBE_DONE } probe_state_t;
-static volatile probe_state_t s_probe;
+// Atomic: the caller gives up on a timeout with a compare-and-swap, so a
+// late he_task can never leave it PAUSED with nobody to end the pause (F2-04)
+static _Atomic probe_state_t s_probe;
 static SemaphoreHandle_t s_probe_ack;
 static StaticSemaphore_t s_probe_ack_buf;
 static TaskHandle_t s_task;
@@ -290,10 +293,15 @@ static bool check_health(int64_t now)
 // The pause's side of the handshake; true while the ADC is paused for it
 static bool serve_probe(void)
 {
-    switch (s_probe) {
+    switch (atomic_load(&s_probe)) {
     case PROBE_ASKED: {
-        // Every key up first: nothing is read while paused, and a key held
-        // across the pause must be seen up before it presses again
+        // Source stopped first: a press landing between the fault and the
+        // stop would otherwise stay down for the whole pause (F2-03)
+        if (s_health.adc_ok) {
+            source_stop();  // frees SPI3 for the board test
+        }
+        // Every key up: nothing is read while paused, and a key held across
+        // the pause must be seen up before it presses again
         int64_t now = esp_timer_get_time();
         portENTER_CRITICAL(&s_lock);
         for (int k = 0; k < HE_KEYS_MAX; k++) {
@@ -301,10 +309,17 @@ static bool serve_probe(void)
         }
         portEXIT_CRITICAL(&s_lock);
         publish();
-        if (s_health.adc_ok) {
-            source_stop();  // frees SPI3 for the board test
+        probe_state_t asked = PROBE_ASKED;
+        if (!atomic_compare_exchange_strong(&s_probe, &asked, PROBE_PAUSED)) {
+            // The caller stopped waiting: undo the pause at once
+            if (s_health.adc_ok && source_start() != ESP_OK) {
+                s_health.adc_ok = false;  // the recovery below retries
+            }
+            portENTER_CRITICAL(&s_lock);
+            he_health_on_probe_done(&s_health, esp_timer_get_time());
+            portEXIT_CRITICAL(&s_lock);
+            return false;
         }
-        s_probe = PROBE_PAUSED;
         xSemaphoreGive(s_probe_ack);
         return true;
     }
@@ -317,7 +332,7 @@ static bool serve_probe(void)
         portENTER_CRITICAL(&s_lock);
         he_health_on_probe_done(&s_health, esp_timer_get_time());  // the pause was not a stall
         portEXIT_CRITICAL(&s_lock);
-        s_probe = PROBE_IDLE;
+        atomic_store(&s_probe, PROBE_IDLE);
         xSemaphoreGive(s_probe_ack);
         return false;
     case PROBE_IDLE:
@@ -614,7 +629,7 @@ bool he_backend_keys_absent(void)
 }
 
 // One caller at a time: the module monitor and the board test (protocol task)
-// both pause, so the claim is made under s_lock. he_task answers within a
+// both pause, so the claim is one compare-and-swap. he_task answers within a
 // couple of milliseconds; the timeouts only guard against a stuck task.
 #define PROBE_ACK_TICKS pdMS_TO_TICKS(500)
 
@@ -623,22 +638,24 @@ esp_err_t he_backend_run_paused(void (*fn)(void *arg), void *arg)
     if (!s_running) {
         return ESP_ERR_INVALID_STATE;
     }
-    portENTER_CRITICAL(&s_lock);
-    bool free = s_probe == PROBE_IDLE;
-    if (free) {
-        s_probe = PROBE_ASKED;
-    }
-    portEXIT_CRITICAL(&s_lock);
-    if (!free) {
+    probe_state_t idle = PROBE_IDLE;
+    if (!atomic_compare_exchange_strong(&s_probe, &idle, PROBE_ASKED)) {
+        // Another caller is paused, or a pause that timed out is still ending
         return ESP_ERR_INVALID_STATE;
     }
+    // An ack left over from a timed-out pause must not stand for this one
+    xSemaphoreTake(s_probe_ack, 0);
     xTaskNotifyGive(s_task);
     if (xSemaphoreTake(s_probe_ack, PROBE_ACK_TICKS) != pdTRUE) {
-        s_probe = PROBE_IDLE;  // never paused
-        return ESP_ERR_TIMEOUT;
+        probe_state_t asked = PROBE_ASKED;
+        if (atomic_compare_exchange_strong(&s_probe, &asked, PROBE_IDLE)) {
+            return ESP_ERR_TIMEOUT;  // never paused
+        }
+        // he_task paused just as the wait ran out: its ack is on the way
+        xSemaphoreTake(s_probe_ack, PROBE_ACK_TICKS);
     }
     fn(arg);
-    s_probe = PROBE_DONE;
+    atomic_store(&s_probe, PROBE_DONE);
     xTaskNotifyGive(s_task);
     xSemaphoreTake(s_probe_ack, PROBE_ACK_TICKS);
     return ESP_OK;

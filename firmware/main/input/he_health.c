@@ -14,7 +14,10 @@ void he_health_init(he_health_t *h, int64_t now)
         h->last_valid_us[k] = now;
         h->key_faulted[k] = false;
         h->fault_since_us[k] = 0;
+        h->valid_frame[k] = 0;
+        h->valid_run[k] = 0;
     }
+    h->frames = 0;
     h->adc_ok = false;
     h->backoff_us = HE_RESTART_BACKOFF_MIN_US;
     h->retry_at_us = 0;
@@ -87,7 +90,8 @@ he_health_check_result_t he_health_check(he_health_t *h, int64_t now)
                 h->fault_since_us[k] = now;
                 h->key_faulted[k] = true;
                 res.key_fault_started[k] = true;
-            } else if (!stale && h->key_faulted[k]) {
+            } else if (!stale && h->key_faulted[k] && h->valid_run[k] >= HE_CLEAR_FRAMES) {
+                // Only a run of valid frames clears it, not one stray word
                 h->key_faulted[k] = false;
                 res.key_fault_cleared[k] = true;
             }

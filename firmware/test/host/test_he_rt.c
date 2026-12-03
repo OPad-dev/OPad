@@ -549,6 +549,105 @@ static void test_low_actuation_floors(void)
     printf("✓ test_low_actuation_floors passed\n");
 }
 
+// Random settings, calibrations and readings (F2-10 item 3): he_params_build
+// keeps he_rt.h's ordering, and the engine never presses a key that was not
+// seen up since boot, a fault or a threshold change that left it deep.
+static uint32_t prop_rng = 0x2545F491u;
+static uint32_t prop_next(void)
+{
+    prop_rng ^= prop_rng << 13;
+    prop_rng ^= prop_rng >> 17;
+    prop_rng ^= prop_rng << 5;
+    return prop_rng;
+}
+
+static uint32_t prop_range(uint32_t lo, uint32_t hi)
+{
+    return lo + prop_next() % (hi - lo + 1);
+}
+
+static bool prop_params(he_rt_params_t *out)
+{
+    he_key_settings_t st = {
+        .actuation = (uint16_t)prop_range(0, 1200),
+        .release_hyst = (uint16_t)prop_range(0, 400),
+        .rt_press = (uint16_t)prop_range(0, 400),
+        .rt_release = (uint16_t)prop_range(0, 400),
+        .top_reset = (uint16_t)prop_range(0, 600),
+        .bottom_dz = (uint16_t)prop_range(0, 300),
+        .rapid_trigger = prop_next() & 1,
+        .continuous = prop_next() & 1,
+        .no_floor = (prop_next() % 8) == 0,
+    };
+    int32_t rest = (int32_t)prop_range(500, 3000);
+    he_calibration_t cal = {.rest = rest, .full = rest + (int32_t)prop_range(1, 900), .valid = prop_next() & 1};
+    he_limits_t lim = {.min_movement = (int32_t)prop_range(1, 40), .min_top_reset = (int32_t)prop_range(1, 40)};
+    uint32_t r = he_params_build(&st, &cal, &lim, out);
+    if (HE_PARAMS_FAILED(r)) {
+        return false;
+    }
+    assert(out->top_reset <= out->release);
+    assert(out->release < out->actuation);
+    assert(out->actuation <= out->peak_cap);
+    assert(out->rt_press >= 1 && out->rt_release >= 1);
+    return true;
+}
+
+static void test_random_params_and_readings_keep_the_invariants(void)
+{
+    int built = 0;
+    for (int c = 0; c < 20000; c++) {
+        he_rt_params_t p;
+        if (!prop_params(&p)) {
+            continue;
+        }
+        built++;
+        he_rt_key_t k;
+        he_rt_init(&k, &p);
+        bool seen_up = false;  // a reading at or below `release` since boot/fault/reload
+        bool down = false;
+        int32_t raw = p.release + (int32_t)prop_range(0, 600) - 300;
+        for (int i = 0; i < 300; i++) {
+            uint32_t what = prop_next() % 100;
+            if (what == 0) {
+                he_rt_event_t ev = he_rt_fault(&k);
+                assert(ev == (down ? HE_RT_UP : HE_RT_NONE));
+                down = false;
+                seen_up = false;
+                continue;
+            }
+            if (what == 1 && !down) {
+                he_rt_params_t np;
+                if (prop_params(&np)) {
+                    he_rt_set_params(&k, &np, raw);
+                    if (raw > np.release) {
+                        seen_up = false;
+                    }
+                }
+                continue;
+            }
+            // A walk with now and then a jump (a spike or a fast press)
+            raw += (prop_next() % 10 == 0) ? (int32_t)prop_range(0, 1600) - 800
+                                           : (int32_t)prop_range(0, 80) - 40;
+            if (raw <= k.p.release) {
+                seen_up = true;
+            }
+            he_rt_event_t ev = he_rt_step(&k, raw);
+            if (ev == HE_RT_DOWN) {
+                assert(!down);
+                assert(seen_up);
+                down = true;
+            } else if (ev == HE_RT_UP) {
+                assert(down);
+                down = false;
+            }
+            assert(he_rt_is_down(&k) == down);
+        }
+    }
+    assert(built > 1000);
+    printf("✓ test_random_params_and_readings_keep_the_invariants passed (%d builds)\n", built);
+}
+
 static void pending(const char *name, const char *why)
 {
     printf("- %s PENDING: %s\n", name, why);
@@ -615,6 +714,7 @@ int main(void)
     test_boot_held();
     test_slow_press_no_chatter();
     test_params_validation();
+    test_random_params_and_readings_keep_the_invariants();
     pending("continuous_off_by_default", "product defaults are set with the calibration manager (Phase 5)");
     pending("noise_spikes_at_validated_settings", "needs the raw-conversion noise floor (OPEN A)");
     pending("recorded_trace_replay", "needs raw 250 us frame traces from the pad");
