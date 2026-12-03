@@ -4,6 +4,7 @@
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("opad-gui builds for Linux and Windows only");
 
+mod calibration;
 mod chrome;
 mod designer;
 mod dialogs;
@@ -431,8 +432,8 @@ pub struct App {
     pub settings_tab: settings::Tab,
     /// The tosu version installed, read from its folder (About)
     pub tosu_version: Option<String>,
-    /// Keys shows the Hall Effect calibration instead of its sections
-    pub calibrating: bool,
+    /// The Hall Effect calibration Keys shows instead of its sections
+    pub cal: calibration::Calibration,
     /// Pad shows its technical lines (running slot, counter generation)
     pub pad_details: bool,
     /// The Stats page's tap rate (KPM) statistics
@@ -440,11 +441,7 @@ pub struct App {
     pub he_calibration: Option<opad_model::HeCalibrationStatus>,
     /// Key 3's counters, with a pad that has three keys
     pub key3: Option<opad_model::Key3Counters>,
-    pub cal_progress: Option<opad_model::HeCalibrationProgress>,
     pub keys: keys::KeysState,
-    pub cal_status_msg: Option<String>,
-    pub cal_starting: bool,
-    cal_epoch: u64,
 }
 
 /// How often the daemon looks for a change in what it sends the app
@@ -754,16 +751,12 @@ impl App {
             diagnostics: diagnostics::DiagnosticsState::default(),
             settings_tab: settings::Tab::default(),
             tosu_version: settings::installed_tosu_version(),
-            calibrating: false,
+            cal: calibration::Calibration::default(),
             pad_details: false,
             stats: stats::StatsState::default(),
             he_calibration: None,
             key3: None,
-            cal_progress: None,
             keys: keys::KeysState::default(),
-            cal_status_msg: None,
-            cal_starting: false,
-            cal_epoch: 0,
         };
         if let Some(target) = initial {
             app.show(target);
@@ -885,7 +878,7 @@ impl App {
 
     /// The Keys page's live switch view is on screen
     fn live_view_shown(&self) -> bool {
-        self.window.is_some() && !self.minimized && self.page == Page::Keys && !self.calibrating
+        self.window.is_some() && !self.minimized && self.page == Page::Keys && !self.cal.is_open()
     }
 
     /// Display frames are asked for only while a drawn stem still moves:
@@ -1066,9 +1059,7 @@ impl App {
                             self.feed_attempt = self.feed_attempt.wrapping_add(1);
                         }
                         if device_just_connected || !device_connected {
-                            self.cal_epoch = self.cal_epoch.wrapping_add(1);
-                            self.cal_progress = None;
-                            self.cal_starting = false;
+                            self.cal.pad_changed();
                         }
                         self.daemon_online = true;
                         self.daemon_spawn_attempted = false;
@@ -1403,80 +1394,52 @@ impl App {
                 }
             },
             Message::StartCalibration => {
-                self.cal_epoch = self.cal_epoch.wrapping_add(1);
-                self.cal_starting = true;
-                self.cal_progress = None;
-                self.cal_status_msg = Some("Starting calibration on pad...".to_string());
-                let epoch = self.cal_epoch;
+                let epoch = self.cal.start();
                 return Task::perform(
                     ipc::request(IpcRequest::StartHeCalibration),
                     move |response| Message::StartCalibrationDone(epoch, response),
                 );
             }
             Message::StartCalibrationDone(epoch, res) => {
-                if epoch != self.cal_epoch {
-                    return Task::none();
-                }
-                self.cal_starting = matches!(res, Ok(IpcResponse::HeCalibrationStarted));
-                match res {
-                    Ok(IpcResponse::HeCalibrationStarted) => {
-                        self.cal_status_msg = None;
-                    }
-                    other => self.calibration_failed(
+                let ok = matches!(res, Ok(IpcResponse::HeCalibrationStarted));
+                if self.cal.started(epoch, ok) && !ok {
+                    self.calibration_failed(
                         "The calibration did not start. Check the pad's USB cable and try again.",
-                        other,
-                    ),
+                        res,
+                    );
                 }
             }
             Message::CancelCalibration => {
-                self.cal_epoch = self.cal_epoch.wrapping_add(1);
-                self.cal_starting = false;
-                self.cal_status_msg = Some("Cancelling calibration...".to_string());
-                let epoch = self.cal_epoch;
+                let epoch = self.cal.cancel();
                 return Task::perform(
                     ipc::request(IpcRequest::CancelHeCalibration),
                     move |response| Message::CancelCalibrationDone(epoch, response),
                 );
             }
             Message::CancelCalibrationDone(epoch, res) => {
-                if epoch != self.cal_epoch {
-                    return Task::none();
-                }
-                match res {
-                    Ok(IpcResponse::HeCalibrationCancelled) => {
-                        self.cal_status_msg = Some("Calibration cancelled.".to_string());
-                        self.cal_progress = None;
-                    }
-                    other => self.calibration_failed(
+                let ok = matches!(res, Ok(IpcResponse::HeCalibrationCancelled));
+                if self.cal.cancelled(epoch, ok) && !ok {
+                    self.calibration_failed(
                         "The calibration could not be cancelled. Try again.",
-                        other,
-                    ),
+                        res,
+                    );
                 }
             }
             Message::Keys(msg) => return keys::update(self, msg),
             Message::PollCalibration => {
                 if !self.device_connected {
-                    if self.cal_progress.is_some() {
-                        self.cal_progress = None;
-                        self.cal_status_msg = Some("Pad disconnected.".to_string());
-                    }
+                    self.cal.pad_missing();
                     return Task::none();
                 }
-                let epoch = self.cal_epoch;
+                let epoch = self.cal.epoch();
                 return Task::perform(
                     ipc::request(IpcRequest::GetHeCalibrationProgress),
                     move |response| Message::CalibrationProgress(epoch, response),
                 );
             }
             Message::CalibrationProgress(epoch, res) => {
-                if epoch != self.cal_epoch {
-                    return Task::none();
-                }
-                if let Ok(IpcResponse::HeCalibrationProgress(prog)) = res {
-                    if prog.is_some() {
-                        self.cal_starting = false;
-                    }
-                    self.cal_progress = prog;
+                if let Ok(IpcResponse::HeCalibrationProgress(progress)) = res {
+                    self.cal.progress_arrived(epoch, progress);
                 }
             }
             Message::StartDaemon => {
@@ -1984,7 +1947,7 @@ impl App {
             }
             Message::RevertPad => self.revert_pad_form(),
             Message::CloseCalibration => {
-                self.calibrating = false;
+                self.cal.close();
                 return self.poll();
             }
             Message::TogglePadDetails => self.pad_details = !self.pad_details,
@@ -2469,7 +2432,7 @@ impl App {
                     .push(window::frames().map(|at| Message::Keys(keys::KeysMessage::Frame(at))));
             }
         }
-        if self.window.is_some() && self.page == Page::Keys && self.calibrating {
+        if self.window.is_some() && self.page == Page::Keys && self.cal.is_open() {
             subscriptions.push(
                 iced::time::every(Duration::from_millis(100)).map(|_| Message::PollCalibration),
             );
@@ -3506,14 +3469,7 @@ impl App {
             "gui",
             format!("{text} ({raw})"),
         );
-        self.cal_status_msg = Some(
-            if raw.starts_with("daemon unreachable") {
-                "OPad's service did not answer. Try again in a moment."
-            } else {
-                text
-            }
-            .to_string(),
-        );
+        self.cal.failed(text, &raw);
     }
 
     /// Show the page and tab `target` names
@@ -3523,10 +3479,7 @@ impl App {
             Section::Any => {}
             Section::Settings(tab) => self.settings_tab = tab,
             Section::Trouble(tab) => self.diagnostics.active_tab = tab,
-            Section::Calibration => {
-                self.calibrating = true;
-                self.cal_status_msg = None;
-            }
+            Section::Calibration => self.cal.open(),
         }
         self.start_log_watch();
     }
@@ -3561,18 +3514,13 @@ impl App {
         let page = target.page;
         // A calibration that is not running does not stay open behind the
         // other pages
-        let calibration_running = self.cal_starting
-            || self
-                .cal_progress
-                .as_ref()
-                .is_some_and(|p| p.stage.is_running());
-        if page != Page::Keys && !calibration_running {
-            self.calibrating = false;
+        if page != Page::Keys && !self.cal.is_running() {
+            self.cal.close();
         }
         self.show(target);
         self.capturing_key = None;
         self.capture_hint = None;
-        if page != Page::Keys || self.calibrating {
+        if page != Page::Keys || self.cal.is_open() {
             self.keys.stop_live();
         }
         if page == Page::Settings {
@@ -3669,9 +3617,7 @@ impl App {
         self.tosu_connected = false;
         self.mode = RuntimeMode::Idle;
         self.device_info = None;
-        self.cal_epoch = self.cal_epoch.wrapping_add(1);
-        self.cal_progress = None;
-        self.cal_starting = false;
+        self.cal.pad_changed();
         self.he_calibration = None;
         self.key3 = None;
         self.latency = None;
@@ -4585,9 +4531,9 @@ mod tests {
             watched_names(&app),
             ["GetStatus", "GetUpdateStatus", "GetHeLive"]
         );
-        app.calibrating = true;
+        app.cal.open();
         assert_eq!(watched_names(&app), ["GetStatus", "GetUpdateStatus"]);
-        app.calibrating = false;
+        app.cal.close();
 
         app.page = Page::Troubleshooting;
         app.diagnostics.active_tab = troubleshooting::Tab::Logs;
@@ -4954,7 +4900,7 @@ mod tests {
         assert_eq!(app.settings_tab, settings::Tab::Updates);
         let (app, _) = App::new(true, Target::from_token("calibrate"));
         assert_eq!(app.page, Page::Keys);
-        assert!(app.calibrating);
+        assert!(app.cal.is_open());
     }
 
     /// An app with a pad connected and its settings loaded
@@ -5151,7 +5097,7 @@ mod tests {
         assert!(app.wants_frames());
 
         // Calibrating shows no live stems
-        app.calibrating = true;
+        app.cal.open();
         assert!(!app.wants_frames());
     }
 
@@ -5363,10 +5309,10 @@ mod tests {
         // tasks are not executed: no window, daemon connection or pad is used.
         let (mut app, _) = App::new(true, Some(Target::CALIBRATION));
         app.device_connected = true;
-        let old_epoch = app.cal_epoch;
+        let old_epoch = app.cal.epoch();
         let _ = app.update(Message::StartCalibration);
-        let epoch = app.cal_epoch;
-        assert!(app.cal_starting);
+        let epoch = app.cal.epoch();
+        assert!(app.cal.starting());
         let _ = app.update(Message::CalibrationProgress(
             old_epoch,
             Ok(IpcResponse::HeCalibrationProgress(Some(
@@ -5376,13 +5322,16 @@ mod tests {
                 },
             ))),
         ));
-        assert!(app.cal_progress.is_none());
-        assert!(app.cal_starting);
+        assert!(app.cal.progress().is_none());
+        assert!(app.cal.starting());
         let _ = app.update(Message::StartCalibrationDone(
             epoch,
             Ok(IpcResponse::HeCalibrationStarted),
         ));
-        assert!(app.cal_starting, "wait for real progress after enqueueing");
+        assert!(
+            app.cal.starting(),
+            "wait for real progress after enqueueing"
+        );
         let _ = app.update(Message::CalibrationProgress(
             epoch,
             Ok(IpcResponse::HeCalibrationProgress(Some(
@@ -5393,17 +5342,17 @@ mod tests {
             ))),
         ));
         assert_eq!(
-            app.cal_progress.as_ref().unwrap().stage,
+            app.cal.progress().unwrap().stage,
             opad_model::HeCalStage::Rest
         );
-        assert!(!app.cal_starting);
+        assert!(!app.cal.starting());
         let _ = app.update(Message::CancelCalibration);
         let _ = app.update(Message::StartCalibrationDone(
             epoch,
             Ok(IpcResponse::HeCalibrationStarted),
         ));
         assert!(
-            !app.cal_starting,
+            !app.cal.starting(),
             "late start completion cannot undo cancel"
         );
     }

@@ -830,7 +830,7 @@ fn hall_effect(app: &App) -> bool {
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
-    if app.calibrating {
+    if app.cal.is_open() {
         return crate::pages::calibration(app);
     }
     let mut content = column![

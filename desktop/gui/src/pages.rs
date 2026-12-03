@@ -748,7 +748,7 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
         .into();
     }
 
-    let progress = app.cal_progress.as_ref();
+    let progress = app.cal.progress();
     let stage = progress
         .map(|p| p.stage)
         .unwrap_or(opad_model::HeCalStage::None);
@@ -836,12 +836,12 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
             ]
             .spacing(14);
 
-            if let Some(msg) = &app.cal_status_msg {
+            if let Some(msg) = app.cal.note() {
                 col = col.push(text(msg).size(13).color(theme::YELLOW));
             }
 
             let start_btn = button(
-                text(if app.cal_starting {
+                text(if app.cal.starting() {
                     "Starting…"
                 } else {
                     "Start"
@@ -852,7 +852,7 @@ pub fn calibration(app: &App) -> Element<'_, Message> {
             .padding([8, 20])
             .style(theme::primary);
 
-            let start_btn = if app.cal_starting {
+            let start_btn = if app.cal.starting() {
                 start_btn
             } else {
                 start_btn.on_press(Message::StartCalibration)
