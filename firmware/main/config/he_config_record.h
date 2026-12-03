@@ -62,11 +62,6 @@ void he_config_default_settings(he_key_settings_t settings[2]);
 bool he_config_settings_equal(const he_key_settings_t a[2], const he_key_settings_t b[2]);
 
 /**
- * Validate a key settings struct against allowable bounds.
- */
-bool he_config_validate_settings(const he_key_settings_t *settings, char *err_msg, size_t err_msg_len);
-
-/**
  * Pack in-memory he_key_settings_t into on-disk fixed record with magic, version, and CRC.
  */
 void he_config_record_pack(he_config_record_t *rec, const he_key_settings_t settings[2]);

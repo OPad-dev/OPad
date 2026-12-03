@@ -6,7 +6,6 @@
 #include <string.h>
 #include "usb/usb_hid.h"
 #include "usb/usb_descriptors.h"
-#include "input/keypad.h"
 
 static bool host_ready;              // configured and not suspended
 static bool busy[2];                 // a report in flight per HID instance
@@ -29,7 +28,6 @@ bool tud_hid_n_keyboard_report(uint8_t instance, uint8_t report_id, uint8_t modi
 }
 int64_t esp_timer_get_time(void) { return now_us; }
 void latency_stats_record(uint32_t latency_us) { samples++; last_sample = latency_us; }
-void keypad_get_config(keypad_config_t *out) { memset(out, 0, sizeof(*out)); out->keycode1 = 0x1d; out->keycode2 = 0x1b; }
 
 // The host takes the transfer in flight on an instance
 static void host_polls(uint8_t instance)
@@ -50,8 +48,9 @@ static void reset(bool ready)
 
 int main(void)
 {
+    usb_hid_set_keycodes(0x1d, 0x1b);  // what keypad_init hands over
     usb_hid_init();
-    const uint8_t K1 = 0x1d; // keycode1 from keypad_get_config
+    const uint8_t K1 = 0x1d;
 
     // 1. Pressed before the host configured the pad: sent at mount, no sample
     reset(false);

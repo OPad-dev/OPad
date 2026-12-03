@@ -3,7 +3,6 @@
 #include "counters/counter_sync_rules.h"
 #include "input/keypad.h"
 #include "input/key_event.h"
-#include "input/he_cal.h"
 #include "config/device_config.h"
 #include "ui/ui_store.h"
 #include "freertos/FreeRTOS.h"
@@ -76,7 +75,6 @@ void runtime_save_state(void)
     counters_checkpoint(true);
     device_config_flush();
     flush_layouts();
-    he_cal_flush();
     save_unlock();
 }
 
@@ -121,7 +119,6 @@ static void runtime_supervisor_task(void *pvParameters)
                 counters_checkpoint(false);
                 device_config_flush();
                 flush_layouts();
-                he_cal_flush();
                 save_unlock();
             }
         } else if (current == OPAD_STATE_IDLE) {
@@ -137,7 +134,6 @@ static void runtime_supervisor_task(void *pvParameters)
             if (counters_keys_quiet(now, last_press, KEY_ID_COUNT)) {
                 device_config_flush();
                 flush_layouts();
-                he_cal_flush();
             }
             last_press[KEY_ID_COUNT] = s_checkpoint_failed_us;
             // Host suspend (PC sleeping, possibly losing power) writes at once

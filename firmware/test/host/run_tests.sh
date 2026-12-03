@@ -126,6 +126,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 echo "[13/34] Running test_he_cal..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_record.c" \
+    "${FW_MAIN}/config/he_config_record.c" \
     "${HOST_TEST_DIR}/test_he_cal.c" \
     -o "${BIN_DIR}/test_he_cal"
 "${BIN_DIR}/test_he_cal"
@@ -185,6 +186,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 echo "[20/34] Running test_he_cal_storage..."
 gcc -Wall -Wextra -Werror -pthread -I "${HOST_TEST_DIR}/cal_stubs" -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_record.c" \
+    "${FW_MAIN}/config/he_config_record.c" \
     "${FW_MAIN}/input/he_cal.c" \
     "${HOST_TEST_DIR}/test_he_cal_storage.c" \
     -o "${BIN_DIR}/test_he_cal_storage"

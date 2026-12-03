@@ -135,11 +135,9 @@ bool he_cal_runner_feed(he_cal_runner_t *r, const int32_t *raw)
     case HE_RUNNER_KEY1:
     case HE_RUNNER_KEY2:
     case HE_RUNNER_KEY3: {
+        // Only stages below r->keys are entered: the key before moves on to
+        // SUCCESS after the last one
         int k = (int)(r->stage - HE_RUNNER_KEY1);
-        if (k >= r->keys) {
-            r->stage = HE_RUNNER_SUCCESS;  // never reached: the key before moves on
-            return true;
-        }
         uint8_t prev_peaks = r->cap[k].peak_count;
         bool done = he_cal_capture_feed_press(&r->cap[k], raw[k]);
         if (r->cap[k].stage == HE_CAL_STAGE_FAILED) {
@@ -285,9 +283,4 @@ he_cal_start_check_t he_cal_can_start(bool he_running, bool is_idle, bool alread
         *reason_out = NULL;
     }
     return HE_CAL_START_OK;
-}
-
-bool he_cal_runner_apply_to_saved(const he_cal_runner_t *r, he_calibration_t saved[HE_KEYS_MAX])
-{
-    return he_cal_runner_get_results(r, saved);
 }

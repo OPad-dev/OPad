@@ -48,39 +48,6 @@ bool he_config_settings_equal(const he_key_settings_t a[2], const he_key_setting
     return true;
 }
 
-bool he_config_validate_settings(const he_key_settings_t *s, char *err_msg, size_t err_msg_len)
-{
-    if (!s) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "null he settings");
-        return false;
-    }
-    if (s->actuation > HE_PCT_FULL) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "actuation %u out of range [0, %d]", s->actuation, HE_PCT_FULL);
-        return false;
-    }
-    if (s->release_hyst > HE_PCT_FULL) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "hysteresis %u out of range [0, %d]", s->release_hyst, HE_PCT_FULL);
-        return false;
-    }
-    if (s->top_reset > HE_PCT_FULL) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "top_reset %u out of range [0, %d]", s->top_reset, HE_PCT_FULL);
-        return false;
-    }
-    if (s->rt_press > HE_PCT_FULL) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "rt_press %u out of range [0, %d]", s->rt_press, HE_PCT_FULL);
-        return false;
-    }
-    if (s->rt_release > HE_PCT_FULL) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "rt_release %u out of range [0, %d]", s->rt_release, HE_PCT_FULL);
-        return false;
-    }
-    if (s->bottom_dz > HE_PCT_FULL) {
-        if (err_msg && err_msg_len) snprintf(err_msg, err_msg_len, "bottom_dz %u out of range [0, %d]", s->bottom_dz, HE_PCT_FULL);
-        return false;
-    }
-    return true;
-}
-
 void he_config_record_pack(he_config_record_t *rec, const he_key_settings_t settings[2])
 {
     if (!rec) {

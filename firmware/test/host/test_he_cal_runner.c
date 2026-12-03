@@ -281,7 +281,7 @@ static void test_failures_and_cancel_keep_old_calibration(void)
         feed2(&runner, (i < 32) ? 2000 : 2100, 2080);
     }
     assert(runner.stage == HE_RUNNER_FAILED);
-    assert(!he_cal_runner_apply_to_saved(&runner, saved));
+    assert(!he_cal_runner_get_results(&runner, saved));
     assert(saved[0].rest == 2050 && saved[0].full == 2500 && saved[0].valid);
     assert(saved[1].rest == 2060 && saved[1].full == 2510 && saved[1].valid);
 
@@ -302,7 +302,7 @@ static void test_failures_and_cancel_keep_old_calibration(void)
     simulate_stroke(&runner, 2, 2090, 2500);
     assert(runner.stage == HE_RUNNER_FAILED);
     assert(runner.error == HE_CAL_ERR_PEAKS_INCONSISTENT);
-    assert(!he_cal_runner_apply_to_saved(&runner, saved));
+    assert(!he_cal_runner_get_results(&runner, saved));
     assert(saved[0].rest == 2050 && saved[0].full == 2500 && saved[0].valid);
     assert(saved[1].rest == 2060 && saved[1].full == 2510 && saved[1].valid);
 
@@ -314,7 +314,7 @@ static void test_failures_and_cancel_keep_old_calibration(void)
     simulate_stroke(&runner, 1, 2080, 2550);
     he_cal_runner_cancel(&runner);
     assert(runner.stage == HE_RUNNER_IDLE);
-    assert(!he_cal_runner_apply_to_saved(&runner, saved));
+    assert(!he_cal_runner_get_results(&runner, saved));
     assert(saved[0].rest == 2050 && saved[0].full == 2500 && saved[0].valid);
     assert(saved[1].rest == 2060 && saved[1].full == 2510 && saved[1].valid);
 

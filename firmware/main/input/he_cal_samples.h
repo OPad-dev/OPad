@@ -12,8 +12,6 @@
 
 typedef struct {
     int16_t raw[HE_CAL_SAMPLE_CAPACITY][HE_KEYS_MAX];
-    int32_t min[HE_KEYS_MAX];
-    int32_t max[HE_KEYS_MAX];
     uint16_t count;
     uint8_t keys;    // columns pushed: 2 or 3 (the pad); unused columns hold 0
     bool lost;
@@ -25,10 +23,6 @@ static inline void he_cal_samples_reset(he_cal_samples_t *s)
     s->count = 0;
     s->keys = 0;
     s->lost = false;
-    for (int k = 0; k < HE_KEYS_MAX; k++) {
-        s->min[k] = INT32_MAX;
-        s->max[k] = INT32_MIN;
-    }
 }
 
 // Inlined in on_frame (IRAM), under its existing s_lock. No allocation,
@@ -49,12 +43,7 @@ static inline __attribute__((always_inline)) void he_cal_samples_push(
     }
     s->keys = keys;
     for (int k = 0; k < HE_KEYS_MAX; k++) {
-        int32_t v = k < keys ? raw[k] : 0;
-        s->raw[s->count][k] = (int16_t)v;
-        if (k < keys) {
-            if (v < s->min[k]) s->min[k] = v;
-            if (v > s->max[k]) s->max[k] = v;
-        }
+        s->raw[s->count][k] = (int16_t)(k < keys ? raw[k] : 0);
     }
     s->count++;
 }

@@ -131,16 +131,6 @@ bool he_cal_capture_feed_rest(he_cal_capture_t *cap, int32_t raw);
  */
 bool he_cal_capture_feed_press(he_cal_capture_t *cap, int32_t raw);
 
-/**
- * Batch processing helper: feeds rest samples, then press samples, and evaluates.
- */
-he_cal_error_t he_cal_capture_process(const he_cal_capture_cfg_t *cfg,
-                                      const int32_t *rest_samples, size_t rest_len,
-                                      const int32_t *press_samples, size_t press_len,
-                                      he_calibration_t *out_cal);
-
-const char *he_cal_error_to_name(he_cal_error_t err);
-
 #ifdef __cplusplus
 }
 #endif

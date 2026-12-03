@@ -1,6 +1,5 @@
 #include "usb_hid.h"
 #include "usb_descriptors.h"
-#include "input/keypad.h"
 #include "input/latency_stats.h"
 #include "diag/diag.h"
 #include "esp_timer.h"
@@ -13,7 +12,7 @@ static const char *TAG = "usb_hid";
 
 static uint8_t s_key1_code = 0x1D; // 'z'
 static uint8_t s_key2_code = 0x1B; // 'x'
-static uint8_t s_retry_code = 0x35; // '`' / '~' (osu! Quick Retry, the touchscreen)
+static const uint8_t s_retry_code = 0x35; // '`' / '~' (osu! Quick Retry, the touchscreen)
 
 /*
  * Two keyboard reports, each on its own endpoint: key 1 and the touchscreen
@@ -108,21 +107,12 @@ static void record_pending_latency(hid_link_t *link)
     }
 }
 
+// keypad_init already handed over keys 1 and 2's codes (keypad_set_config)
 esp_err_t usb_hid_init(void)
 {
-    keypad_config_t cfg;
-    keypad_get_config(&cfg);
-    s_key1_code = cfg.keycode1;
-    s_key2_code = cfg.keycode2;
-
     ESP_LOGI(TAG, "USB HID keyboard initialized (Key1: 0x%02X, Key2: 0x%02X, Key3: 0x%02X, TouchRetry: 0x%02X)",
              s_key1_code, s_key2_code, (uint8_t)atomic_load(&s_key3_route), s_retry_code);
     return ESP_OK;
-}
-
-bool usb_hid_is_ready(void)
-{
-    return tud_hid_n_ready(HID_INSTANCE_KEYBOARD);
 }
 
 static bool try_submit(hid_link_t *link);
@@ -149,11 +139,6 @@ bool usb_hid_set_key3(uint8_t key3_code, uint8_t game_keys)
     }
     atomic_store(&s_key3_route, route);
     return true;
-}
-
-void usb_hid_set_touch_retry_code(uint8_t code)
-{
-    s_retry_code = code;
 }
 
 // What a report carried: each key's press count (when it rides this link),

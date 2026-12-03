@@ -31,7 +31,6 @@ static const char *TAG = "touch_retry";
 #define CST816_I2C_TIMEOUT_MS   20
 
 #define CST816_REG_TOUCH_NUM    0x02
-#define CST816_REG_TOUCH_XH     0x03
 #define CST816_REG_CHIP_ID      0xA7
 #define CST816_REG_AUTO_SLEEP   0xFE
 

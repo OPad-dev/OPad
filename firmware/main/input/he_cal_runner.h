@@ -140,12 +140,6 @@ he_lock_screen_mode_t he_cal_lock_screen_mode(bool capable_host_connected,
  */
 he_cal_start_check_t he_cal_can_start(bool he_running, bool is_idle, bool already_calibrating, const char **reason_out);
 
-/**
- * @brief Apply runner results to saved calibration only if stage == HE_RUNNER_SUCCESS.
- * Leaves saved[0..1] untouched on failure or cancel.
- */
-bool he_cal_runner_apply_to_saved(const he_cal_runner_t *r, he_calibration_t saved[HE_KEYS_MAX]);
-
 #ifdef __cplusplus
 }
 #endif

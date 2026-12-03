@@ -4,6 +4,52 @@
 #include <string.h>
 #include "input/he_cal_capture.h"
 
+// Batch helper: rest samples, then press samples, then the verdict. The pad
+// feeds one sample at a time (he_cal_runner.c); this drives the same calls.
+static he_cal_error_t he_cal_capture_process(const he_cal_capture_cfg_t *cfg,
+                                             const int32_t *rest_samples, size_t rest_len,
+                                             const int32_t *press_samples, size_t press_len,
+                                             he_calibration_t *out_cal)
+{
+    he_cal_capture_t cap;
+    he_cal_capture_init(&cap, cfg);
+
+    for (size_t i = 0; i < rest_len; i++) {
+        if (he_cal_capture_feed_rest(&cap, rest_samples[i])) {
+            break;
+        }
+        if (cap.stage == HE_CAL_STAGE_FAILED) {
+            return cap.error;
+        }
+    }
+
+    if (cap.stage != HE_CAL_STAGE_PRESSES) {
+        return cap.error ? cap.error : HE_CAL_ERR_REST_NOT_STILL;
+    }
+
+    for (size_t i = 0; i < press_len; i++) {
+        if (he_cal_capture_feed_press(&cap, press_samples[i])) {
+            break;
+        }
+        if (cap.stage == HE_CAL_STAGE_FAILED) {
+            return cap.error;
+        }
+    }
+
+    if (cap.stage == HE_CAL_STAGE_PRESSES && cap.peak_count < cap.cfg.target_peaks) {
+        return HE_CAL_ERR_TOO_FEW_PEAKS;
+    }
+
+    if (cap.stage == HE_CAL_STAGE_COMPLETE) {
+        if (out_cal) {
+            *out_cal = cap.result;
+        }
+        return HE_CAL_ERR_NONE;
+    }
+
+    return cap.error;
+}
+
 // Deterministic LCG for reproducible noise
 static uint32_t s_prng = 123456789;
 static int32_t prng_noise_sd5(void)
@@ -108,7 +154,7 @@ static void test_reject_inconsistent_peaks(void)
     he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, press_samples, press_len, &cal);
     assert(err == HE_CAL_ERR_PEAKS_INCONSISTENT);
 
-    printf("✓ test_reject_inconsistent_peaks passed (%s)\n", he_cal_error_to_name(err));
+    printf("✓ test_reject_inconsistent_peaks passed (error %d)\n", (int)err);
 }
 
 static void test_reject_too_few_peaks(void)
@@ -132,7 +178,7 @@ static void test_reject_too_few_peaks(void)
     he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, press_samples, press_len, &cal);
     assert(err == HE_CAL_ERR_TOO_FEW_PEAKS);
 
-    printf("✓ test_reject_too_few_peaks passed (%s)\n", he_cal_error_to_name(err));
+    printf("✓ test_reject_too_few_peaks passed (error %d)\n", (int)err);
 }
 
 static void test_reject_span_too_small(void)
@@ -157,7 +203,7 @@ static void test_reject_span_too_small(void)
     he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, press_samples, press_len, &cal);
     assert(err == HE_CAL_ERR_SPAN_TOO_SMALL);
 
-    printf("✓ test_reject_span_too_small passed (%s)\n", he_cal_error_to_name(err));
+    printf("✓ test_reject_span_too_small passed (error %d)\n", (int)err);
 }
 
 // A switch whose magnet faces the sensor with its other pole reads lower as
@@ -260,7 +306,7 @@ static void test_reject_rest_not_still(void)
     he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, NULL, 0, &cal);
     assert(err == HE_CAL_ERR_REST_NOT_STILL);
 
-    printf("✓ test_reject_rest_not_still passed (%s)\n", he_cal_error_to_name(err));
+    printf("✓ test_reject_rest_not_still passed (error %d)\n", (int)err);
 }
 
 static void test_reject_rest_out_of_range(void)
@@ -276,7 +322,7 @@ static void test_reject_rest_out_of_range(void)
     he_cal_error_t err = he_cal_capture_process(&cfg, rest_samples, 100, NULL, 0, &cal);
     assert(err == HE_CAL_ERR_REST_OUT_OF_RANGE);
 
-    printf("✓ test_reject_rest_out_of_range passed (%s)\n", he_cal_error_to_name(err));
+    printf("✓ test_reject_rest_out_of_range passed (error %d)\n", (int)err);
 }
 
 // Rest taken with the key held ~200 counts down: rest itself passes, but the

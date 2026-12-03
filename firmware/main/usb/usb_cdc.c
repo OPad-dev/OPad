@@ -30,12 +30,6 @@ static void schedule_bootloader_reboot(void)
     }
 }
 
-esp_err_t usb_cdc_init(void)
-{
-    ESP_LOGI(TAG, "USB CDC telemetry channel initialized");
-    return ESP_OK;
-}
-
 bool usb_cdc_is_connected(void)
 {
     return s_cdc_connected && tud_cdc_n_connected(0);
@@ -69,16 +63,6 @@ size_t usb_cdc_write(const uint8_t *data, size_t len)
     uint32_t written = tud_cdc_n_write(0, data, len);
     tud_cdc_n_write_flush(0);
     return written;
-}
-
-void usb_cdc_flush(void)
-{
-    tud_cdc_n_write_flush(0);
-}
-
-void usb_cdc_reboot_to_bootloader(void)
-{
-    schedule_bootloader_reboot();
 }
 
 /*

@@ -137,7 +137,7 @@ static void test_rest_extrema_and_lost_data_fail_closed(void)
         // One moving rest sample between timer snapshots must not be missed.
         he_cal_samples_push(&s, (const int32_t[HE_KEYS_MAX]){i == 100 ? 2160 : 2086, 2086, 0}, 2);
     }
-    assert(s.min[0] == 2086 && s.max[0] == 2160);
+    assert(s.count == 128 && s.raw[100][0] == 2160 && s.raw[99][0] == 2086);
     assert(he_cal_runner_feed_samples(&r, &s));
     assert(r.stage == HE_RUNNER_FAILED && r.error == HE_CAL_ERR_REST_NOT_STILL);
 

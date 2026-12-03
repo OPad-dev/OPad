@@ -1,8 +1,7 @@
 #include "config/nvs_ns.h"
 #include "he_cal.h"
 #include "he_cal_record.h"
-#include "he_backend.h"
-#include "runtime/runtime.h"
+#include "config/he_config_record.h"
 #include "counters/counters.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
@@ -39,9 +38,8 @@ static cal_store_t s_store3 = {.key_a = "cal3_a", .key_b = "cal3_b", .slot = -1}
 static portMUX_TYPE s_cal_lock = portMUX_INITIALIZER_UNLOCKED;
 static he_calibration_t s_active_cal[HE_KEYS_MAX];
 static uint8_t s_keys = 2;  // 3 with he_cal_use_v3_store
-static bool s_dirty = false;
-// NVS runs outside the spinlock; serialize whole transactions with the
-// runtime supervisor's deferred flushes. No ISR or key task takes this mutex.
+// NVS runs outside the spinlock; serialize whole save transactions. No ISR
+// or key task takes this mutex.
 static StaticSemaphore_t s_write_mutex_buf;
 static SemaphoreHandle_t s_write_mutex;
 
@@ -56,18 +54,12 @@ static void set_factory_defaults_locked(void)
     s_store12.seq = 0;
     s_store3.slot = -1;
     s_store3.seq = 0;
-    s_dirty = false;
 }
 
 void he_cal_use_v3_store(void)
 {
     s_namespace = NVS_NS_CAL3;
     s_keys = 3;
-}
-
-uint8_t he_cal_key_count(void)
-{
-    return s_keys;
 }
 
 // The newest valid record of a store, or NULL
@@ -154,14 +146,6 @@ void he_cal_get_all(he_calibration_t out[HE_KEYS_MAX])
     portEXIT_CRITICAL(&s_cal_lock);
 }
 
-bool he_cal_is_dirty(void)
-{
-    portENTER_CRITICAL(&s_cal_lock);
-    bool dirty = s_dirty;
-    portEXIT_CRITICAL(&s_cal_lock);
-    return dirty;
-}
-
 // Write one store's next A/B slot; its slot and seq move on success
 static esp_err_t persist_store(nvs_handle_t handle, cal_store_t *st, const he_calibration_t keys[2],
                                uint16_t pair)
@@ -176,7 +160,7 @@ static esp_err_t persist_store(nvs_handle_t handle, cal_store_t *st, const he_ca
     he_cal_record_t rec;
     he_cal_record_pack(&rec, next_seq, keys);
     rec.reserved = pair;
-    rec.crc32 = he_cal_crc32(&rec, offsetof(he_cal_record_t, crc32));
+    rec.crc32 = he_config_crc32(&rec, offsetof(he_cal_record_t, crc32));
 
     esp_err_t err = nvs_set_blob(handle, next_slot == 0 ? st->key_a : st->key_b, &rec, sizeof(rec));
     if (err == ESP_OK) {
@@ -223,31 +207,6 @@ static esp_err_t persist_locked(const he_calibration_t snapshot[HE_KEYS_MAX])
     return err;
 }
 
-static esp_err_t flush_locked(void)
-{
-    he_calibration_t snapshot[HE_KEYS_MAX];
-    portENTER_CRITICAL(&s_cal_lock);
-    bool dirty = s_dirty;
-    memcpy(snapshot, s_active_cal, sizeof(snapshot));
-    portEXIT_CRITICAL(&s_cal_lock);
-    if (!dirty || runtime_get_state() != OPAD_STATE_IDLE) return ESP_OK;
-    esp_err_t err = persist_locked(snapshot);
-    if (err == ESP_OK) {
-        portENTER_CRITICAL(&s_cal_lock);
-        s_dirty = false;
-        portEXIT_CRITICAL(&s_cal_lock);
-    }
-    return err;
-}
-
-esp_err_t he_cal_flush(void)
-{
-    xSemaphoreTake(s_write_mutex, portMAX_DELAY);
-    esp_err_t err = flush_locked();
-    xSemaphoreGive(s_write_mutex);
-    return err;
-}
-
 static bool calibration_valid(const he_calibration_t in[HE_KEYS_MAX])
 {
     if (!in) return false;
@@ -262,29 +221,6 @@ static bool calibration_valid(const he_calibration_t in[HE_KEYS_MAX])
         }
     }
     return true;
-}
-
-esp_err_t he_cal_set(const he_calibration_t in[HE_KEYS_MAX])
-{
-    if (!calibration_valid(in)) return ESP_ERR_INVALID_ARG;
-    xSemaphoreTake(s_write_mutex, portMAX_DELAY);
-
-    portENTER_CRITICAL(&s_cal_lock);
-    for (int k = 0; k < s_keys; k++) {
-        s_active_cal[k] = in[k];
-    }
-    s_dirty = true;
-    portEXIT_CRITICAL(&s_cal_lock);
-    esp_err_t err = flush_locked();
-    xSemaphoreGive(s_write_mutex);
-
-#ifdef OPAD_HE_INPUT
-    if (he_backend_running()) {
-        he_backend_reload_params();
-    }
-#endif
-
-    return err;
 }
 
 esp_err_t he_cal_save(const he_calibration_t in[HE_KEYS_MAX])
@@ -309,7 +245,6 @@ esp_err_t he_cal_save(const he_calibration_t in[HE_KEYS_MAX])
         // so an error alone does not promise rollback across reboot.
         portENTER_CRITICAL(&s_cal_lock);
         memcpy(s_active_cal, full, sizeof(full));
-        s_dirty = false;
         portEXIT_CRITICAL(&s_cal_lock);
     }
     xSemaphoreGive(s_write_mutex);

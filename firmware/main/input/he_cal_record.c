@@ -1,37 +1,8 @@
 #include "he_cal_record.h"
+#include "config/he_config_record.h"
 #include <string.h>
 
 #define ADC_RAW_MAX 4095
-
-uint32_t he_cal_crc32(const void *data, size_t len)
-{
-    const uint8_t *p = (const uint8_t *)data;
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < len; i++) {
-        crc ^= p[i];
-        for (int b = 0; b < 8; b++) {
-            crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
-        }
-    }
-    return ~crc;
-}
-
-void he_cal_record_init_defaults(he_cal_record_t *rec)
-{
-    if (!rec) {
-        return;
-    }
-    memset(rec, 0, sizeof(*rec));
-    rec->magic = HE_CAL_MAGIC;
-    rec->version = HE_CAL_VERSION;
-    rec->seq = 0;
-    for (int k = 0; k < 2; k++) {
-        rec->keys[k].rest = HE_CAL_FACTORY_REST;
-        rec->keys[k].full = HE_CAL_FACTORY_FULL;
-        rec->keys[k].valid = 0;
-    }
-    rec->crc32 = he_cal_crc32(rec, offsetof(he_cal_record_t, crc32));
-}
 
 bool he_cal_record_validate(const he_cal_record_t *rec)
 {
@@ -45,7 +16,7 @@ bool he_cal_record_validate(const he_cal_record_t *rec)
         return false;
     }
 
-    uint32_t expected_crc = he_cal_crc32(rec, offsetof(he_cal_record_t, crc32));
+    uint32_t expected_crc = he_config_crc32(rec, offsetof(he_cal_record_t, crc32));
     if (rec->crc32 != expected_crc) {
         return false;
     }
@@ -124,7 +95,7 @@ void he_cal_record_pack(he_cal_record_t *rec, uint32_t seq, const he_calibration
             rec->keys[k].valid = 0;
         }
     }
-    rec->crc32 = he_cal_crc32(rec, offsetof(he_cal_record_t, crc32));
+    rec->crc32 = he_config_crc32(rec, offsetof(he_cal_record_t, crc32));
 }
 
 void he_cal_record_unpack(const he_cal_record_t *rec, he_calibration_t keys[2])

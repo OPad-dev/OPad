@@ -153,11 +153,6 @@ static esp_err_t command(uint8_t op, uint8_t addr, uint8_t data, uint8_t rx[4])
     return ads7028_transfer(tx, rx);
 }
 
-bool ads7028_crc_on(void)
-{
-    return s_crc;
-}
-
 esp_err_t ads7028_write_reg(uint8_t addr, uint8_t value)
 {
     esp_err_t err = command(ADS7028_OP_WRITE, addr, value, NULL);

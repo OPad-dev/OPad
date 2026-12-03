@@ -249,14 +249,9 @@ void app_main(void)
     }
 
     // 5b. USB CDC-ACM and protocol task (core 1), after the counters
-    err = usb_cdc_init();
+    err = usb_cdc_start_task();
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "usb_cdc_init failed: %s (continuing)", esp_err_to_name(err));
-    } else {
-        err = usb_cdc_start_task();
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "usb_cdc_start_task failed: %s (continuing)", esp_err_to_name(err));
-        }
+        ESP_LOGE(TAG, "usb_cdc_start_task failed: %s (continuing)", esp_err_to_name(err));
     }
 
     if (he_v3) {

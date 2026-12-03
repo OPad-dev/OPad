@@ -1,40 +1,44 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include "input/keypad_rules.h"
 
 /*
- * Verification test for keypad staged config rule:
- * Keycode and pin changes must wait until all keys are released (both MX switches
- * and Hall Effect sensors via key_event_is_down).
+ * The keypad task's staging rule (input/keypad_rules.h, the code keypad.c
+ * runs): keycode, pin and key 3 changes wait until the key is released for
+ * every reader, MX switches and Hall Effect sensors (key_event_is_down) alike.
  */
 
-static inline bool keypad_can_apply_staged_config(bool mx_state0, bool mx_state1,
-                                                  bool mx_rep0, bool mx_rep1,
-                                                  bool he_down0, bool he_down1)
+// Keys 1 and 2 as keypad_task checks a staged config
+static bool can_apply(bool mx0, bool mx1, bool rep0, bool rep1, bool he0, bool he1)
 {
-    return !mx_state0 && !mx_state1 &&
-           !mx_rep0 && !mx_rep1 &&
-           !he_down0 && !he_down1;
+    return keypad_key_released(mx0, rep0, he0) && keypad_key_released(mx1, rep1, he1);
 }
 
 static void test_keypad_staging_rule(void)
 {
     // Both MX and HE released: can apply
-    assert(keypad_can_apply_staged_config(false, false, false, false, false, false));
+    assert(can_apply(false, false, false, false, false, false));
 
     // MX held: blocked
-    assert(!keypad_can_apply_staged_config(true, false, false, false, false, false));
-    assert(!keypad_can_apply_staged_config(false, true, false, false, false, false));
-    assert(!keypad_can_apply_staged_config(false, false, true, false, false, false));
-    assert(!keypad_can_apply_staged_config(false, false, false, true, false, false));
+    assert(!can_apply(true, false, false, false, false, false));
+    assert(!can_apply(false, true, false, false, false, false));
+    assert(!can_apply(false, false, true, false, false, false));
+    assert(!can_apply(false, false, false, true, false, false));
 
     // HE held (on HE pad, MX states are false): blocked (prevents mid-hold phantom keycodes)
-    assert(!keypad_can_apply_staged_config(false, false, false, false, true, false));
-    assert(!keypad_can_apply_staged_config(false, false, false, false, false, true));
-    assert(!keypad_can_apply_staged_config(false, false, false, false, true, true));
+    assert(!can_apply(false, false, false, false, true, false));
+    assert(!can_apply(false, false, false, false, false, true));
+    assert(!can_apply(false, false, false, false, true, true));
 
     // Both MX and HE held: blocked
-    assert(!keypad_can_apply_staged_config(true, false, false, false, true, false));
+    assert(!can_apply(true, false, false, false, true, false));
+
+    // Key 3 (its usage and game keys) waits for key 3 alone
+    assert(keypad_key_released(false, false, false));
+    assert(!keypad_key_released(true, false, false));
+    assert(!keypad_key_released(false, true, false));
+    assert(!keypad_key_released(false, false, true));
 
     printf("✓ test_keypad_staging_rule passed\n");
 }

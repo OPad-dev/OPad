@@ -7,7 +7,8 @@
  * sequence numbers and CRC32 checks (he_cal_record.h).
  *
  * Missing or corrupted records fall back to factory defaults (valid=false)
- * without erasing NVS. On V3, key 3's record pairs with the keys 1-2 record
+ * without erasing NVS. Writes are immediate, through he_cal_save only (the
+ * end of a calibration). On V3, key 3's record pairs with the keys 1-2 record
  * of the same save (he_cal.c); an unpaired key 3 loads uncalibrated.
  */
 
@@ -31,9 +32,6 @@ extern "C" {
  */
 void he_cal_use_v3_store(void);
 
-/** @brief Keys calibrated: 2, or 3 after he_cal_use_v3_store. */
-uint8_t he_cal_key_count(void);
-
 esp_err_t he_cal_init(void);
 
 /**
@@ -48,12 +46,6 @@ void he_cal_get(uint8_t key_index, he_calibration_t *out);
 void he_cal_get_all(he_calibration_t out[HE_KEYS_MAX]);
 
 /**
- * @brief Save new calibration for the module's keys (he_cal_key_count of in[]).
- * If in IDLE state, writes to NVS immediately. Otherwise updates RAM and marks dirty.
- */
-esp_err_t he_cal_set(const he_calibration_t in[HE_KEYS_MAX]);
-
-/**
  * @brief Commit interactive calibration before publishing it in RAM.
  * Any runtime state: the caller finishes a calibration, whose keys stay
  * suppressed until this returns. A write failure keeps the previous active
@@ -63,16 +55,6 @@ esp_err_t he_cal_set(const he_calibration_t in[HE_KEYS_MAX]);
  * The caller reloads backend thresholds after checking the result.
  */
 esp_err_t he_cal_save(const he_calibration_t in[HE_KEYS_MAX]);
-
-/**
- * @brief Flush deferred calibration writes to NVS if state is IDLE.
- */
-esp_err_t he_cal_flush(void);
-
-/**
- * @brief Check if there are unpersisted calibration changes.
- */
-bool he_cal_is_dirty(void);
 
 #ifdef __cplusplus
 }

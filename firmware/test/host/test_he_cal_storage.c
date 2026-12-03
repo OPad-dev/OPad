@@ -6,7 +6,6 @@
 #include <time.h>
 #include "input/he_cal.h"
 #include "input/he_cal_record.h"
-#include "runtime/runtime.h"
 #include "nvs.h"
 #include "config/nvs_ns.h"
 
@@ -19,9 +18,7 @@ static int fail_at; // 1 = open, 2 = set_blob, 3 = commit
 static const char *fail_key; // NULL = any key, else only set_blob of this key
 static unsigned writes;
 static bool exercise_concurrency;
-static opad_state_t mode = OPAD_STATE_IDLE;
 
-opad_state_t runtime_get_state(void) { return mode; }
 void counters_record_nvs_write(void) { writes++; }
 
 // he_cal.c opens whatever name config/nvs_ns.c gives it; the copy itself is
@@ -124,8 +121,6 @@ int main(void)
         fail_at = failure;
         assert(he_cal_save(next) == ESP_FAIL);
         expect_active(old);
-        assert(!he_cal_is_dirty());
-        assert(he_cal_flush() == ESP_OK);
         assert(writes == expected_writes);
         assert(he_cal_init() == ESP_OK);
         if (failure == 3) {
@@ -141,30 +136,19 @@ int main(void)
         }
     }
     fail_at = 0;
-    // A finished run is saved whatever the runtime state: its keys are
-    // suppressed until the save returns, and tosu may report a replay or an
-    // autoplay map as gameplay mid-run (F3-05)
-    mode = OPAD_STATE_PLAYING;
+    // A finished run is saved whatever the runtime state (he_cal.c does not
+    // read it): its keys are suppressed until the save returns, and tosu may
+    // report a replay or an autoplay map as gameplay mid-run (F3-05)
     assert(he_cal_save(old) == ESP_OK);
     assert(writes == ++expected_writes);
-    mode = OPAD_STATE_COOLDOWN;
-    assert(he_cal_save(next) == ESP_OK);
-    assert(writes == ++expected_writes);
-    expect_active(next);
-    mode = OPAD_STATE_IDLE;
+    expect_active(old);
     assert(he_cal_save(next) == ESP_OK);
     assert(writes == ++expected_writes);
     assert(stored[0][0] && stored[0][1]);
     assert(he_cal_init() == ESP_OK);
     expect_active(next);
 
-    // Existing deferred API still flushes once IDLE, serialized with saves.
-    mode = OPAD_STATE_PLAYING;
-    assert(he_cal_set(old) == ESP_OK && he_cal_is_dirty());
-    assert(he_cal_flush() == ESP_OK && writes == expected_writes);
-    mode = OPAD_STATE_IDLE;
-    assert(he_cal_flush() == ESP_OK && writes == ++expected_writes);
-    assert(!he_cal_is_dirty());
+    assert(he_cal_save(old) == ESP_OK && writes == ++expected_writes);
     assert(he_cal_init() == ESP_OK);
     expect_active(old);
     uint32_t before_seq = store[0][0].seq > store[0][1].seq ? store[0][0].seq : store[0][1].seq;

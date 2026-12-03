@@ -14,18 +14,10 @@ extern "C" {
 esp_err_t usb_hid_init(void);
 
 /**
- * @brief Check if USB HID interface is mounted and ready to transmit.
- */
-bool usb_hid_is_ready(void);
-
-/**
  * @brief Update configured HID keycodes for Key 1 and Key 2.
  */
 void usb_hid_set_keycodes(uint8_t key1_code, uint8_t key2_code);
 
-/**
- * @brief Update configured HID keycode for Key 3 (Touch Retry).
- */
 /**
  * @brief Key 3's HID usage (0 = sends nothing) and the game keys (bit k = key
  * k+1), which choose the report key 3 rides on: never one another game key uses.
@@ -33,9 +25,6 @@ void usb_hid_set_keycodes(uint8_t key1_code, uint8_t key2_code);
  * task keeps it staged and calls again once key 3 is up. Core 0 key tasks only.
  */
 bool usb_hid_set_key3(uint8_t key3_code, uint8_t game_keys);
-
-/** @brief The key the touchscreen holds for Quick Retry (default '`'). */
-void usb_hid_set_touch_retry_code(uint8_t code);
 
 /**
  * @brief Set the touchscreen quick retry key state (pressed/released).

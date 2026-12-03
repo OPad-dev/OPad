@@ -1,4 +1,5 @@
 #include "keypad.h"
+#include "keypad_rules.h"
 #include "debounce.h"
 #include "boards/waveshare_esp32s3_touch_lcd_2/board.h"
 #include "usb/usb_hid.h"
@@ -495,9 +496,9 @@ static void keypad_task(void *pvParameters)
         keypad_config_t applied;
         keypad_config_t previous;
         portENTER_CRITICAL(&s_keypad_spinlock);
-        if (s_config_staged && !s_key_state[0] && !s_key_state[1] &&
-            !reported_state[0] && !reported_state[1] &&
-            !key_event_is_down(KEY_ID_1) && !key_event_is_down(KEY_ID_2)) {
+        if (s_config_staged &&
+            keypad_key_released(s_key_state[0], reported_state[0], key_event_is_down(KEY_ID_1)) &&
+            keypad_key_released(s_key_state[1], reported_state[1], key_event_is_down(KEY_ID_2))) {
             move_pins = s_staged_config.key1_gpio != s_config.key1_gpio ||
                         s_staged_config.key2_gpio != s_config.key2_gpio;
             applied = s_staged_config;
@@ -511,8 +512,9 @@ static void keypad_task(void *pvParameters)
         // Key 3 (MX V3 or HE V3) the same way, so its usage or report never
         // changes under a held key. Inside the spinlock nothing else on this
         // core (he_task, the V3 sampler) can report key 3 in between.
-        if (s_key3_staged && !s_key_state[KEY_ID_3] && !reported_state[KEY_ID_3] &&
-            !key_event_is_down(KEY_ID_3) &&
+        if (s_key3_staged &&
+            keypad_key_released(s_key_state[KEY_ID_3], reported_state[KEY_ID_3],
+                                key_event_is_down(KEY_ID_3)) &&
             usb_hid_set_key3(s_staged_key3_usage, s_staged_game_keys)) {
             s_key3_staged = false;
         }

@@ -2,19 +2,22 @@
 #include <stdio.h>
 #include <string.h>
 #include "input/he_cal_record.h"
+#include "config/he_config_record.h"
 
 static void test_crc32_basic(void)
 {
     const char *test_str = "123456789";
-    // Standard CRC-32 for "123456789" is 0xCBF43926
-    uint32_t crc = he_cal_crc32(test_str, strlen(test_str));
+    // Standard CRC-32 for "123456789" is 0xCBF43926: the calibration records
+    // share he_config_crc32 with the HE settings records, and the stored
+    // records keep their CRCs only because this value is unchanged
+    uint32_t crc = he_config_crc32(test_str, strlen(test_str));
     assert(crc == 0xCBF43926u);
 
     // Bit flip changes CRC
     char flipped[10];
     memcpy(flipped, test_str, 10);
     flipped[0] ^= 1;
-    uint32_t crc_flipped = he_cal_crc32(flipped, strlen(flipped));
+    uint32_t crc_flipped = he_config_crc32(flipped, strlen(flipped));
     assert(crc != crc_flipped);
 
     printf("✓ test_crc32_basic passed\n");
@@ -23,7 +26,7 @@ static void test_crc32_basic(void)
 static void test_defaults(void)
 {
     he_cal_record_t rec;
-    he_cal_record_init_defaults(&rec);
+    he_cal_record_pack(&rec, 0, NULL);  // no calibration: the factory values
 
     assert(rec.magic == HE_CAL_MAGIC);
     assert(rec.version == HE_CAL_VERSION);
@@ -108,31 +111,31 @@ static void test_corruptions(void)
     // 4. No span (full == rest)
     bad = rec;
     bad.keys[0].full = bad.keys[0].rest;
-    bad.crc32 = he_cal_crc32(&bad, offsetof(he_cal_record_t, crc32));
+    bad.crc32 = he_config_crc32(&bad, offsetof(he_cal_record_t, crc32));
     assert(!he_cal_record_validate(&bad));
 
     // 4b. full below rest is a magnet facing the other way: a valid record
     he_cal_record_t reversed = rec;
     reversed.keys[0].full = reversed.keys[0].rest - 450;
-    reversed.crc32 = he_cal_crc32(&reversed, offsetof(he_cal_record_t, crc32));
+    reversed.crc32 = he_config_crc32(&reversed, offsetof(he_cal_record_t, crc32));
     assert(he_cal_record_validate(&reversed));
 
     // 5. Out of bounds (rest < 0)
     bad = rec;
     bad.keys[0].rest = -1;
-    bad.crc32 = he_cal_crc32(&bad, offsetof(he_cal_record_t, crc32));
+    bad.crc32 = he_config_crc32(&bad, offsetof(he_cal_record_t, crc32));
     assert(!he_cal_record_validate(&bad));
 
     // 6. Out of bounds (full > 4095)
     bad = rec;
     bad.keys[0].full = 4096;
-    bad.crc32 = he_cal_crc32(&bad, offsetof(he_cal_record_t, crc32));
+    bad.crc32 = he_config_crc32(&bad, offsetof(he_cal_record_t, crc32));
     assert(!he_cal_record_validate(&bad));
 
     // 7. Valid flag > 1
     bad = rec;
     bad.keys[0].valid = 2;
-    bad.crc32 = he_cal_crc32(&bad, offsetof(he_cal_record_t, crc32));
+    bad.crc32 = he_config_crc32(&bad, offsetof(he_cal_record_t, crc32));
     assert(!he_cal_record_validate(&bad));
 
     printf("✓ test_corruptions passed\n");

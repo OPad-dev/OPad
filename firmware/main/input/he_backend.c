@@ -98,7 +98,7 @@ static StaticSemaphore_t s_probe_ack_buf;
 static TaskHandle_t s_task;
 static volatile bool s_running;
 
-// Shared by the sampler task and he_task (and he_backend_set_params). Only
+// Shared by the sampler task and he_task (and set_params). Only
 // copies and he_rt calls happen under it.
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static he_rt_key_t s_keys[HE_KEYS_MAX];
@@ -448,6 +448,8 @@ void he_backend_apply_settings(const he_key_settings_t s[HE_KEYS_MAX])
     if (s_running) xSemaphoreGiveRecursive(s_params_mutex);
 }
 
+static void set_params(uint8_t key_index, const he_rt_params_t *p);
+
 void he_backend_reload_params(void)
 {
     if (!s_running) {
@@ -474,7 +476,7 @@ void he_backend_reload_params(void)
             released = true;
         }
         portEXIT_CRITICAL(&s_lock);
-        he_backend_set_params((uint8_t)k, &p);
+        set_params((uint8_t)k, &p);
     }
     if (released && s_task != NULL) {
         xTaskNotifyGive(s_task);  // he_task reports the release
@@ -597,7 +599,9 @@ uint8_t he_backend_key_count(void)
     return s_running ? HE_KEYS_MAX : 0;
 }
 
-void he_backend_set_params(uint8_t key_index, const he_rt_params_t *p)
+// New thresholds for one key. Safe from any task; applied as
+// he_rt_set_params describes, so it never presses a key.
+static void set_params(uint8_t key_index, const he_rt_params_t *p)
 {
     if (key_index >= HE_KEYS_MAX || p == NULL) {
         return;

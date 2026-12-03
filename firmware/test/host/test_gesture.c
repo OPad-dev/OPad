@@ -11,7 +11,7 @@ static void test_still_finger_is_no_swipe(void)
     assert(gesture_feed(&g, 165, 118) == GESTURE_NONE);
     assert(gesture_feed(&g, 150, 128) == GESTURE_NONE);
     assert(gesture_feed(&g, 160 + GESTURE_SWIPE_PX - 1, 120) == GESTURE_NONE);
-    assert(!gesture_is_swipe(&g));
+    assert(g.axis == GESTURE_AXIS_NONE);
     assert(gesture_distance(&g, 165, 118) == 5);
     assert(gesture_distance(&g, 150, 128) == 10);
     printf("✓ test_still_finger_is_no_swipe passed\n");
@@ -23,7 +23,7 @@ static void test_swipe_directions(void)
 
     gesture_begin(&g, 160, 120);
     assert(gesture_feed(&g, 162, 120 - GESTURE_SWIPE_PX) == GESTURE_UP);
-    assert(gesture_is_swipe(&g));
+    assert(g.axis != GESTURE_AXIS_NONE);
 
     gesture_begin(&g, 160, 120);
     assert(gesture_feed(&g, 158, 120 + GESTURE_SWIPE_PX) == GESTURE_DOWN);
@@ -42,7 +42,7 @@ static void test_diagonal_waits(void)
     gesture_begin(&g, 100, 100);
     // 45 degrees: neither axis leads
     assert(gesture_feed(&g, 140, 60) == GESTURE_NONE);
-    assert(!gesture_is_swipe(&g));
+    assert(g.axis == GESTURE_AXIS_NONE);
     // Then mostly up: vertical wins, and the whole distance counts
     assert(gesture_feed(&g, 145, 20) == GESTURE_UP);
     printf("✓ test_diagonal_waits passed\n");

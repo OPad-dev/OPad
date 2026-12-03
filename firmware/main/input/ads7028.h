@@ -44,9 +44,6 @@ void ads7028_close(void);
 /** @brief One 24-bit frame, full duplex (CRC off). */
 esp_err_t ads7028_transfer(const uint8_t tx[3], uint8_t rx[3]);
 
-/** @brief Whether frames carry a CRC (GENERAL_CFG.CRC_EN as last written). */
-bool ads7028_crc_on(void);
-
 /** @brief A write to GENERAL_CFG sets or clears CRC for the frames after it. */
 esp_err_t ads7028_write_reg(uint8_t addr, uint8_t value);
 

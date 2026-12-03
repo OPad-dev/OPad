@@ -66,12 +66,6 @@ esp_err_t he_backend_run_paused(void (*fn)(void *arg), void *arg);
 bool he_backend_running(void);
 
 /**
- * @brief New thresholds for one key (0 to 2). Safe from any task; applied as
- * he_rt_set_params describes, so it never presses a key.
- */
-void he_backend_set_params(uint8_t key_index, const he_rt_params_t *p);
-
-/**
  * @brief Apply new per-key HE settings (from device_config).
  * Safe from any task; applies thresholds as he_rt_set_params describes.
  */

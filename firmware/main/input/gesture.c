@@ -9,11 +9,6 @@ void gesture_begin(gesture_tracker_t *g, int16_t x, int16_t y)
     g->horizontal_fired = false;
 }
 
-bool gesture_is_swipe(const gesture_tracker_t *g)
-{
-    return g->axis != GESTURE_AXIS_NONE;
-}
-
 int gesture_distance(const gesture_tracker_t *g, int16_t x, int16_t y)
 {
     int ax = abs(x - g->origin_x);

@@ -30,7 +30,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 
 1. `nvs_storage_init()` (the one NVS init, erase policy and namespace copy), `device_config_init()` (NVS config, or defaults), then `board_detect_module()` reads the input module ID and picks the key source (MX pins, Hall Effect over SPI, or keys off for an unsupported module).
 2. `key_event_init()`, `keypad_init()` and `usb_hid_init()`, then `tinyusb_driver_install()` with the TinyUSB task on core 0 at `configMAX_PRIORITIES - 2`. **Failures up to here are fatal** (`ESP_ERROR_CHECK`).
-3. Non-fatal from here on: `counters_init()` (adds the NVS totals to whatever was pressed since boot; before the protocol task, so the first HelloAck already carries them), `usb_cdc_init()` / `usb_cdc_start_task()`, `he_backend_start()` for a Hall Effect module, `runtime_init()`, `board_backlight_init()` and `ui_init()`, `touch_retry_init()`, and `module_monitor_start()` (not on an MX pad, whose ID is read once at boot).
+3. Non-fatal from here on: `counters_init()` (adds the NVS totals to whatever was pressed since boot; before the protocol task, so the first HelloAck already carries them), `usb_cdc_start_task()`, `he_backend_start()` for a Hall Effect module, `runtime_init()`, `board_backlight_init()` and `ui_init()`, `touch_retry_init()`, and `module_monitor_start()` (not on an MX pad, whose ID is read once at boot).
 4. `DIAG_EVENT_MEMORY` records free internal RAM and the largest DMA-capable block.
 5. `confirm_image_once_usb_works()`: a freshly flashed OTA image stays `ESP_OTA_IMG_PENDING_VERIFY` until the host configures USB; if a host is present but never configures it within 20 s (`IMAGE_CONFIRM_TIMEOUT_US`) the pad restarts and the bootloader rolls back (see [Updates and Automatic Rollback](../../explanation/updates-and-rollback.md)).
 
@@ -86,7 +86,7 @@ stateDiagram-v2
 ```
 
 - `GAMEPLAY_TIMEOUT_US = 3 s`, `COOLDOWN_DURATION_US = 5 s`. `OPAD_STATE_UNKNOWN` and `OPAD_STATE_SYNC` exist in the enum ([/firmware/main/runtime/runtime.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/runtime/runtime.h)) but the supervisor only moves between the three states above.
-- In `IDLE`, once no key has been pressed for 30 s (`counters_keys_quiet()`), a tick calls `device_config_flush()`, `ui_store_flush_dirty()` and `he_cal_flush()`, and checkpoints counters when `counters_checkpoint_due()` says so (the same quiet rule), or at once when a USB suspend requested it ([counters](counters.md)).
+- In `IDLE`, once no key has been pressed for 30 s (`counters_keys_quiet()`), a tick calls `device_config_flush()` and `ui_store_flush_dirty()`, and checkpoints counters when `counters_checkpoint_due()` says so (the same quiet rule), or at once when a USB suspend requested it ([counters](counters.md)).
 - No NVS write happens in `PLAYING` or `COOLDOWN`: every writer checks `runtime_get_state() != OPAD_STATE_IDLE` and only marks itself dirty ([config and NVS](config-and-nvs.md)).
 - `runtime_request_restart()` (the app's Restart) waits for `IDLE` and a confirmed OTA image, flushes everything, then calls `esp_restart()`.
 

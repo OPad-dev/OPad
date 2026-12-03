@@ -5,7 +5,8 @@
  * docs/specs/v2-hall-effect-decisions.md D7.
  *
  * Explicit per-key calibration: rest and normal full press reading.
- * Stored as A/B records with sequence numbers and CRC32 in NVS. Missing or
+ * Stored as A/B records with sequence numbers and CRC32 (he_config_crc32,
+ * IEEE 802.3, the same as the HE settings records) in NVS. Missing or
  * corrupt records fall back to factory defaults (valid=false) without
  * erasing anything.
  *
@@ -43,16 +44,6 @@ typedef struct {
     he_cal_key_record_t keys[2];
     uint32_t crc32;
 } he_cal_record_t;
-
-/**
- * Standard CRC-32 (IEEE 802.3, polynomial 0xEDB88320).
- */
-uint32_t he_cal_crc32(const void *data, size_t len);
-
-/**
- * Fill record with factory defaults (valid = false).
- */
-void he_cal_record_init_defaults(he_cal_record_t *rec);
 
 /**
  * Check magic, version, CRC, and physical value ranges.
