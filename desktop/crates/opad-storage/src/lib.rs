@@ -5,6 +5,7 @@ use opad_model::{
     DEFAULT_SWIPE_RIGHT, DEFAULT_SWIPE_UP,
 };
 use rusqlite::{params, Connection, OptionalExtension};
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -45,6 +46,10 @@ fn is_corrupt(e: &StorageError) -> bool {
 pub struct Storage {
     conn: Connection,
     writes_allowed: Arc<AtomicBool>,
+    /// The last pad [`Self::load_device_state`] was asked for and its
+    /// answer. Every status poll asks for the connected pad's (D2-32), and
+    /// only [`Self::save_stored_device`] changes one, so it clears this.
+    counters_read: RefCell<Option<(String, Option<CounterState>)>>,
 }
 
 impl Storage {
@@ -102,6 +107,7 @@ impl Storage {
         let storage = Self {
             conn,
             writes_allowed: Arc::new(AtomicBool::new(true)),
+            counters_read: RefCell::new(None),
         };
         storage.migrate()?;
         Ok(storage)
@@ -113,6 +119,7 @@ impl Storage {
         let storage = Self {
             conn,
             writes_allowed: Arc::new(AtomicBool::new(true)),
+            counters_read: RefCell::new(None),
         };
         storage.migrate()?;
         Ok(storage)
@@ -731,7 +738,13 @@ impl Storage {
     }
 
     pub fn load_device_state(&self, device_id: &str) -> Result<Option<CounterState>, StorageError> {
-        self.conn
+        if let Some((id, counters)) = self.counters_read.borrow().as_ref() {
+            if id == device_id {
+                return Ok(counters.clone());
+            }
+        }
+        let counters = self
+            .conn
             .query_row(
                 "SELECT device_id, counter_generation, lifetime_key1, lifetime_key2
                  FROM device_state WHERE device_id = ?1",
@@ -749,8 +762,9 @@ impl Storage {
                     })
                 },
             )
-            .optional()
-            .map_err(StorageError::from)
+            .optional()?;
+        *self.counters_read.borrow_mut() = Some((device_id.to_string(), counters.clone()));
+        Ok(counters)
     }
 
     /// Every pad this PC has seen, the most recently seen first
@@ -847,6 +861,8 @@ impl Storage {
         counters: &CounterState,
     ) -> Result<(), StorageError> {
         self.check_writes_allowed()?;
+        // Before the write, so a failed one is read again and not guessed
+        *self.counters_read.borrow_mut() = None;
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
             "INSERT INTO device_state (
@@ -1052,6 +1068,124 @@ mod tests {
             .expect("save_state");
         assert_eq!(storage.load_key3_lifetime("test-dev-01").unwrap(), Some(70));
         assert_eq!(storage.load_key3_lifetime("other").unwrap(), None);
+    }
+
+    fn stored(device_id: &str) -> StoredDevice {
+        StoredDevice {
+            device_id: device_id.to_string(),
+            board_profile: "waveshare_esp32s3_touch_lcd_2".to_string(),
+            firmware_version: "1.0.0".to_string(),
+            last_seen_at: None,
+        }
+    }
+
+    fn counted(device_id: &str, key1: u64) -> CounterState {
+        CounterState {
+            device_id: device_id.to_string(),
+            counter_generation: 1,
+            lifetime_key1: key1,
+            lifetime_key2: 0,
+            map_key1: 0,
+            map_key2: 0,
+        }
+    }
+
+    // GetStatus asks for the connected pad's counters on every poll (D2-32)
+    #[test]
+    fn a_pads_counters_are_read_from_the_database_once() {
+        let storage = Storage::open_in_memory().unwrap();
+        storage
+            .save_stored_device(&stored("pad-a"), &counted("pad-a", 10))
+            .unwrap();
+        assert_eq!(
+            storage
+                .load_device_state("pad-a")
+                .unwrap()
+                .unwrap()
+                .lifetime_key1,
+            10
+        );
+
+        // Nothing but Storage writes this table; a write behind its back shows
+        // that the second read never reached the database
+        storage
+            .conn
+            .execute("UPDATE device_state SET lifetime_key1 = 99", [])
+            .unwrap();
+        assert_eq!(
+            storage
+                .load_device_state("pad-a")
+                .unwrap()
+                .unwrap()
+                .lifetime_key1,
+            10
+        );
+    }
+
+    #[test]
+    fn a_saved_count_is_what_the_next_read_returns() {
+        let storage = Storage::open_in_memory().unwrap();
+        storage
+            .save_stored_device(&stored("pad-a"), &counted("pad-a", 10))
+            .unwrap();
+        storage.load_device_state("pad-a").unwrap();
+        storage
+            .save_stored_device(&stored("pad-a"), &counted("pad-a", 11))
+            .unwrap();
+        assert_eq!(
+            storage
+                .load_device_state("pad-a")
+                .unwrap()
+                .unwrap()
+                .lifetime_key1,
+            11
+        );
+    }
+
+    #[test]
+    fn a_pad_read_as_unknown_is_found_once_it_is_saved() {
+        let storage = Storage::open_in_memory().unwrap();
+        assert_eq!(storage.load_device_state("pad-a").unwrap(), None);
+        storage
+            .save_stored_device(&stored("pad-a"), &counted("pad-a", 10))
+            .unwrap();
+        assert!(storage.load_device_state("pad-a").unwrap().is_some());
+    }
+
+    #[test]
+    fn one_pads_remembered_counters_are_never_another_pads() {
+        let storage = Storage::open_in_memory().unwrap();
+        storage
+            .save_stored_device(&stored("pad-a"), &counted("pad-a", 10))
+            .unwrap();
+        storage
+            .save_stored_device(&stored("pad-b"), &counted("pad-b", 20))
+            .unwrap();
+        assert_eq!(
+            storage
+                .load_device_state("pad-a")
+                .unwrap()
+                .unwrap()
+                .lifetime_key1,
+            10
+        );
+        assert_eq!(
+            storage
+                .load_device_state("pad-b")
+                .unwrap()
+                .unwrap()
+                .lifetime_key1,
+            20
+        );
+        assert_eq!(storage.load_device_state("pad-c").unwrap(), None);
+        assert_eq!(
+            storage
+                .load_device_state("pad-a")
+                .unwrap()
+                .unwrap()
+                .lifetime_key1,
+            10
+        );
     }
 
     #[test]

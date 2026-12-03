@@ -172,7 +172,10 @@ pub async fn handle_ipc_request<D: DeviceLink>(
 
         IpcRequest::GetStatus => {
             // Storage first, then the state: the two locks are never held
-            // together (see `handle_ipc_request`)
+            // together (see `handle_ipc_request`). Watches ask this every few
+            // tens of ms: storage answers from the row it last read, so the
+            // lock the runtime loop saves under is held for a copy, not a
+            // query (D2-32)
             let device_id = {
                 let st = state.lock();
                 st.device_info.as_ref().map(|i| i.device_id.clone())
