@@ -4,7 +4,7 @@
 #include "assets/asset_pack.h"
 #include "ui/ui.h"
 #include "board.h"
-#include "libs/tjpgd/tjpgd.h"
+#include "JPEGDEC.h"
 #include "display/lv_display_private.h"
 // flash_anim_boot writes lv_display_t.inv_p, LVGL's private queue of invalid
 // areas: a version other than the one firmware/dependencies.lock pins may
@@ -26,23 +26,39 @@ _Static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 5,
 static const char *TAG = "flash_anim";
 
 /*
- * Clips go to the panel without LVGL. TJpgDec decodes a whole frame into
- * s_frame (PSRAM) first, and only then is it sent, PUSH_LINES at a time
- * through a DMA buffer in internal RAM, in about 20 ms: the panel refreshes
- * every ~16 ms, so it shows at most one tear line. (Sending each row of JPEG
- * blocks as it was decoded spread a frame over three or four refreshes, and
- * the tearing showed.) After each piece a NOP command waits for it: the panel
- * IO finishes queued pixels before it sends a command. LVGL's own "pixels
- * sent" callback still sees those transfers; with LVGL not drawing, it has
- * nothing to do. Clips play on core 1; the boot clip, the update loop and
- * the ROM-flash clip share one decoder pool and frame buffer, so each frame
- * is decoded and sent under s_decoder (two players at once, e.g. a ROM flash
- * asked for during an update, interleave whole frames, never tables).
+ * Clips go to the panel without LVGL. JPEGDEC decodes a whole frame into
+ * s_frame (PSRAM) first, and only then is it sent, through a DMA buffer in
+ * internal RAM. After each piece a NOP command waits for it: the panel IO
+ * finishes queued pixels before it sends a command. LVGL's own "pixels sent"
+ * callback still sees those transfers; with LVGL not drawing, it has nothing
+ * to do. Clips play on core 1; the boot clip, the update loop and the
+ * ROM-flash clip share one decoder and frame buffer, so each frame is decoded
+ * and sent under s_decoder (two players at once, e.g. a ROM flash asked for
+ * during an update, interleave whole frames, never tables).
+ *
+ * No tearing, though the panel's TE pin is not wired. The panel refreshes
+ * its 320 columns left to right (landscape), one every ~47 us, ~16.3 ms in
+ * all with the porches, and a frame takes ~19 ms to send. So a frame goes
+ * out in strips of STRIP_COLS columns, left to right as well, and starts
+ * when the refresh is SCAN_START_MIN..MAX lines in: it is then ahead of the
+ * strip being written, and faster, so this refresh shows the old frame
+ * whole, and the next one, which reaches the frame's last strip 4.5 ms or
+ * more after it went out, the new frame whole. (Strips the other way round,
+ * or rows, tore in a slow-motion video of the panel; these did not.) The refresh's line is read from
+ * the panel (board_display_read_scanline). Where that read does not work,
+ * frames go out in rows, as soon as decoded, and may tear.
  */
 #define SCREEN_W 320
 #define SCREEN_H 240
-#define PUSH_LINES 40
-#define JPEG_WORK_SIZE 4096  // TJpgDec's pool, as LVGL's own decoder uses
+#define PUSH_LINES 40        // rows at a time, without the refresh's line
+#define STRIP_COLS 40        // columns at a time, behind the refresh
+// Lines of one refresh as the panel counts them: 14..333 shown, 1 in the
+// porch. Measured on the pad, as is the time of one line.
+#define SCAN_LINES 344
+#define SCAN_LINE_US 47
+#define SCAN_START_MIN 60    // the first strip's columns (14..53) are behind it
+#define SCAN_START_MAX 130   // the refresh after it still trails the last strip
+#define SCAN_WAIT_US 60000   // three refreshes: past that the frame goes anyway
 #define LCD_CMD_NOP 0x00
 // The update loop plays this many rounds, then keeps its last frame up
 #define LOOP_ROUNDS 2
@@ -59,11 +75,6 @@ typedef struct {
     const uint8_t *data;
 } clip_t;
 
-typedef struct {
-    const uint8_t *p;
-    size_t left;
-} jpeg_src_t;
-
 // Set by flash_anim_stop(true), kept through esp_restart()
 RTC_NOINIT_ATTR static uint32_t s_resume_magic;
 
@@ -76,10 +87,10 @@ static esp_lcd_panel_io_handle_t s_io;
 static uint16_t *s_frame;  // SCREEN_W x SCREEN_H, big-endian RGB565, PSRAM
 // Internal RAM, scarce on an HE V3 pad: allocated by the first frame of a clip
 // and freed when it ends (review F6-11). Only touched under s_decoder.
-static uint16_t *s_push;   // SCREEN_W x PUSH_LINES, internal DMA RAM
-static uint8_t *s_work;
+static uint16_t *s_push;   // SCREEN_W x PUSH_LINES (>= STRIP_COLS x SCREEN_H), internal DMA RAM
+static JPEGIMAGE *s_jpeg;  // JPEGDEC's state, ~19 KB
 static bool s_send_failed;
-static SemaphoreHandle_t s_decoder;  // s_work, s_frame and s_push, one frame at a time
+static SemaphoreHandle_t s_decoder;  // s_jpeg, s_frame and s_push, one frame at a time
 
 static TaskHandle_t s_task;        // the update loop
 static bool s_started;             // flash_anim_start drew frame 0
@@ -87,51 +98,99 @@ static volatile bool s_stop;
 static SemaphoreHandle_t s_stopped;
 static SemaphoreHandle_t s_boot_done;  // given when the boot clip has handed over to LVGL
 
-static size_t jpeg_in(JDEC *jd, uint8_t *buf, size_t n)
+static void send(int x0, int y0, int x1, int y1)
 {
-    jpeg_src_t *src = jd->device;
-    if (n > src->left) n = src->left;
-    if (buf) memcpy(buf, src->p, n);
-    src->p += n;
-    src->left -= n;
-    return n;
+    if (esp_lcd_panel_draw_bitmap(s_panel, x0, y0, x1, y1, s_push) != ESP_OK ||
+        esp_lcd_panel_io_tx_param(s_io, LCD_CMD_NOP, NULL, 0) != ESP_OK) {
+        s_send_failed = true;
+    }
 }
 
-static void push_frame(void)
+static void push_rows(void)
 {
     for (int y = 0; y < SCREEN_H && !s_send_failed; y += PUSH_LINES) {
         int lines = SCREEN_H - y < PUSH_LINES ? SCREEN_H - y : PUSH_LINES;
         memcpy(s_push, s_frame + y * SCREEN_W, (size_t)SCREEN_W * lines * 2);
-        if (esp_lcd_panel_draw_bitmap(s_panel, 0, y, SCREEN_W, y + lines, s_push) != ESP_OK ||
-            esp_lcd_panel_io_tx_param(s_io, LCD_CMD_NOP, NULL, 0) != ESP_OK) {
-            s_send_failed = true;
-        }
+        send(0, y, SCREEN_W, y + lines);
     }
 }
 
-// B, G, R bytes per pixel (LVGL's RGB888 order) into big-endian RGB565, as the
-// panel takes it over SPI
-static int jpeg_out(JDEC *jd, void *bitmap, JRECT *r)
+// Wait for the refresh to reach the start window: sleep most of the way
+// there, then read it until it does (a read takes ~160 us). False when the
+// line cannot be read.
+static bool wait_for_scan(void)
 {
-    (void)jd;
-    const uint8_t *px = bitmap;
-    for (unsigned y = r->top; y <= r->bottom; y++) {
-        for (unsigned x = r->left; x <= r->right; x++, px += 3) {
-            if (x < SCREEN_W && y < SCREEN_H) {
-                uint16_t v = (uint16_t)(((px[2] & 0xF8) << 8) | ((px[1] & 0xFC) << 3) | (px[0] >> 3));
-                s_frame[y * SCREEN_W + x] = (uint16_t)(v >> 8 | v << 8);
-            }
+    uint16_t line;
+    int64_t until = esp_timer_get_time() + SCAN_WAIT_US;
+    while (esp_timer_get_time() < until) {
+        if (!board_display_read_scanline(&line)) return false;
+        if (line >= SCAN_START_MIN && line <= SCAN_START_MAX) return true;
+        int lines = line < SCAN_START_MIN ? SCAN_START_MIN - line : SCAN_LINES - line + SCAN_START_MIN;
+        int us = lines * SCAN_LINE_US;
+        if (us > 3000) vTaskDelay(pdMS_TO_TICKS((us - 2000) / 1000));
+    }
+    return true;
+}
+
+static void push_frame(void)
+{
+    // Nothing may be in flight while the line is read: the read borrows the bus's pins
+    if (esp_lcd_panel_io_tx_param(s_io, LCD_CMD_NOP, NULL, 0) != ESP_OK) {
+        s_send_failed = true;
+        return;
+    }
+    if (!wait_for_scan()) {
+        push_rows();
+        return;
+    }
+    for (int x = 0; x < SCREEN_W && !s_send_failed; x += STRIP_COLS) {
+        for (int y = 0; y < SCREEN_H; y++) {
+            memcpy(s_push + y * STRIP_COLS, s_frame + y * SCREEN_W + x, STRIP_COLS * 2);
         }
+        send(x, 0, x + STRIP_COLS, SCREEN_H);
+    }
+}
+
+// One block of pixels, already big-endian RGB565 as the panel takes it
+static int jpeg_draw(JPEGDRAW *d)
+{
+    int w = d->iWidthUsed;
+    if (d->x + w > SCREEN_W) w = SCREEN_W - d->x;
+    for (int r = 0; r < d->iHeight && d->y + r < SCREEN_H; r++) {
+        memcpy(s_frame + (d->y + r) * SCREEN_W + d->x, d->pPixels + r * d->iWidth, (size_t)w * 2);
     }
     return 1;
+}
+
+static bool decode_frame(const clip_t *c, uint32_t i)
+{
+    const uint32_t *ends = (const uint32_t *)c->data;  // 4-byte aligned by the pack builder
+    uint32_t start = i ? ends[i - 1] : 4 * c->e->frame_count;
+    uint32_t end = ends[i];
+    if (end < start || end > c->e->size) return false;
+
+    bool ok = JPEG_openRAM(s_jpeg, (uint8_t *)c->data + start, (int)(end - start), jpeg_draw) &&
+              JPEG_getWidth(s_jpeg) == SCREEN_W && JPEG_getHeight(s_jpeg) == SCREEN_H;
+    if (ok) {
+        JPEG_setPixelType(s_jpeg, RGB565_BIG_ENDIAN);
+        ok = JPEG_decode(s_jpeg, 0, 0, 0) == 1;
+    }
+    if (!ok) {
+        ESP_LOGW(TAG, "%s frame %lu: JPEGDEC error %d", c->e->name, (unsigned long)i,
+                 JPEG_getLastError(s_jpeg));
+    }
+    JPEG_close(s_jpeg);
+    return ok;
 }
 
 // Under s_decoder: the internal-RAM buffers a frame needs
 static bool buffers_locked(void)
 {
     if (!s_push) s_push = heap_caps_malloc(SCREEN_W * PUSH_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!s_work) s_work = heap_caps_malloc(JPEG_WORK_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!s_push || !s_work) {
+    // Its Huffman tables are read for every pixel: internal RAM if it fits
+    if (!s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_push || !s_jpeg) {
         ESP_LOGE(TAG, "No internal memory for an animation frame");
         return false;
     }
@@ -143,38 +202,19 @@ static void release_buffers(void)
 {
     xSemaphoreTake(s_decoder, portMAX_DELAY);
     heap_caps_free(s_push);
-    heap_caps_free(s_work);
+    heap_caps_free(s_jpeg);
     s_push = NULL;
-    s_work = NULL;
+    s_jpeg = NULL;
     xSemaphoreGive(s_decoder);
 }
 
 static bool draw_frame(const clip_t *c, uint32_t i)
 {
-    const uint32_t *ends = (const uint32_t *)c->data;  // 4-byte aligned by the pack builder
-    uint32_t start = i ? ends[i - 1] : 4 * c->e->frame_count;
-    uint32_t end = ends[i];
-    if (end < start || end > c->e->size) return false;
-
-    jpeg_src_t src = {c->data + start, end - start};
-    JDEC jd;
     xSemaphoreTake(s_decoder, portMAX_DELAY);
-    if (!buffers_locked()) {
-        xSemaphoreGive(s_decoder);
-        return false;
-    }
-    JRESULT rc = jd_prepare(&jd, jpeg_in, s_work, JPEG_WORK_SIZE, &src);
-    if (rc == JDR_OK && (jd.width != SCREEN_W || jd.height != SCREEN_H)) {
-        rc = JDR_FMT3;
-    }
-    if (rc == JDR_OK) rc = jd_decomp(&jd, jpeg_out, 0);
-    if (rc == JDR_OK) push_frame();
+    bool ok = buffers_locked() && decode_frame(c, i);
+    if (ok) push_frame();
     xSemaphoreGive(s_decoder);
-    if (rc != JDR_OK) {
-        ESP_LOGW(TAG, "%s frame %lu: TJpgDec error %d", c->e->name, (unsigned long)i, rc);
-        return false;
-    }
-    return true;
+    return ok;
 }
 
 static clip_t find_clip(const char *name)
@@ -369,7 +409,7 @@ void flash_anim_boot(lv_display_t *disp)
     // Invalidation off only stops new areas: the ones ui_init already queued
     // would still be drawn over the clip, so they are dropped here, through
     // LVGL's private state (review F6-15: keep it, lv_refr_now would draw the
-    // half-built UI instead). Checked against the pinned LVGL below.
+    // half-built UI instead). Checked against the pinned LVGL above.
     lv_display_enable_invalidation(disp, false);
     disp->inv_p = 0;
     // A panel just reset shows whatever its memory held at power-on: black
@@ -390,3 +430,4 @@ void flash_anim_boot(lv_display_t *disp)
         xSemaphoreGive(s_boot_done);
     }
 }
+

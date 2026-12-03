@@ -8,7 +8,7 @@ what it can play:
   --gif NAME PATH            a GIF, stored as is
   --mjpeg NAME PATH FPS      a raw MJPEG stream (back-to-back JPEGs, as
                              `ffmpeg -f mjpeg` writes), split into frames;
-                             baseline JPEG only (the pad's decoder, TJpgDec)
+                             baseline JPEG only (the pad's decoder, JPEGDEC)
 
 Assets are stored in the order given. Write the result into the build
 directory as opad-assets.bin or opad-user.bin and `opadctl flash --full`

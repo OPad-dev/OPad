@@ -14,6 +14,7 @@ require these notices to travel with the binary.
 | [LVGL](https://github.com/lvgl/lvgl) (`lvgl/lvgl`) | 9.5.0 | MIT | Display UI |
 | [esp_lvgl_port](https://github.com/espressif/esp-bsp) (`espressif/esp_lvgl_port`) | 2.9.0 | Apache-2.0 | LVGL integration |
 | [Nanopb](https://github.com/nanopb/nanopb) | 0.4.9.1 | Zlib | Protocol buffers (vendored in `main/protocol/nanopb`) |
+| [JPEGDEC](https://github.com/bitbank2/JPEGDEC) (`bitbank2/jpegdec`) | 1.6.2 | Apache-2.0 | Boot and update animations (vendored in `components/jpegdec`, modified: see its README) |
 | [Montserrat](https://github.com/JulietaUla/Montserrat) (built into LVGL) | — | OFL-1.1 | UI font |
 | [Font Awesome Free 5](https://fontawesome.com) symbols (built into LVGL's fonts) | 5 | OFL-1.1 (font), CC BY 4.0 (icons) | UI symbols |
 
@@ -33,6 +34,7 @@ granted, and it is removed from the firmware if its rights holder asks
 ## Apache License 2.0
 
 ESP-IDF, esp_tinyusb and esp_lvgl_port, copyright Espressif Systems (Shanghai) CO LTD and their contributors.
+JPEGDEC, copyright 2020 BitBank Software, Inc.; OPad changed which build options turn on its ESP32-S3 SIMD code.
 
 ```text
 Apache License

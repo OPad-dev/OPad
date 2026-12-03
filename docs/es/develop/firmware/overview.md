@@ -22,6 +22,7 @@ Páginas de los subsistemas: [entrada](input.md), [USB y tarea del protocolo](us
 | [/firmware/main/runtime/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/runtime) | Máquina de estados `IDLE`/`PLAYING`/`COOLDOWN` y escrituras diferidas |
 | [/firmware/main/diag/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/diag) | Anillo de eventos de diagnóstico, autoprueba de placa, prueba del ADS7028 y la compilación de rendimiento de UI |
 | [/firmware/boards/waveshare_esp32s3_touch_lcd_2/](https://github.com/OPad-dev/OPad/tree/main/firmware/boards/waveshare_esp32s3_touch_lcd_2) | Mapa de pines, armado de los GPIO de teclas, retroiluminación, arranque de la pantalla ST7789, lecturas ADC del ID de módulo |
+| [/firmware/components/jpegdec/](https://github.com/OPad-dev/OPad/tree/main/firmware/components/jpegdec) | JPEGDEC (Apache-2.0), incluido en el repositorio con su código SIMD del ESP32-S3 activado; decodifica las animaciones de arranque y de actualización ([UI](ui.md)) |
 | [/firmware/test/host/](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host) | Tests unitarios compilados en el host para los módulos en C puro (`run_tests.sh`, parte de `make check`) |
 
 ## Orden de arranque (`app_main`)

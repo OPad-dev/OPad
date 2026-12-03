@@ -100,4 +100,5 @@ idf_component_register(
         esp_driver_tsens
         esp_partition
         mbedtls
+        jpegdec
 )

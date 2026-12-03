@@ -129,6 +129,15 @@ void board_display_sleep(void);
 void board_display_wake(void);
 
 /**
+ * @brief Read the line the panel is refreshing (ST7789 RDSCANL), for sending
+ * a frame behind it: TE is not wired on this board. The panel answers on its
+ * data line (GPIO38), so the SPI pins are driven by hand for about 160 us;
+ * call it only with no LCD transfer in flight. False when the panel did not
+ * give its ST7789 ID on the first call.
+ */
+bool board_display_read_scanline(uint16_t *line);
+
+/**
  * @brief Detected input module type from the ID voltage divider (GPIO8, or
  * GPIO7 for a V3 module on a turned-over FFC). Values match module_id_t
  * (input/module_id.h), which holds the thresholds.

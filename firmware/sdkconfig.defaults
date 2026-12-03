@@ -47,8 +47,10 @@ CONFIG_LV_FONT_MONTSERRAT_32=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_USE_OBSERVER=y
 CONFIG_LV_USE_GIF=y
-# TJpgDec, for the MJPEG animations in the asset packs (ui/flash_anim.c)
-CONFIG_LV_USE_TJPGD=y
+# No LV_USE_TJPGD: as an image decoder LVGL asks it first about every image,
+# and its 4 KB stack buffer overflowed the LVGL task (the easter egg's GIF
+# restarted the pad, docs/history/2026-12-01-easter-egg-stack-overflow.md).
+# The MJPEG animations use JPEGDEC (components/jpegdec), outside LVGL.
 # LVGL's first pool: never contends with the heap used on the key/USB core.
 # It lives in PSRAM (OPAD_LVGL_PSRAM, on by default): internal RAM is for the keys.
 # Not the whole budget: easter_egg_init adds 512 KB more from PSRAM at boot for

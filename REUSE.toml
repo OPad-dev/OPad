@@ -41,6 +41,14 @@ precedence = "override"
 SPDX-FileCopyrightText = "2011 Petteri Aimonen <jpa at nanopb.mail.kapsi.fi>"
 SPDX-License-Identifier = "Zlib"
 
+# JPEGDEC, vendored into the firmware with one change (components/jpegdec/README.md)
+[[annotations]]
+path = ["firmware/components/jpegdec/JPEGDEC.c", "firmware/components/jpegdec/s3_simd_*.S",
+        "firmware/components/jpegdec/include/**", "firmware/components/jpegdec/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2020 BitBank Software, Inc. (Larry Bank)", "2026 GFerreiroS <info@gferreiro.com>"]
+SPDX-License-Identifier = "Apache-2.0"
+
 # tosu's licence, notices and version, redistributed with its binary
 [[annotations]]
 path = "licenses/tosu/**"

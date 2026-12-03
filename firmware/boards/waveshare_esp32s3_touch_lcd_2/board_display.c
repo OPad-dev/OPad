@@ -4,6 +4,10 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_panel_ops.h"
+#include "driver/gpio.h"
+#include "esp_rom_gpio.h"
+#include "esp_rom_sys.h"
+#include "soc/gpio_sig_map.h"
 
 static const char *TAG = "board_display";
 
@@ -24,6 +28,75 @@ esp_lcd_panel_handle_t board_display_get_panel_handle(void)
 esp_lcd_panel_io_handle_t board_display_get_io_handle(void)
 {
     return s_io_handle;
+}
+
+// ---- reads from the panel ------------------------------------------------------------
+//
+// The board wires no MISO to the panel, but in its serial mode the ST7789
+// answers on SDA, the line it is written on. The SPI peripheral cannot read
+// back on that pin with esp_lcd's 80 MHz either (reads need <= ~6 MHz), so a
+// read unhooks SCLK, SDA and CS from the SPI peripheral, clocks the bits by
+// hand and hooks them back.
+
+#define ST7789_RDDID 0x04
+#define ST7789_RDSCANL 0x45
+#define ST7789_ID 0x858552u
+
+static uint32_t panel_read(uint8_t cmd, int bits)
+{
+    const int cs = BOARD_LCD_CS_GPIO, clk = BOARD_LCD_SCLK_GPIO, sda = BOARD_LCD_MOSI_GPIO;
+    esp_rom_gpio_connect_out_signal(cs, SIG_GPIO_OUT_IDX, false, false);
+    esp_rom_gpio_connect_out_signal(clk, SIG_GPIO_OUT_IDX, false, false);
+    esp_rom_gpio_connect_out_signal(sda, SIG_GPIO_OUT_IDX, false, false);
+    gpio_set_level(clk, 0);
+    gpio_set_level(cs, 1);
+    gpio_set_direction(cs, GPIO_MODE_OUTPUT);
+    gpio_set_direction(clk, GPIO_MODE_OUTPUT);
+    gpio_set_direction(sda, GPIO_MODE_OUTPUT);
+    gpio_set_level(BOARD_LCD_DC_GPIO, 0);  // command
+    gpio_set_level(cs, 0);
+    for (int b = 7; b >= 0; b--) {
+        gpio_set_level(sda, (cmd >> b) & 1);
+        esp_rom_delay_us(1);
+        gpio_set_level(clk, 1);
+        esp_rom_delay_us(1);
+        gpio_set_level(clk, 0);
+    }
+    gpio_set_direction(sda, GPIO_MODE_INPUT);
+    gpio_set_level(BOARD_LCD_DC_GPIO, 1);
+    uint32_t v = 0;
+    for (int b = 0; b < bits; b++) {
+        esp_rom_delay_us(1);
+        gpio_set_level(clk, 1);
+        esp_rom_delay_us(1);
+        v = (v << 1) | (uint32_t)gpio_get_level(sda);
+        gpio_set_level(clk, 0);
+    }
+    gpio_set_level(cs, 1);
+    gpio_set_direction(sda, GPIO_MODE_OUTPUT);
+    // The panel IO is the bus's only device: CS0
+    esp_rom_gpio_connect_out_signal(sda, FSPID_OUT_IDX, false, false);
+    esp_rom_gpio_connect_out_signal(clk, FSPICLK_OUT_IDX, false, false);
+    esp_rom_gpio_connect_out_signal(cs, FSPICS0_OUT_IDX, false, false);
+    return v;
+}
+
+bool board_display_read_scanline(uint16_t *line)
+{
+    static int s_readable = -1;
+    if (!s_io_handle) return false;
+    if (s_readable < 0) {
+        // 24-bit reads start with one dummy clock
+        s_readable = (panel_read(ST7789_RDDID, 25) & 0xFFFFFF) == ST7789_ID;
+        ESP_LOGI(TAG, "Panel reads %s", s_readable ? "work" : "do not work");
+    }
+    if (!s_readable) return false;
+    // A dummy clock, then the 16-bit line number. Each read answers with the
+    // line latched at the read before it (after a pause, a stale value), so
+    // the second of two reads in a row is the line ~80 us ago.
+    panel_read(ST7789_RDSCANL, 17);
+    *line = (uint16_t)(panel_read(ST7789_RDSCANL, 17) & 0x3FF);
+    return true;
 }
 
 void board_display_sleep(void)

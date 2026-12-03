@@ -22,6 +22,7 @@ Subsystem pages: [input](input.md), [USB and protocol task](usb.md), [touchscree
 | [/firmware/main/runtime/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/runtime) | `IDLE`/`PLAYING`/`COOLDOWN` state machine and deferred flushes |
 | [/firmware/main/diag/](https://github.com/OPad-dev/OPad/tree/main/firmware/main/diag) | Diagnostic event ring, board self-test, ADS7028 test and the UI perf build |
 | [/firmware/boards/waveshare_esp32s3_touch_lcd_2/](https://github.com/OPad-dev/OPad/tree/main/firmware/boards/waveshare_esp32s3_touch_lcd_2) | Pin map, key GPIO arming, backlight, ST7789 display bring-up, module ID ADC reads |
+| [/firmware/components/jpegdec/](https://github.com/OPad-dev/OPad/tree/main/firmware/components/jpegdec) | JPEGDEC (Apache-2.0), vendored with its ESP32-S3 SIMD code turned on; decodes the boot and update animations ([UI](ui.md)) |
 | [/firmware/test/host/](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host) | Host-compiled unit tests for the pure-C modules (`run_tests.sh`, part of `make check`) |
 
 ## Boot Order (`app_main`)
