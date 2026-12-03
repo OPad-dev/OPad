@@ -163,6 +163,146 @@ pub(crate) fn open_in_browser(url: &str) {
     }
 }
 
+impl App {
+    /// Starting the daemon and tosu, restarting for an update, and what starts them at login
+    pub(crate) fn update_daemon(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::StartDaemon => {
+                self.notify(Tone::Info, "Starting the OPad service…");
+                self.log_event(
+                    LogSource::Program,
+                    LogLevel::Info,
+                    "gui",
+                    "Launching opad-daemon process",
+                );
+                return Task::perform(start_daemon_process(), Message::DaemonStarted);
+            }
+            Message::RestartForUpdate => {
+                self.notify(Tone::Info, "Restarting OPad…");
+                self.log_event(
+                    LogSource::Program,
+                    LogLevel::Info,
+                    "gui",
+                    "Restarting OPad to run the installed update",
+                );
+                leave_restart_marker();
+                // The daemon that starts is the new version. On Linux this
+                // app then sees the versions differ and restarts itself; on
+                // Windows the new daemon runs the waiting installer, which
+                // stops this app and starts the new one
+                self.link.allow_version_fix();
+                return Task::perform(restart_daemon_process(), Message::DaemonStarted);
+            }
+            Message::DaemonStarted(res) => match res {
+                Ok(()) => {
+                    self.log_event(
+                        LogSource::Program,
+                        LogLevel::Info,
+                        "gui",
+                        "opad-daemon launched successfully",
+                    );
+                    return self.poll();
+                }
+                Err(e) => {
+                    self.fail(
+                        "The OPad service did not start. Try again, or restart your computer.",
+                        &e,
+                    );
+                    self.log_event(
+                        LogSource::Program,
+                        LogLevel::Error,
+                        "gui",
+                        format!("Failed to start daemon: {}", e),
+                    );
+                }
+            },
+            Message::InstallUdevRule =>
+            {
+                #[cfg(target_os = "linux")]
+                if let Some(appimage) = self.appimage_udev.clone() {
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || {
+                                platform_linux::install_udev_rule_from_appimage(&appimage)
+                            })
+                            .await
+                            .map_err(|e| e.to_string())?
+                        },
+                        Message::UdevRuleInstalled,
+                    );
+                }
+            }
+            Message::UdevRuleInstalled(res) => match res {
+                Ok(()) => {
+                    self.appimage_udev = None;
+                    self.notify(
+                        Tone::Good,
+                        "Permissions installed. Unplug the pad and plug it back in if it is not found.",
+                    );
+                }
+                Err(e) => self.fail("The permissions were not installed.", e),
+            },
+            Message::StartTosu => {
+                self.notify(Tone::Info, "Starting tosu…");
+                self.log_event(
+                    LogSource::Program,
+                    LogLevel::Info,
+                    "gui",
+                    "Launching tosu process",
+                );
+                let custom = self.tosu_source.as_ref().and_then(|s| s.custom.clone());
+                return Task::perform(start_tosu_process(custom), Message::TosuStarted);
+            }
+            Message::TosuStarted(res) => match res {
+                Ok(()) => {
+                    self.notify(Tone::Good, "tosu started. Open osu! to connect.");
+                    self.log_event(
+                        LogSource::Program,
+                        LogLevel::Info,
+                        "gui",
+                        "tosu launched successfully",
+                    );
+                    return self.poll();
+                }
+                Err(e) => {
+                    self.fail("tosu did not start.", &e);
+                    self.log_event(
+                        LogSource::Program,
+                        LogLevel::Error,
+                        "gui",
+                        format!("Failed to start tosu: {}", e),
+                    );
+                }
+            },
+            Message::InstallSystemdService => {
+                let bin = find_daemon_executable();
+                return Task::perform(
+                    async move { platform::install_daemon_autostart(&bin) },
+                    Message::SystemdServiceInstalled,
+                );
+            }
+            Message::SystemdServiceInstalled(res) => match res {
+                Ok(()) => {
+                    #[cfg(windows)]
+                    {
+                        self.notify(Tone::Good, "The OPad service now starts when you sign in.");
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        self.notify(Tone::Good, "The OPad service now starts with your session.");
+                    }
+                    return self.poll();
+                }
+                Err(e) => {
+                    self.fail("The OPad service could not be set to start at login.", e);
+                }
+            },
+            _ => {}
+        }
+        Task::none()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

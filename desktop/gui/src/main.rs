@@ -43,8 +43,8 @@ mod widgets;
 use troubleshooting as diagnostics;
 
 use daemon::{
-    find_daemon_executable, leave_restart_marker, open_in_browser, restart_daemon_process,
-    restart_gui, start_daemon_process, start_tosu_process, take_restart_marker, version_mismatch,
+    open_in_browser, restart_daemon_process, restart_gui, start_daemon_process,
+    take_restart_marker, version_mismatch,
 };
 use dialogs::modal_over;
 use logs::LogKey;
@@ -500,6 +500,28 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            m @ (Message::ToggleAutostartTray(..)
+            | Message::SelectSettingsTab(..)
+            | Message::UpdateStatus(..)
+            | Message::ToggleUpdater(..)
+            | Message::InstallUpdate(..)
+            | Message::CheckForUpdates
+            | Message::SetUpdateChannel(..)
+            | Message::OpenUrl(..)
+            | Message::PickTosuPath
+            | Message::TosuPathPicked(..)
+            | Message::ResetTosuPath
+            | Message::TosuSource(..)
+            | Message::TosuPathSet(..)) => return self.update_settings(m),
+            m @ (Message::StartDaemon
+            | Message::RestartForUpdate
+            | Message::DaemonStarted(..)
+            | Message::InstallUdevRule
+            | Message::UdevRuleInstalled(..)
+            | Message::StartTosu
+            | Message::TosuStarted(..)
+            | Message::InstallSystemdService
+            | Message::SystemdServiceInstalled(..)) => return self.update_daemon(m),
             m @ (Message::Diagnostics(..)
             | Message::DiagnosticsKeyEvent { .. }
             | Message::CopyDiagnosticBundle
@@ -705,149 +727,6 @@ impl App {
             Message::SetTapPeriod(days) => return self.stats.set_period(days),
             Message::TapPeriodSet(result) => self.stats.period_set(result),
             Message::Keys(msg) => return keys::update(self, msg),
-            Message::StartDaemon => {
-                self.notify(Tone::Info, "Starting the OPad service…");
-                self.log_event(
-                    LogSource::Program,
-                    LogLevel::Info,
-                    "gui",
-                    "Launching opad-daemon process",
-                );
-                return Task::perform(start_daemon_process(), Message::DaemonStarted);
-            }
-            Message::RestartForUpdate => {
-                self.notify(Tone::Info, "Restarting OPad…");
-                self.log_event(
-                    LogSource::Program,
-                    LogLevel::Info,
-                    "gui",
-                    "Restarting OPad to run the installed update",
-                );
-                leave_restart_marker();
-                // The daemon that starts is the new version. On Linux this
-                // app then sees the versions differ and restarts itself; on
-                // Windows the new daemon runs the waiting installer, which
-                // stops this app and starts the new one
-                self.link.allow_version_fix();
-                return Task::perform(restart_daemon_process(), Message::DaemonStarted);
-            }
-            Message::DaemonStarted(res) => match res {
-                Ok(()) => {
-                    self.log_event(
-                        LogSource::Program,
-                        LogLevel::Info,
-                        "gui",
-                        "opad-daemon launched successfully",
-                    );
-                    return self.poll();
-                }
-                Err(e) => {
-                    self.fail(
-                        "The OPad service did not start. Try again, or restart your computer.",
-                        &e,
-                    );
-                    self.log_event(
-                        LogSource::Program,
-                        LogLevel::Error,
-                        "gui",
-                        format!("Failed to start daemon: {}", e),
-                    );
-                }
-            },
-            Message::InstallUdevRule =>
-            {
-                #[cfg(target_os = "linux")]
-                if let Some(appimage) = self.appimage_udev.clone() {
-                    return Task::perform(
-                        async move {
-                            tokio::task::spawn_blocking(move || {
-                                platform_linux::install_udev_rule_from_appimage(&appimage)
-                            })
-                            .await
-                            .map_err(|e| e.to_string())?
-                        },
-                        Message::UdevRuleInstalled,
-                    );
-                }
-            }
-            Message::UdevRuleInstalled(res) => match res {
-                Ok(()) => {
-                    self.appimage_udev = None;
-                    self.notify(
-                        Tone::Good,
-                        "Permissions installed. Unplug the pad and plug it back in if it is not found.",
-                    );
-                }
-                Err(e) => self.fail("The permissions were not installed.", e),
-            },
-            Message::StartTosu => {
-                self.notify(Tone::Info, "Starting tosu…");
-                self.log_event(
-                    LogSource::Program,
-                    LogLevel::Info,
-                    "gui",
-                    "Launching tosu process",
-                );
-                let custom = self.tosu_source.as_ref().and_then(|s| s.custom.clone());
-                return Task::perform(start_tosu_process(custom), Message::TosuStarted);
-            }
-            Message::TosuStarted(res) => match res {
-                Ok(()) => {
-                    self.notify(Tone::Good, "tosu started. Open osu! to connect.");
-                    self.log_event(
-                        LogSource::Program,
-                        LogLevel::Info,
-                        "gui",
-                        "tosu launched successfully",
-                    );
-                    return self.poll();
-                }
-                Err(e) => {
-                    self.fail("tosu did not start.", &e);
-                    self.log_event(
-                        LogSource::Program,
-                        LogLevel::Error,
-                        "gui",
-                        format!("Failed to start tosu: {}", e),
-                    );
-                }
-            },
-            Message::InstallSystemdService => {
-                let bin = find_daemon_executable();
-                return Task::perform(
-                    async move { platform::install_daemon_autostart(&bin) },
-                    Message::SystemdServiceInstalled,
-                );
-            }
-            Message::SystemdServiceInstalled(res) => match res {
-                Ok(()) => {
-                    #[cfg(windows)]
-                    {
-                        self.notify(Tone::Good, "The OPad service now starts when you sign in.");
-                    }
-                    #[cfg(not(windows))]
-                    {
-                        self.notify(Tone::Good, "The OPad service now starts with your session.");
-                    }
-                    return self.poll();
-                }
-                Err(e) => {
-                    self.fail("The OPad service could not be set to start at login.", e);
-                }
-            },
-            Message::ToggleAutostartTray(enabled) => {
-                self.autostart_tray = enabled;
-                if let Err(e) = platform::set_gui_autostart_enabled(enabled) {
-                    self.fail("Starting at login could not be changed.", e);
-                }
-            }
-            Message::SelectSettingsTab(tab) => {
-                self.settings_tab = tab;
-                if tab == settings::Tab::About {
-                    self.tosu_version = settings::installed_tosu_version();
-                }
-                return self.poll();
-            }
             Message::TogglePadDetails => self.pad_details = !self.pad_details,
             Message::Sync => {
                 return act(Action::Sync, IpcRequest::ForceSync);
@@ -867,39 +746,6 @@ impl App {
                     },
                 );
             }
-            Message::UpdateStatus(res) => {
-                // A daemon too old to answer simply leaves the panel empty;
-                // that is not worth a banner.
-                if let Ok(IpcResponse::UpdateStatus {
-                    app,
-                    tosu,
-                    last_check,
-                    last_error,
-                    restart_required,
-                    pending_version,
-                    channel,
-                    checking,
-                    last_result,
-                    ..
-                }) = res
-                {
-                    self.updates = Some(UpdateView {
-                        app,
-                        tosu,
-                        last_check,
-                        last_error,
-                        restart_required,
-                        pending_version,
-                        channel: if channel.is_empty() {
-                            "stable".to_string()
-                        } else {
-                            channel
-                        },
-                        checking,
-                        last_result,
-                    });
-                }
-            }
             Message::Feed(event) => match event {
                 feed::Event::Live => self.link.feed_live(),
                 feed::Event::Answer(answer) => {
@@ -917,116 +763,9 @@ impl App {
                     return self.poll();
                 }
             },
-            Message::OpenUrl(url) => {
-                // Only web pages: the URL comes from the signed feed, but a
-                // browser is the only thing it may open
-                if url.starts_with("https://") {
-                    open_in_browser(&url);
-                }
-            }
-            Message::ToggleUpdater(component, enabled) => {
-                // Reflect it now; the next poll confirms what the daemon saved
-                if let Some(u) = &mut self.updates {
-                    match component {
-                        opad_ipc::UpdateComponent::App => u.app.enabled = enabled,
-                        opad_ipc::UpdateComponent::Tosu => u.tosu.enabled = enabled,
-                        opad_ipc::UpdateComponent::Firmware => {}
-                    }
-                }
-                if component == opad_ipc::UpdateComponent::Firmware {
-                    if let Some(o) = &mut self.firmware_offer {
-                        o.auto = enabled;
-                    }
-                }
-                return act(
-                    Action::UpdateToggle,
-                    IpcRequest::SetUpdateEnabled { component, enabled },
-                );
-            }
-            Message::InstallUpdate(component) => {
-                return act(
-                    Action::InstallUpdate,
-                    IpcRequest::InstallUpdate { component },
-                );
-            }
-            Message::CheckForUpdates => {
-                if let Some(u) = &mut self.updates {
-                    u.checking = true;
-                }
-                return act(Action::CheckUpdates, IpcRequest::CheckForUpdates);
-            }
-            Message::SetUpdateChannel(channel) => {
-                if let Some(u) = &mut self.updates {
-                    u.channel = channel.clone();
-                    u.checking = true;
-                }
-                return act(
-                    Action::CheckUpdates,
-                    IpcRequest::SetUpdateChannel { channel },
-                );
-            }
             Message::ResetLatency => {
                 return act(Action::ResetLatency, IpcRequest::ResetLatencyStats);
             }
-            Message::PickTosuPath => {
-                return Task::perform(
-                    async {
-                        let file = rfd::AsyncFileDialog::new()
-                            .set_title("Select tosu Executable")
-                            .pick_file()
-                            .await;
-                        file.map(|f| f.path().to_path_buf())
-                    },
-                    Message::TosuPathPicked,
-                );
-            }
-            // The daemon runs tosu: it keeps the choice and restarts tosu
-            Message::TosuPathPicked(path) => {
-                if let Some(p) = path {
-                    return Task::perform(
-                        ipc::request(IpcRequest::SetTosuPath(Some(p))),
-                        Message::TosuPathSet,
-                    );
-                }
-            }
-            Message::ResetTosuPath => {
-                return Task::perform(
-                    ipc::request(IpcRequest::SetTosuPath(None)),
-                    Message::TosuPathSet,
-                );
-            }
-            Message::TosuSource(result) => {
-                if let Ok(IpcResponse::TosuSource(source)) = result {
-                    self.tosu_source = Some(source);
-                }
-            }
-            Message::TosuPathSet(result) => match result {
-                Ok(IpcResponse::TosuSource(source)) => {
-                    let custom = source.custom.is_some();
-                    self.tosu_source = Some(source);
-                    self.notify(
-                        Tone::Good,
-                        if custom {
-                            "OPad now runs the tosu you picked."
-                        } else {
-                            "OPad now runs the tosu it finds by itself."
-                        },
-                    );
-                }
-                Ok(IpcResponse::OperationRejected { reason }) => {
-                    self.notify(Tone::Bad, reason);
-                }
-                Ok(IpcResponse::Error(e)) => {
-                    self.fail("OPad could not switch tosu. Try again.", e);
-                }
-                Ok(other) => {
-                    self.fail(
-                        "OPad could not switch tosu. Try again.",
-                        format!("{other:?}"),
-                    );
-                }
-                Err(e) => self.fail("OPad's service did not answer. Try again in a moment.", e),
-            },
             Message::ActionDone(action, result) => {
                 let quit = action == Action::SavePad
                     && std::mem::take(&mut self.quit_after_save)

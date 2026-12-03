@@ -5,7 +5,7 @@
 
 use crate::theme::{self, heading, muted};
 use crate::widgets::{card, help, line, scrolling, section, tab_bar};
-use crate::{App, Message};
+use crate::*;
 use iced::widget::{button, checkbox, column, pick_list, row, rule, text, Space};
 use iced::{Alignment, Element, Length};
 use opad_ipc::UpdateComponent;
@@ -501,4 +501,159 @@ fn about(app: &App) -> Element<'_, Message> {
     );
 
     column![opad, tosu, licences].spacing(14).into()
+}
+impl App {
+    /// The Settings page: startup, updates and which tosu runs
+    pub(crate) fn update_settings(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::ToggleAutostartTray(enabled) => {
+                self.autostart_tray = enabled;
+                if let Err(e) = platform::set_gui_autostart_enabled(enabled) {
+                    self.fail("Starting at login could not be changed.", e);
+                }
+            }
+            Message::SelectSettingsTab(tab) => {
+                self.settings_tab = tab;
+                if tab == settings::Tab::About {
+                    self.tosu_version = settings::installed_tosu_version();
+                }
+                return self.poll();
+            }
+            // A daemon too old to answer simply leaves the panel empty;
+            // that is not worth a banner.
+            Message::UpdateStatus(Ok(IpcResponse::UpdateStatus {
+                app,
+                tosu,
+                last_check,
+                last_error,
+                restart_required,
+                pending_version,
+                channel,
+                checking,
+                last_result,
+                ..
+            })) => {
+                self.updates = Some(UpdateView {
+                    app,
+                    tosu,
+                    last_check,
+                    last_error,
+                    restart_required,
+                    pending_version,
+                    channel: if channel.is_empty() {
+                        "stable".to_string()
+                    } else {
+                        channel
+                    },
+                    checking,
+                    last_result,
+                });
+            }
+            Message::OpenUrl(url) => {
+                // Only web pages: the URL comes from the signed feed, but a
+                // browser is the only thing it may open
+                if url.starts_with("https://") {
+                    open_in_browser(&url);
+                }
+            }
+            Message::ToggleUpdater(component, enabled) => {
+                // Reflect it now; the next poll confirms what the daemon saved
+                if let Some(u) = &mut self.updates {
+                    match component {
+                        opad_ipc::UpdateComponent::App => u.app.enabled = enabled,
+                        opad_ipc::UpdateComponent::Tosu => u.tosu.enabled = enabled,
+                        opad_ipc::UpdateComponent::Firmware => {}
+                    }
+                }
+                if component == opad_ipc::UpdateComponent::Firmware {
+                    if let Some(o) = &mut self.firmware_offer {
+                        o.auto = enabled;
+                    }
+                }
+                return act(
+                    Action::UpdateToggle,
+                    IpcRequest::SetUpdateEnabled { component, enabled },
+                );
+            }
+            Message::InstallUpdate(component) => {
+                return act(
+                    Action::InstallUpdate,
+                    IpcRequest::InstallUpdate { component },
+                );
+            }
+            Message::CheckForUpdates => {
+                if let Some(u) = &mut self.updates {
+                    u.checking = true;
+                }
+                return act(Action::CheckUpdates, IpcRequest::CheckForUpdates);
+            }
+            Message::SetUpdateChannel(channel) => {
+                if let Some(u) = &mut self.updates {
+                    u.channel = channel.clone();
+                    u.checking = true;
+                }
+                return act(
+                    Action::CheckUpdates,
+                    IpcRequest::SetUpdateChannel { channel },
+                );
+            }
+            Message::PickTosuPath => {
+                return Task::perform(
+                    async {
+                        let file = rfd::AsyncFileDialog::new()
+                            .set_title("Select tosu Executable")
+                            .pick_file()
+                            .await;
+                        file.map(|f| f.path().to_path_buf())
+                    },
+                    Message::TosuPathPicked,
+                );
+            }
+            // The daemon runs tosu: it keeps the choice and restarts tosu
+            Message::TosuPathPicked(Some(p)) => {
+                return Task::perform(
+                    ipc::request(IpcRequest::SetTosuPath(Some(p))),
+                    Message::TosuPathSet,
+                );
+            }
+            Message::ResetTosuPath => {
+                return Task::perform(
+                    ipc::request(IpcRequest::SetTosuPath(None)),
+                    Message::TosuPathSet,
+                );
+            }
+            Message::TosuSource(Ok(IpcResponse::TosuSource(source))) => {
+                self.tosu_source = Some(source);
+            }
+            Message::TosuPathSet(result) => match result {
+                Ok(IpcResponse::TosuSource(source)) => {
+                    let custom = source.custom.is_some();
+                    self.tosu_source = Some(source);
+                    self.notify(
+                        Tone::Good,
+                        if custom {
+                            "OPad now runs the tosu you picked."
+                        } else {
+                            "OPad now runs the tosu it finds by itself."
+                        },
+                    );
+                }
+                Ok(IpcResponse::OperationRejected { reason }) => {
+                    self.notify(Tone::Bad, reason);
+                }
+                Ok(IpcResponse::Error(e)) => {
+                    self.fail("OPad could not switch tosu. Try again.", e);
+                }
+                Ok(other) => {
+                    self.fail(
+                        "OPad could not switch tosu. Try again.",
+                        format!("{other:?}"),
+                    );
+                }
+                Err(e) => self.fail("OPad's service did not answer. Try again in a moment.", e),
+            },
+            _ => {}
+        }
+        Task::none()
+    }
 }
