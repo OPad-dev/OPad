@@ -32,7 +32,7 @@ typedef struct {
 /** @brief The module's SPI pins on a V3 carrier, for the cable either way round. */
 void ads7028_carrier_pins(bool cable_reversed, ads7028_pins_t *out);
 
-/** @brief Claim SPI3 on these pins at this SCLK. */
+/** @brief Claim SPI3 on these pins at this SCLK. MISO is pulled low, so an absent ADC reads all zeros. */
 esp_err_t ads7028_open(const ads7028_pins_t *pins, uint32_t sclk_hz);
 
 /** @brief Change SCLK. ESP_ERR_INVALID_ARG when the pins cannot run that fast. */

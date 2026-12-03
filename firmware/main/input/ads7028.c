@@ -67,6 +67,11 @@ esp_err_t ads7028_open(const ads7028_pins_t *pins, uint32_t sclk_hz)
         return err;
     }
     s_bus_open = true;
+    // No module, or its cable half in: an undriven MISO would float, and about
+    // one random word in 256 passes the CRC as a reading. Pulled low it reads
+    // all zeros, which is AIN0, a channel no key uses (review F2-01). The
+    // ADC's push-pull SDO overrides the pull; ads7028_close resets the pin.
+    gpio_set_pull_mode((gpio_num_t)pins->miso, GPIO_PULLDOWN_ONLY);
     err = add_device(sclk_hz);
     if (err != ESP_OK) {
         ads7028_close();
