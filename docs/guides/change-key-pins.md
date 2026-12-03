@@ -45,11 +45,11 @@ A pad that older firmware left on GPIO8 shows it as `GPIO8 (unsupported)`. It ke
 The pad switches to the new pins as soon as both keys are released, and saves them once it is idle. <!-- src: /firmware/main/input/keypad.c#keypad_task -->
 
 > [!TIP]
-> A V3 carrier with an MX module whose keys are still set to the hand-wired defaults (GPIO14 / GPIO9) can be fixed from a terminal: `opadctl pad test --fix-pins` sets Key 1 = GPIO10 and Key 2 = GPIO7 and tests again. <!-- src: /desktop/cli/src/main.rs#run -->
+> A V3 carrier with an MX module whose keys are still set to the hand-wired defaults (GPIO14 / GPIO9) can be fixed from a terminal: `opadctl pad test --fix-pins` sets Key 1 = GPIO10 and Key 2 = GPIO7 and tests again. <!-- src: /desktop/cli/src/pad.rs#test -->
 
 ## Check that it worked
 
-1. Run `opadctl status` and check that **Key Pins** shows your new GPIOs. <!-- src: /desktop/cli/src/main.rs#run -->
+1. Run `opadctl status` and check that **Key Pins** shows your new GPIOs. <!-- src: /desktop/cli/src/status.rs#format_status -->
 2. Press both keys in a text editor, or watch them on **Troubleshooting** → **Key test** in the app. <!-- src: /desktop/gui/src/troubleshooting.rs#view_input_tester -->
 
 ## If it did not work

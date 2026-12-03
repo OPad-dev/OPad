@@ -48,8 +48,8 @@ The firmware reads which module is fitted from the module ID line. A turned-over
 ## Check your wiring
 
 1. Plug the pad into your PC. With no app at all, open a text editor and press each key: you should see `z`, `x` (and `c` for Key 3 on a V3 module). See [First connection](../start/first-connection.md). <!-- src: /firmware/main/usb/usb_hid.c -->
-2. With the desktop app installed, run `opadctl status` and check **Key Pins** and **Input Module**. <!-- src: /desktop/cli/src/main.rs#run -->
-3. On a V3 carrier, run the board self-test with every key released: <!-- src: /desktop/cli/src/main.rs#run -->
+2. With the desktop app installed, run `opadctl status` and check **Key Pins** and **Input Module**. <!-- src: /desktop/cli/src/status.rs#format_status -->
+3. On a V3 carrier, run the board self-test with every key released: <!-- src: /desktop/cli/src/pad.rs#test -->
 
    ```bash
    opadctl pad test

@@ -45,11 +45,11 @@ Un teclado que un firmware antiguo dejó en GPIO8 lo muestra como `GPIO8 (unsupp
 El teclado cambia a los pines nuevos en cuanto se sueltan las dos teclas y los guarda en cuanto está en reposo. <!-- src: /firmware/main/input/keypad.c#keypad_task -->
 
 > [!TIP]
-> Un carrier V3 con un módulo MX cuyas teclas siguen con los valores predeterminados del cableado a mano (GPIO14 / GPIO9) se puede arreglar desde un terminal: `opadctl pad test --fix-pins` pone Key 1 = GPIO10 y Key 2 = GPIO7 y vuelve a probar. <!-- src: /desktop/cli/src/main.rs#run -->
+> Un carrier V3 con un módulo MX cuyas teclas siguen con los valores predeterminados del cableado a mano (GPIO14 / GPIO9) se puede arreglar desde un terminal: `opadctl pad test --fix-pins` pone Key 1 = GPIO10 y Key 2 = GPIO7 y vuelve a probar. <!-- src: /desktop/cli/src/pad.rs#test -->
 
 ## Comprueba que ha funcionado
 
-1. Ejecuta `opadctl status` y comprueba que **Key Pins** muestra tus GPIOs nuevos. <!-- src: /desktop/cli/src/main.rs#run -->
+1. Ejecuta `opadctl status` y comprueba que **Key Pins** muestra tus GPIOs nuevos. <!-- src: /desktop/cli/src/status.rs#format_status -->
 2. Pulsa las dos teclas en un editor de texto, u obsérvalas en **Troubleshooting** → **Key test** en la app. <!-- src: /desktop/gui/src/troubleshooting.rs#view_input_tester -->
 
 ## Si no ha funcionado

@@ -53,4 +53,4 @@ Un pánico escribe un coredump ELF con CRC32 en la partición `coredump` (`0x420
 3. Desconecta y vuelve a conectar el teclado: arranca de nuevo su aplicación.
 4. `esp-coredump` rechaza un ELF de otra compilación (recompilar siempre lo cambia: la hora de compilación). Quita los 24 bytes de cabecera del volcado (`dd bs=1 skip=24 if=core.bin of=core.elf`) y ábrelo con `xtensa-esp32s3-elf-gdb` y un ELF compilado desde el commit exacto que tenía el teclado.
 
-<!-- src: /firmware/sdkconfig.defaults, /firmware/partitions.csv, /desktop/cli/src/main.rs#run, /desktop/crates/opad-model/src/diag.rs#format_diag_event -->
+<!-- src: /firmware/sdkconfig.defaults, /firmware/partitions.csv, /desktop/cli/src/flash.rs#bootloader, /desktop/crates/opad-model/src/diag.rs#format_diag_event -->

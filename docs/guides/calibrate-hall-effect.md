@@ -59,7 +59,7 @@ After calibration, open `opad-gui` and click **Keys** in the sidebar. Every dept
 
 - On the pad, the red **Keys not calibrated** lock screen is gone and normal key presses type your configured keys (`Z`, `X`, and `C` on 3-key V3). <!-- src: /firmware/main/ui/he_cal_ui.c --> <!-- src: /firmware/main/usb/usb_hid.c -->
 - In `opad-gui` **Keys**, pressing each switch smoothly moves the cut-away stem from `0 %` (`rest`) to `100 %` (`full`) and toggles the status label between **Released** and **Pressed**. <!-- src: /desktop/gui/src/keys.rs#live_view -->
-- From a terminal, `opadctl status` shows `Input Module:     Hall Effect` and `HE Calibrated:    K1: yes, K2: yes` (with `K3: yes` on a V3 module). <!-- src: /desktop/cli/src/main.rs#run -->
+- From a terminal, `opadctl status` shows `Input Module:     Hall Effect` and `HE Calibrated:    K1: yes, K2: yes` (with `K3: yes` on a V3 module). <!-- src: /desktop/cli/src/status.rs#format_status -->
 
 ## What to do if it did not work
 
@@ -67,7 +67,7 @@ If a check fails, the pad shows **Calibration failed** and the reason. Without t
 
 - **Keep both keys still while resting** (`HE_CAL_ERR_REST_NOT_STILL`): A key moved or vibrated during rest capture. Place the pad on a steady surface, keep fingers off all keys, and retry.
 - **A key was pressed while resting** (`HE_CAL_ERR_REST_PRESSED`): a key was held down during Step 1. The attempt fails as soon as the key reads clearly past that rest, on the side away from its presses. Start again with every key fully released. <!-- src: /firmware/main/input/he_cal_capture.c#he_cal_capture_feed_press -->
-- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) or **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): Check that magnetic (Hall Effect) switches are seated properly and run `opadctl pad test --magnet` or **Troubleshooting** -> **Board test** to check the cable and sensors. <!-- src: /desktop/cli/src/main.rs#run -->
+- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) or **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): Check that magnetic (Hall Effect) switches are seated properly and run `opadctl pad test --magnet` or **Troubleshooting** -> **Board test** to check the cable and sensors. <!-- src: /desktop/cli/src/pad.rs#test -->
 - **Press each key all the way down** (`HE_CAL_ERR_SPAN_TOO_SMALL`) or **Press the same way every time** (`HE_CAL_ERR_PEAKS_INCONSISTENT`): Bottom out each switch fully and consistently on all 5 presses, letting the stem return completely to rest between presses. A press counts only once it has gone past the press point for 2 ms; after 10 movements that never got there, the attempt fails with this message. <!-- src: /firmware/main/input/he_cal_capture.c#he_cal_capture_feed_press -->
 - **Press exactly 5 times** (`HE_CAL_ERR_TOO_FEW_PEAKS` / `HE_CAL_ERR_TOO_MANY_PEAKS`): Make 5 clean, distinct full presses without double-bouncing mid-press. Pressing again 10 times without letting the key come back up in between also fails with this message. <!-- src: /firmware/main/input/he_cal_capture.c#he_cal_capture_feed_press -->
 - **The OPad app disconnected** or **Could not save calibration**: check the USB connection and try again.

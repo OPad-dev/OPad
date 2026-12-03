@@ -99,7 +99,7 @@ Si prefieres compilar la app tú mismo e instalarla desde una copia del reposito
 opadctl doctor
 ```
 
-Indica si la regla udev está instalada y corresponde a esta versión, y si tosu puede leer la memoria de osu!, con el comando que lo arregla si no es así. <!-- src: /desktop/cli/src/main.rs#run_doctor -->
+Indica si la regla udev está instalada y corresponde a esta versión, y si tosu puede leer la memoria de osu!, con el comando que lo arregla si no es así. <!-- src: /desktop/cli/src/doctor.rs#run_doctor -->
 
 ## Windows
 
@@ -119,6 +119,6 @@ Abre **OPad** desde el menú de aplicaciones o el menú Inicio, o ejecuta:
 opadctl status
 ```
 
-Deberías ver `ESP32 Device:     Connected`, la versión de firmware del teclado y `tosu (osu!):      Active` en cuanto tosu se haya iniciado. En la app, la página **Pad** muestra lo mismo. <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/gui/src/pages.rs#pad -->
+Deberías ver `ESP32 Device:     Connected`, la versión de firmware del teclado y `tosu (osu!):      Active` en cuanto tosu se haya iniciado. En la app, la página **Pad** muestra lo mismo. <!-- src: /desktop/cli/src/status.rs#format_status --> <!-- src: /desktop/gui/src/pages.rs#pad -->
 
 Si no se detecta el teclado, consulta [Solución de problemas §3](../troubleshooting.md#3-linux-permisos-usb-y-el-puerto-serie).

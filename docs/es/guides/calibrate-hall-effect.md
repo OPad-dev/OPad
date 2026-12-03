@@ -59,7 +59,7 @@ Tras la calibración, abre `opad-gui` y haz clic en **Keys** en la barra lateral
 
 - En el teclado, la pantalla de bloqueo roja **Keys not calibrated** ha desaparecido y las pulsaciones normales escriben las teclas configuradas (`Z`, `X` y `C` en V3 de 3 teclas). <!-- src: /firmware/main/ui/he_cal_ui.c --> <!-- src: /firmware/main/usb/usb_hid.c -->
 - En **Keys** de `opad-gui`, pulsar cada interruptor mueve con suavidad el vástago en corte de `0 %` (`rest`) a `100 %` (`full`) y cambia la etiqueta de estado entre **Released** y **Pressed**. <!-- src: /desktop/gui/src/keys.rs#live_view -->
-- Desde un terminal, `opadctl status` muestra `Input Module:     Hall Effect` y `HE Calibrated:    K1: yes, K2: yes` (con `K3: yes` en un módulo V3). <!-- src: /desktop/cli/src/main.rs#run -->
+- Desde un terminal, `opadctl status` muestra `Input Module:     Hall Effect` y `HE Calibrated:    K1: yes, K2: yes` (con `K3: yes` en un módulo V3). <!-- src: /desktop/cli/src/status.rs#format_status -->
 
 ## Qué hacer si no ha funcionado
 
@@ -67,7 +67,7 @@ Si falla una comprobación, el teclado muestra **Calibration failed** y el motiv
 
 - **Keep both keys still while resting** (`HE_CAL_ERR_REST_NOT_STILL`): una tecla se movió o vibró durante la captura en reposo. Pon el teclado sobre una superficie estable, aparta los dedos de todas las teclas y vuelve a intentarlo.
 - **A key was pressed while resting** (`HE_CAL_ERR_REST_PRESSED`): había una tecla pulsada durante el Step 1. El intento falla en cuanto la tecla lee claramente más allá de ese reposo, por el lado contrario a sus pulsaciones. Empieza de nuevo con todas las teclas totalmente sueltas. <!-- src: /firmware/main/input/he_cal_capture.c#he_cal_capture_feed_press -->
-- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) o **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): comprueba que los interruptores magnéticos (Hall Effect) están bien asentados y ejecuta `opadctl pad test --magnet` o **Troubleshooting** -> **Board test** para revisar el cable y los sensores. <!-- src: /desktop/cli/src/main.rs#run -->
+- **Sensor reading looks wrong** (`HE_CAL_ERR_REST_OUT_OF_RANGE`) o **The key didn't register** (`HE_CAL_ERR_SIGNAL_NOT_RISING`): comprueba que los interruptores magnéticos (Hall Effect) están bien asentados y ejecuta `opadctl pad test --magnet` o **Troubleshooting** -> **Board test** para revisar el cable y los sensores. <!-- src: /desktop/cli/src/pad.rs#test -->
 - **Press each key all the way down** (`HE_CAL_ERR_SPAN_TOO_SMALL`) o **Press the same way every time** (`HE_CAL_ERR_PEAKS_INCONSISTENT`): lleva cada interruptor hasta el fondo de forma completa y uniforme en las 5 pulsaciones, dejando que el vástago vuelva del todo al reposo entre una y otra. Una pulsación solo cuenta cuando ha pasado el punto de pulsación durante 2 ms; tras 10 movimientos que no llegan, el intento falla con este mensaje. <!-- src: /firmware/main/input/he_cal_capture.c#he_cal_capture_feed_press -->
 - **Press exactly 5 times** (`HE_CAL_ERR_TOO_FEW_PEAKS` / `HE_CAL_ERR_TOO_MANY_PEAKS`): haz 5 pulsaciones completas, limpias y separadas, sin rebotes a mitad de pulsación. Volver a pulsar 10 veces sin dejar que la tecla suba entre una y otra también falla con este mensaje. <!-- src: /firmware/main/input/he_cal_capture.c#he_cal_capture_feed_press -->
 - **The OPad app disconnected** o **Could not save calibration**: comprueba la conexión USB y vuelve a intentarlo.

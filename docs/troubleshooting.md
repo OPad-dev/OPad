@@ -37,7 +37,7 @@ First, find out which case you are in:
 opadctl doctor
 ```
 
-It prints your `ptrace_scope`, whether tosu has the capability, and the exact command to run. **Troubleshooting** → **Connection** in `opad-gui` says the same. <!-- src: /desktop/cli/src/main.rs#run_doctor, /desktop/gui/src/troubleshooting.rs#view_connection -->
+It prints your `ptrace_scope`, whether tosu has the capability, and the exact command to run. **Troubleshooting** → **Connection** in `opad-gui` says the same. <!-- src: /desktop/cli/src/doctor.rs#run_doctor, /desktop/gui/src/troubleshooting.rs#view_connection -->
 
 ### Fix A: give tosu the capability (packages and `~/.local` installs)
 
@@ -93,7 +93,7 @@ Your user needs the udev rule `70-opad.rules` to open the pad's serial port (`/d
    opadctl doctor
    ```
 
-   It says whether the rule is installed (in `/etc/udev/rules.d/` or `/usr/lib/udev/rules.d/`) and whether it matches this version. <!-- src: /desktop/cli/src/main.rs#run_doctor -->
+   It says whether the rule is installed (in `/etc/udev/rules.d/` or `/usr/lib/udev/rules.d/`) and whether it matches this version. <!-- src: /desktop/cli/src/doctor.rs#run_doctor -->
 2. If it is missing:
    - **`.deb`, `.rpm` or Arch package:** reinstall the package; it ships the rule in `/usr/lib/udev/rules.d/`. <!-- src: /desktop/gui/Cargo.toml#package.metadata.deb -->
    - **AppImage:** accept the prompt when the app starts, or run `./OPad-Linux-<version>.AppImage install-udev`. <!-- src: /packaging/linux/appimage/AppRun -->
@@ -111,7 +111,7 @@ The rule covers the app's USB ID `303a:8415`, the ESP32-S3 bootloader's `303a:10
 
 ### The serial port is busy
 
-While `opad-daemon` runs, it holds the pad's serial port (`/dev/ttyACM0` on Linux, a `COM` port on Windows). `opadctl flash`, `opadctl pad bootloader` and the app's firmware update ask the daemon to let go of it for you. For any other serial tool, stop the daemon first. <!-- src: /desktop/cli/src/main.rs#prepare_flash -->
+While `opad-daemon` runs, it holds the pad's serial port (`/dev/ttyACM0` on Linux, a `COM` port on Windows). `opadctl flash`, `opadctl pad bootloader` and the app's firmware update ask the daemon to let go of it for you. For any other serial tool, stop the daemon first. <!-- src: /desktop/cli/src/flash.rs#prepare_flash -->
 
 ### A key does nothing after a pin change
 
@@ -143,7 +143,7 @@ tosu reads osu!'s memory, and some antivirus products flag or quarantine it for 
 
 You never need the board's BOOT or RESET buttons.
 
-1. Run the recovery command with a folder that holds the firmware: an ESP-IDF build folder, or a folder with a firmware release's `.bin` files: <!-- src: /desktop/cli/src/main.rs#run -->
+1. Run the recovery command with a folder that holds the firmware: an ESP-IDF build folder, or a folder with a firmware release's `.bin` files: <!-- src: /desktop/cli/src/flash.rs#recover -->
 
    ```bash
    opadctl recover firmware/build

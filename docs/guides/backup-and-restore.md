@@ -30,7 +30,7 @@ Screen layouts are not in it: export those from the Designer (see [Customizing t
 ```bash
 opadctl backup export opad-backup.json
 ```
-<!-- src: /desktop/cli/src/main.rs#run -->
+<!-- src: /desktop/cli/src/backup.rs#export -->
 
 **App:**
 
@@ -49,7 +49,7 @@ Restoring always shows you what will change before it changes anything.
 opadctl backup import opad-backup.json
 ```
 
-`opadctl` first asks the daemon to check the file and prints a comparison: current against incoming counts (Key 1, Key 2, and Key 3 if present), whether the backup's `device_id` matches the connected pad, and a warning if any count would go down. Answer `y` to apply it. To skip the question in a script, add `--yes`: `opadctl backup import --yes opad-backup.json`. <!-- src: /desktop/cli/src/main.rs#run -->
+`opadctl` first asks the daemon to check the file and prints a comparison: current against incoming counts (Key 1, Key 2, and Key 3 if present), whether the backup's `device_id` matches the connected pad, and a warning if any count would go down. Answer `y` to apply it. To skip the question in a script, add `--yes`: `opadctl backup import --yes opad-backup.json`. <!-- src: /desktop/cli/src/backup.rs#import -->
 
 **App:**
 
@@ -67,7 +67,7 @@ You do not have to do anything for these: <!-- src: /desktop/daemon/src/backup.r
 - **When:** 20 seconds after a play session ends and the pad is idle again. Disk writes never happen during play. Starting another map within those 20 seconds cancels that backup; the next session makes a new one.
 - **Where:** `~/.local/share/opad/backups/` on Linux (or `$XDG_DATA_HOME/opad/backups/`), `%APPDATA%\opad\backups\` on Windows, named `opad-backup-<YYYYMMDDTHHMMSSZ>.json`. <!-- src: /desktop/daemon/src/backup.rs#backup_dir --> <!-- src: /desktop/crates/opad-model/src/paths.rs#data_dir -->
 - **How many:** the 10 newest. Older ones are deleted; files with any other name in that folder are left alone. <!-- src: /desktop/daemon/src/backup.rs#KEEP -->
-- **Last one:** `Last Backup:` in `opadctl status`. <!-- src: /desktop/cli/src/main.rs#run -->
+- **Last one:** `Last Backup:` in `opadctl status`. <!-- src: /desktop/cli/src/status.rs#format_status -->
 
 Restore one like any other backup.
 
@@ -76,7 +76,7 @@ Restore one like any other backup.
 
 ## Check that it worked
 
-- Run `opadctl status` and check the key counts and settings. <!-- src: /desktop/cli/src/main.rs#run -->
+- Run `opadctl status` and check the key counts and settings. <!-- src: /desktop/cli/src/status.rs#format_status -->
 - In the app, the **Pad** page's **Counters** says `The PC and the pad agree` when they do. <!-- src: /desktop/gui/src/pages.rs#pad -->
 
 ## If it did not work

@@ -48,8 +48,8 @@ El firmware lee qué módulo está montado a través de la línea de ID de módu
 ## Comprueba el cableado
 
 1. Conecta el teclado a tu PC. Sin ninguna app, abre un editor de texto y pulsa cada tecla: deberías ver `z`, `x` (y `c` para Key 3 en un módulo V3). Consulta [Primera conexión](../start/first-connection.md). <!-- src: /firmware/main/usb/usb_hid.c -->
-2. Con la app de escritorio instalada, ejecuta `opadctl status` y revisa **Key Pins** e **Input Module**. <!-- src: /desktop/cli/src/main.rs#run -->
-3. En un carrier V3, ejecuta la autoprueba de la placa con todas las teclas sueltas: <!-- src: /desktop/cli/src/main.rs#run -->
+2. Con la app de escritorio instalada, ejecuta `opadctl status` y revisa **Key Pins** e **Input Module**. <!-- src: /desktop/cli/src/status.rs#format_status -->
+3. En un carrier V3, ejecuta la autoprueba de la placa con todas las teclas sueltas: <!-- src: /desktop/cli/src/pad.rs#test -->
 
    ```bash
    opadctl pad test

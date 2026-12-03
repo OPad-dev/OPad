@@ -7,6 +7,8 @@ sidebar:
 
 `opadctl` ([/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs)) es la CLI de OPad basada en Clap para consultar el estado, sincronizar/reiniciar contadores, hacer copias de seguridad JSON, monitorizar logs, inspeccionar la latencia y la frecuencia de toques, lanzar pruebas de placa, preparar el entorno y flashear/recuperar por USB sin tocar botones.
 
+`main.rs` conecta (`connect`) y entrega cada comando a su módulo (`run`). Los comandos están a su lado, un módulo por grupo: `args.rs` (los tipos de clap y `Action`), `output.rs` (códigos de salida, `--json`, `say!`), `status.rs`, `counters.rs`, `backup.rs`, `stats.rs` (`stats` y `latency`), `logs.rs`, `update.rs`, `pad.rs` (`pad restart`, `test`, `animation`), `flash.rs` (`flash`, `recover`, `pad bootloader`) y `doctor.rs`. <!-- src: /desktop/cli/src/main.rs#run -->
+
 ## Modos de ejecución
 
 ```mermaid
@@ -29,7 +31,7 @@ flowchart TD
 
 ## Subcomandos
 
-Los comandos públicos de [/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs) (`Cmd` y sus grupos), tal como los lista `opadctl --help`. Todos aceptan `--json`.
+Los comandos públicos de [/desktop/cli/src/args.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/args.rs) (`Cmd` y sus grupos), tal como los lista `opadctl --help`. Todos aceptan `--json`.
 - `status`: modo del daemon, datos del pad, ranura OTA en uso, módulo de entrada y calibración HE, contadores, propiedad, estado de tosu, latencia (`p50`/`p99.9`/`max`) y configuración.
 - `doctor`: comprueba la configuración del equipo (la regla udev y Yama `ptrace_scope` / `cap_sys_ptrace` en Linux, o los controladores integrados en Windows) sin daemon, y no cambia nada.
 - `counters sync` / `counters reset [--yes]`: una sincronización ahora (`IpcRequest::ForceSync`), o la puesta a cero que sube la generación.

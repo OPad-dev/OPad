@@ -99,7 +99,7 @@ To build the app yourself and install it from a checkout of the repository inste
 opadctl doctor
 ```
 
-It reports whether the udev rule is installed and matches this version, and whether tosu can read osu!'s memory, with the command that fixes it if not. <!-- src: /desktop/cli/src/main.rs#run_doctor -->
+It reports whether the udev rule is installed and matches this version, and whether tosu can read osu!'s memory, with the command that fixes it if not. <!-- src: /desktop/cli/src/doctor.rs#run_doctor -->
 
 ## Windows
 
@@ -119,6 +119,6 @@ Open **OPad** from your application menu or Start menu, or run:
 opadctl status
 ```
 
-You should see `ESP32 Device:     Connected`, the pad's firmware version, and `tosu (osu!):      Active` once tosu has started. In the app, the **Pad** page shows the same. <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/gui/src/pages.rs#pad -->
+You should see `ESP32 Device:     Connected`, the pad's firmware version, and `tosu (osu!):      Active` once tosu has started. In the app, the **Pad** page shows the same. <!-- src: /desktop/cli/src/status.rs#format_status --> <!-- src: /desktop/gui/src/pages.rs#pad -->
 
 If the pad is not detected, see [Troubleshooting §3](../troubleshooting.md#3-linux-usb-permissions-and-the-serial-port).

@@ -58,7 +58,7 @@ A swipe moves at least 30 pixels, mostly along one axis: one direction has to le
 
 ## Check that it worked
 
-1. Run `opadctl status`. The `Swipes:` line shows the action for each direction (`up`, `down`, `left`, `right`). <!-- src: /desktop/cli/src/main.rs#run -->
+1. Run `opadctl status`. The `Swipes:` line shows the action for each direction (`up`, `down`, `left`, `right`). <!-- src: /desktop/cli/src/status.rs#format_status -->
 2. Outside a map, swipe on the pad. It shows a short badge in the direction of your swipe, and the action happens on your PC. <!-- src: /firmware/main/input/touch_retry.c#handle_swipe -->
 
 ## If it did not work

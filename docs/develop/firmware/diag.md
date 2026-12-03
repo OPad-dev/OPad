@@ -53,4 +53,4 @@ A panic writes an ELF coredump with a CRC32 to the `coredump` partition (`0x4200
 3. Unplug and replug the pad: it boots its app again.
 4. `esp-coredump` refuses an ELF whose build differs (a rebuild always differs: the build time). Strip the dump's 24-byte header (`dd bs=1 skip=24 if=core.bin of=core.elf`) and open it with `xtensa-esp32s3-elf-gdb` and an ELF built from the exact commit that was on the pad.
 
-<!-- src: /firmware/sdkconfig.defaults, /firmware/partitions.csv, /desktop/cli/src/main.rs#run, /desktop/crates/opad-model/src/diag.rs#format_diag_event -->
+<!-- src: /firmware/sdkconfig.defaults, /firmware/partitions.csv, /desktop/cli/src/flash.rs#bootloader, /desktop/crates/opad-model/src/diag.rs#format_diag_event -->

@@ -7,6 +7,8 @@ sidebar:
 
 `opadctl` ([/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs)) is OPad's Clap-based CLI for status queries, counter sync/reset, JSON backups, log monitoring, latency/tap-rate inspection, board tests, environment setup, and hands-free USB flashing/recovery.
 
+`main.rs` connects (`connect`) and hands each command to its module (`run`). The commands live beside it, one module per group: `args.rs` (the clap types and `Action`), `output.rs` (exit codes, `--json`, `say!`), `status.rs`, `counters.rs`, `backup.rs`, `stats.rs` (`stats` and `latency`), `logs.rs`, `update.rs`, `pad.rs` (`pad restart`, `test`, `animation`), `flash.rs` (`flash`, `recover`, `pad bootloader`) and `doctor.rs`. <!-- src: /desktop/cli/src/main.rs#run -->
+
 ## Execution Modes
 
 ```mermaid
@@ -29,7 +31,7 @@ flowchart TD
 
 ## Subcommands
 
-The public commands in [/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs) (`Cmd` and its groups), as `opadctl --help` lists them. Every command takes `--json`.
+The public commands in [/desktop/cli/src/args.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/args.rs) (`Cmd` and its groups), as `opadctl --help` lists them. Every command takes `--json`.
 - `status`: daemon mode, pad info, running OTA slot, input module and HE calibration, counters, ownership, tosu state, latency (`p50`/`p99.9`/`max`) and config.
 - `doctor`: checks this computer's setup (the Linux udev rule and Yama `ptrace_scope` / `cap_sys_ptrace`, or the inbox drivers on Windows) with no daemon, and changes nothing.
 - `counters sync` / `counters reset [--yes]`: a sync now (`IpcRequest::ForceSync`), or the generation-bumping reset to zero.

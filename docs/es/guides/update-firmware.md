@@ -12,7 +12,7 @@ La app y el teclado se actualizan por separado. Puedes actualizar el firmware si
 ## Antes de empezar
 
 - Conecta el teclado directamente al PC y no a través de un hub que puedas golpear. <!-- src: /desktop/crates/opad-update/src/firmware.rs#consent_text -->
-- Ten la app de escritorio instalada y en marcha. `opadctl flash` también funciona sin el daemon, pero entonces no puede conservar el firmware antiguo como respaldo (consulta [más abajo](#flashear-un-archivo-de-firmware-opadctl-flash)). <!-- src: /desktop/cli/src/main.rs#run -->
+- Ten la app de escritorio instalada y en marcha. `opadctl flash` también funciona sin el daemon, pero entonces no puede conservar el firmware antiguo como respaldo (consulta [más abajo](#flashear-un-archivo-de-firmware-opadctl-flash)). <!-- src: /desktop/cli/src/main.rs#connect, /desktop/cli/src/flash.rs#flash_app -->
 - El teclado deja de funcionar como teclado durante unos 30 segundos mientras se actualiza, así que hazlo fuera de un mapa. De todas formas, OPad se niega a empezar una actualización durante un mapa. <!-- src: /desktop/crates/opad-update/src/firmware.rs#TYPICAL_OUTAGE_SECONDS --> <!-- src: /desktop/crates/opad-update/src/firmware.rs#blockers -->
 
 Se conservan tus contadores de por vida, ajustes, diseños, calibración Hall Effect y registro del propietario: una actualización solo escribe la ranura del firmware. <!-- src: /desktop/daemon/src/firmware_update.rs --> <!-- src: /firmware/partitions.csv -->
@@ -37,7 +37,7 @@ Esto instala la misma versión que la app, de la misma manera:
 opadctl update install firmware
 ```
 
-Muestra las versiones instalada y disponible, las notas de la versión y lo que hará la actualización, y luego pregunta `Flash the pad now? [y/N]:`. Responde `y`. En un script, pasa `--yes` para dar esa respuesta de antemano. <!-- src: /desktop/cli/src/main.rs#run -->
+Muestra las versiones instalada y disponible, las notas de la versión y lo que hará la actualización, y luego pregunta `Flash the pad now? [y/N]:`. Responde `y`. En un script, pasa `--yes` para dar esa respuesta de antemano. <!-- src: /desktop/cli/src/update.rs#install_firmware -->
 
 ## Flashear un archivo de firmware (`opadctl flash`)
 
@@ -47,18 +47,18 @@ Para instalar un archivo de firmware que hayas compilado o descargado tú:
 opadctl flash firmware/build/opad-firmware.bin
 ```
 
-`opadctl flash`: <!-- src: /desktop/cli/src/main.rs#run -->
+`opadctl flash`: <!-- src: /desktop/cli/src/flash.rs#flash -->
 
 1. comprueba que el archivo es una imagen de firmware para ESP32-S3; <!-- src: /desktop/crates/opad-device/src/flash.rs#check_esp32s3_image_file -->
 2. pregunta al daemon desde qué ranura se ejecuta el teclado y elige la otra (`ota_0` en `0x20000` u `ota_1` en `0x220000`); <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update -->
-3. pide al daemon que libere el puerto serie del teclado y reinicia el teclado en modo de descarga por USB; <!-- src: /desktop/cli/src/main.rs#prepare_flash --> <!-- src: /desktop/crates/opad-device/src/flash.rs#enter_bootloader -->
+3. pide al daemon que libere el puerto serie del teclado y reinicia el teclado en modo de descarga por USB; <!-- src: /desktop/cli/src/flash.rs#prepare_flash --> <!-- src: /desktop/crates/opad-device/src/flash.rs#enter_bootloader -->
 4. escribe la imagen con el `espflash` incluido y luego reinicia el teclado con ella; <!-- src: /desktop/crates/opad-device/src/flash.rs#write_images --> <!-- src: /desktop/crates/opad-device/src/flash.rs#reset_to_app -->
 5. espera hasta 45 segundos a que vuelva el teclado y te dice si se ejecuta desde la ranura nueva o si se ha revertido. <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app -->
 
 > [!WARNING]
-> Sin el daemon (o con un firmware demasiado antiguo para comunicar su ranura), `opadctl flash` no puede saber qué ranura se está ejecutando. Entonces escribe `ota_0`, deja en blanco la selección de arranque para que arranque `ota_0`, y muestra `Running slot unknown: writing ota_0 and making it the slot that boots, with no fallback`. Si ese flasheo se interrumpe, recupera el teclado con `opadctl recover` ([Recuperación §7.7](../recovery.md#77-un-teclado-que-no-aparece-como-opad-opadctl-recover)). <!-- src: /desktop/cli/src/main.rs#run -->
+> Sin el daemon (o con un firmware demasiado antiguo para comunicar su ranura), `opadctl flash` no puede saber qué ranura se está ejecutando. Entonces escribe `ota_0`, deja en blanco la selección de arranque para que arranque `ota_0`, y muestra `Running slot unknown: writing ota_0 and making it the slot that boots, with no fallback`. Si ese flasheo se interrumpe, recupera el teclado con `opadctl recover` ([Recuperación §7.7](../recovery.md#77-un-teclado-que-no-aparece-como-opad-opadctl-recover)). <!-- src: /desktop/cli/src/flash.rs#flash_app -->
 
-Opciones: <!-- src: /desktop/cli/src/main.rs#run -->
+Opciones: <!-- src: /desktop/cli/src/args.rs#FlashArgs -->
 
 - `--port <port>`: el puerto del teclado, cuando no quieres la detección automática (o hay varios teclados conectados).
 - `--full`: un flasheo de recuperación. Pásale una carpeta (una carpeta de compilación de ESP-IDF o los archivos `.bin` de una versión publicada del firmware) y también escribe el bootloader, la tabla de particiones y los datos OTA. Escribe `ota_0` en su sitio, así que úsalo solo para recuperar; consulta [Recuperación §7.4](../recovery.md#74-borra-y-luego-flashea).
@@ -85,7 +85,7 @@ El firmware nuevo arranca a prueba. Solo se confirma a sí mismo cuando tu PC ha
 opadctl status
 ```
 
-Busca: <!-- src: /desktop/cli/src/main.rs#run -->
+Busca: <!-- src: /desktop/cli/src/status.rs#format_status -->
 
 - `ESP32 Device:     Connected`
 - `Firmware Version:` la versión que has instalado

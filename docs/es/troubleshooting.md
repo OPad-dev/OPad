@@ -37,7 +37,7 @@ Primero, averigua en qué caso estás:
 opadctl doctor
 ```
 
-Muestra tu `ptrace_scope`, si tosu tiene la capacidad y el comando exacto que debes ejecutar. **Troubleshooting** → **Connection** en `opad-gui` dice lo mismo. <!-- src: /desktop/cli/src/main.rs#run_doctor, /desktop/gui/src/troubleshooting.rs#view_connection -->
+Muestra tu `ptrace_scope`, si tosu tiene la capacidad y el comando exacto que debes ejecutar. **Troubleshooting** → **Connection** en `opad-gui` dice lo mismo. <!-- src: /desktop/cli/src/doctor.rs#run_doctor, /desktop/gui/src/troubleshooting.rs#view_connection -->
 
 ### Solución A: dar la capacidad a tosu (paquetes e instalaciones en `~/.local`)
 
@@ -93,7 +93,7 @@ Tu usuario necesita la regla udev `70-opad.rules` para abrir el puerto serie del
    opadctl doctor
    ```
 
-   Indica si la regla está instalada (en `/etc/udev/rules.d/` o `/usr/lib/udev/rules.d/`) y si corresponde a esta versión. <!-- src: /desktop/cli/src/main.rs#run_doctor -->
+   Indica si la regla está instalada (en `/etc/udev/rules.d/` o `/usr/lib/udev/rules.d/`) y si corresponde a esta versión. <!-- src: /desktop/cli/src/doctor.rs#run_doctor -->
 2. Si falta:
    - **Paquete `.deb`, `.rpm` o de Arch:** reinstala el paquete; incluye la regla en `/usr/lib/udev/rules.d/`. <!-- src: /desktop/gui/Cargo.toml#package.metadata.deb -->
    - **AppImage:** acepta el aviso cuando se inicie la app o ejecuta `./OPad-Linux-<version>.AppImage install-udev`. <!-- src: /packaging/linux/appimage/AppRun -->
@@ -111,7 +111,7 @@ La regla cubre el ID USB de la app `303a:8415`, el `303a:1001` del bootloader de
 
 ### El puerto serie está ocupado
 
-Mientras `opad-daemon` se ejecuta, retiene el puerto serie del teclado (`/dev/ttyACM0` en Linux, un puerto `COM` en Windows). `opadctl flash`, `opadctl pad bootloader` y la actualización de firmware de la app piden por ti al daemon que lo suelte. Para cualquier otra herramienta serie, detén antes el daemon. <!-- src: /desktop/cli/src/main.rs#prepare_flash -->
+Mientras `opad-daemon` se ejecuta, retiene el puerto serie del teclado (`/dev/ttyACM0` en Linux, un puerto `COM` en Windows). `opadctl flash`, `opadctl pad bootloader` y la actualización de firmware de la app piden por ti al daemon que lo suelte. Para cualquier otra herramienta serie, detén antes el daemon. <!-- src: /desktop/cli/src/flash.rs#prepare_flash -->
 
 ### Una tecla no hace nada tras cambiar un pin
 
@@ -143,7 +143,7 @@ tosu lee la memoria de osu!, y algunos antivirus lo marcan o lo ponen en cuarent
 
 Nunca necesitas los botones BOOT o RESET de la placa.
 
-1. Ejecuta el comando de recuperación con una carpeta que contenga el firmware: una carpeta de compilación de ESP-IDF o una carpeta con los archivos `.bin` de una versión publicada del firmware: <!-- src: /desktop/cli/src/main.rs#run -->
+1. Ejecuta el comando de recuperación con una carpeta que contenga el firmware: una carpeta de compilación de ESP-IDF o una carpeta con los archivos `.bin` de una versión publicada del firmware: <!-- src: /desktop/cli/src/flash.rs#recover -->
 
    ```bash
    opadctl recover firmware/build

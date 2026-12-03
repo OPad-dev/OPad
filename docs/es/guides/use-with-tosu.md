@@ -49,7 +49,7 @@ Para ver qué caso es el tuyo, ejecuta:
 opadctl doctor
 ```
 
-Muestra tu `ptrace_scope` y el comando exacto que lo arregla. [Solución de problemas §2](../troubleshooting.md#2-linux-tosu-no-puede-leer-osu-yama-ptrace_scope) explica las dos soluciones. <!-- src: /desktop/cli/src/main.rs#run_doctor -->
+Muestra tu `ptrace_scope` y el comando exacto que lo arregla. [Solución de problemas §2](../troubleshooting.md#2-linux-tosu-no-puede-leer-osu-yama-ptrace_scope) explica las dos soluciones. <!-- src: /desktop/cli/src/doctor.rs#run_doctor -->
 
 ## Windows
 
@@ -66,11 +66,11 @@ tosu es LGPL-3.0, así que puedes sustituir la copia incluida por tu propia comp
 
 ## Comprueba que funciona
 
-1. Ejecuta `opadctl status` y busca `tosu (osu!):      Active`. <!-- src: /desktop/cli/src/main.rs#run -->
+1. Ejecuta `opadctl status` y busca `tosu (osu!):      Active`. <!-- src: /desktop/cli/src/status.rs#format_status -->
 2. O abre **Settings** → **osu! connection** en la app: debería decir `Connected`, e **In use** indica qué tosu se está usando. <!-- src: /desktop/gui/src/settings.rs#osu_connection -->
 3. Empieza un mapa en osu!. El teclado cambia a su pantalla Playing con datos en vivo.
 
 ## Si no ha funcionado
 
 - **Linux: tosu está conectado, pero el teclado no muestra datos del mapa:** tosu no puede leer la memoria de osu!. Ejecuta `opadctl doctor` y sigue [Solución de problemas §2](../troubleshooting.md#2-linux-tosu-no-puede-leer-osu-yama-ptrace_scope).
-- **tosu no arranca o se reinicia una y otra vez:** lee su registro con `opadctl logs --source tosu` o abre `tosu.log` (en `~/.local/state/opad/` en Linux, `%APPDATA%\opad\` en Windows). <!-- src: /desktop/cli/src/main.rs#LogsArgs --> <!-- src: /desktop/crates/opad-model/src/paths.rs#tosu_log_path -->
+- **tosu no arranca o se reinicia una y otra vez:** lee su registro con `opadctl logs --source tosu` o abre `tosu.log` (en `~/.local/state/opad/` en Linux, `%APPDATA%\opad\` en Windows). <!-- src: /desktop/cli/src/args.rs#LogsArgs --> <!-- src: /desktop/crates/opad-model/src/paths.rs#tosu_log_path -->

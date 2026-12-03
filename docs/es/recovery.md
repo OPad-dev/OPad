@@ -63,7 +63,7 @@ El daemon comprueba primero que el teclado habla la misma versión de protocolo 
 
 > This looks like a new pad. Restore counters from `<old_id>`?
 
-Mientras tanto, `opadctl status` muestra una línea `Replacement:`. <!-- src: /desktop/cli/src/main.rs#run -->
+Mientras tanto, `opadctl status` muestra una línea `Replacement:`. <!-- src: /desktop/cli/src/status.rs#format_status -->
 
 **Por qué:** coincide con el caso de sustitución de §3, así que la sincronización se retiene hasta que respondas. <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/runtime.rs#pad_guard -->
 
@@ -76,9 +76,9 @@ Mientras tanto, `opadctl status` muestra una línea `Replacement:`. <!-- src: /d
 
 El daemon rechaza todas estas acciones durante `PLAYING` y `COOLDOWN`, cuando su base de datos no está disponible y mientras haya abierta una pregunta de propiedad o de sustitución. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 
-- **Reiniciar:** `opadctl counters reset --yes`, o **Pad** → **Reset lifetime counters**, escribe `RESET`, **Confirm Reset**. Key 1, Key 2 y Key 3 pasan a `0`, la generación sube en uno y el teclado recibe un `CounterSync` forzado. Con el teclado desconectado, el reinicio queda en cola y se envía en la siguiente sincronización. <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync -->
-- **Exportar:** `opadctl backup export <file>`, o **Pad** → **Export backup**. El archivo JSON contiene `format_version` (`1`), `exported_at`, el `device_id`, el `board_profile` y la `counter_generation` del teclado, los recuentos de por vida y los ajustes del teclado (teclas, debounce, brillo, suspensión, frecuencia de refresco, pines de las teclas, deslizamientos, animaciones de resultado y, en un teclado de tres teclas, `key3` y `game_keys`). <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->
-- **Importar:** `opadctl backup import <file>` (`--yes` se salta la pregunta), o **Pad** → **Import backup**. En dos pasos: <!-- src: /desktop/cli/src/main.rs#run -->
+- **Reiniciar:** `opadctl counters reset --yes`, o **Pad** → **Reset lifetime counters**, escribe `RESET`, **Confirm Reset**. Key 1, Key 2 y Key 3 pasan a `0`, la generación sube en uno y el teclado recibe un `CounterSync` forzado. Con el teclado desconectado, el reinicio queda en cola y se envía en la siguiente sincronización. <!-- src: /desktop/cli/src/counters.rs#reset --> <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync -->
+- **Exportar:** `opadctl backup export <file>`, o **Pad** → **Export backup**. El archivo JSON contiene `format_version` (`1`), `exported_at`, el `device_id`, el `board_profile` y la `counter_generation` del teclado, los recuentos de por vida y los ajustes del teclado (teclas, debounce, brillo, suspensión, frecuencia de refresco, pines de las teclas, deslizamientos, animaciones de resultado y, en un teclado de tres teclas, `key3` y `game_keys`). <!-- src: /desktop/cli/src/backup.rs#export --> <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->
+- **Importar:** `opadctl backup import <file>` (`--yes` se salta la pregunta), o **Pad** → **Import backup**. En dos pasos: <!-- src: /desktop/cli/src/backup.rs#import -->
   1. **Vista previa** (`PreviewImport`): el daemon comprueba el archivo (`format_version` 1, `board_profile` `waveshare_esp32s3_touch_lcd_2`, códigos de tecla, pines, rangos de valores y un `exported_at` como mucho un día en el futuro) y muestra los valores actuales frente a los entrantes, con avisos si el `device_id` es distinto, si los contadores bajan o si cambia la generación. Todavía no se cambia nada. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
   2. **Aplicar** (`ImportBackup`), solo después de que confirmes. Si algún recuento fuera a bajar, la app también te pide marcar **I understand this replaces my counters with lower values** antes de **Apply Backup**. Se conserva tu dirección local de tosu, la generación pasa a ser una más que la mayor entre la actual y la de la copia, y los ajustes y recuentos se escriben en la base de datos y en el teclado. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
 
@@ -92,7 +92,7 @@ El daemon también escribe una copia de seguridad por su cuenta después de cada
 | **Cuándo** | 20 segundos después de que el teclado vuelva a `IDLE` tras un mapa (cooldown y luego sincronización), aunque esa sincronización haya fallado. Empezar otro mapa en esos 20 segundos la cancela; la siguiente sesión programa una nueva. Las sincronizaciones en reposo nunca escriben una. <!-- src: /desktop/daemon/src/runtime.rs#AUTO_BACKUP_DELAY --> <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> |
 | **Cuántas** | Los 10 archivos `opad-backup-*.json` más recientes. Los más antiguos se borran; los archivos con otros nombres en la carpeta nunca se tocan. <!-- src: /desktop/daemon/src/backup.rs#KEEP --> <!-- src: /desktop/daemon/src/backup.rs#prune --> |
 | **Seguridad** | Se escribe en un archivo temporal, se vuelca a disco y se renombra en su sitio. Una escritura fallida se registra y nunca interrumpe la sincronización ni el juego. <!-- src: /desktop/daemon/src/backup.rs#write_and_log --> |
-| **La última** | `Last Backup:` en `opadctl status`. <!-- src: /desktop/cli/src/main.rs#run --> |
+| **La última** | `Last Backup:` en `opadctl status`. <!-- src: /desktop/cli/src/status.rs#format_status --> |
 
 Contiene los últimos recuentos que tiene el daemon, pero no sustituye a una sincronización que funcione. Restáurala como cualquier otra copia de seguridad. <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController -->
 
@@ -123,7 +123,7 @@ No puedes inutilizar el teclado así. El primer bootloader del ESP32-S3 está en
 
 ### 7.2 Exporta primero
 
-Exporta una copia de seguridad antes de borrar nada. Es la única copia que sobrevive a una reinstalación de la app de escritorio: <!-- src: /desktop/cli/src/main.rs#run -->
+Exporta una copia de seguridad antes de borrar nada. Es la única copia que sobrevive a una reinstalación de la app de escritorio: <!-- src: /desktop/cli/src/backup.rs#export -->
 
 ```sh
 opadctl backup export ~/opad-backup.json
@@ -136,7 +136,7 @@ opadctl status | grep 'Last Backup'
 ls -t ~/.local/share/opad/backups/ | head   # Windows: %APPDATA%\opad\backups
 ```
 
-Después de reflashear, restáurala con `opadctl backup import ~/opad-backup.json` o **Pad** → **Import backup**. <!-- src: /desktop/cli/src/main.rs#run -->
+Después de reflashear, restáurala con `opadctl backup import ~/opad-backup.json` o **Pad** → **Import backup**. <!-- src: /desktop/cli/src/backup.rs#import -->
 
 Un teclado borrado no tiene propietario, y la primera instalación de OPad a la que se conecte lo reclama sin preguntar. Si es el PC desde el que lo borraste, el daemon también detecta la flash borrada y repone sus recuentos y ajustes guardados (§3). Si vas a regalar el teclado, conéctalo primero al PC del nuevo propietario, para que lo reclame su instalación. <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController -->
 
@@ -146,7 +146,7 @@ Un teclado borrado no tiene propietario, y la primera instalación de OPad a la 
 opadctl pad bootloader
 ```
 
-Pide al daemon que libere el puerto serie, reinicia el teclado en el modo de descarga de la ROM del ESP32-S3 por USB, devuelve el control al daemon y muestra el puerto del bootloader (`303a:1001`). Funciona con o sin el daemon en marcha. <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/crates/opad-device/src/flash.rs#enter_bootloader -->
+Pide al daemon que libere el puerto serie, reinicia el teclado en el modo de descarga de la ROM del ESP32-S3 por USB, devuelve el control al daemon y muestra el puerto del bootloader (`303a:1001`). Funciona con o sin el daemon en marcha. <!-- src: /desktop/cli/src/flash.rs#bootloader --> <!-- src: /desktop/crates/opad-device/src/flash.rs#enter_bootloader -->
 
 En Windows, un puerto serie solo puede estar abierto en un programa a la vez, así que cierra antes cualquier monitor serie. Para listar los puertos, ejecuta `espflash list-ports` o mira en Device Manager, en **Ports (COM & LPT)**. <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
 
@@ -154,7 +154,7 @@ No hacen falta botones: `opadctl` envía al teclado un comando `BOOTLOADER` por 
 
 ### 7.4 Borra y luego flashea
 
-Necesitas los archivos del firmware en una carpeta: una carpeta `firmware/build` de ESP-IDF o una carpeta con los archivos `.bin` de una versión publicada del firmware (`opad-firmware.bin`, `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, y `opad-assets.bin`, las animaciones de la pantalla, desde la 1.0.0-rc.3). <!-- src: /desktop/cli/src/main.rs#resolve_flash_set --> <!-- src: /.github/workflows/release-firmware.yml -->
+Necesitas los archivos del firmware en una carpeta: una carpeta `firmware/build` de ESP-IDF o una carpeta con los archivos `.bin` de una versión publicada del firmware (`opad-firmware.bin`, `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, y `opad-assets.bin`, las animaciones de la pantalla, desde la 1.0.0-rc.3). <!-- src: /desktop/cli/src/flash.rs#resolve_flash_set --> <!-- src: /.github/workflows/release-firmware.yml -->
 
 `espflash` viene con la app: `/usr/lib/opad/bin/espflash` en un paquete de Linux, `espflash.exe` en `%LOCALAPPDATA%\Programs\opad` en Windows. Usa esa ruta si `espflash` no está en tu `PATH`. <!-- src: /desktop/gui/Cargo.toml#package.metadata.deb --> <!-- src: /packaging/windows/installer.iss -->
 
@@ -176,7 +176,7 @@ opadctl flash --full C:\Users\you\Downloads\opad-firmware\
 
 `--before no-reset --after no-reset-no-stub` mantiene el teclado en modo de descarga para el siguiente comando. No desconectes el teclado mientras se ejecuta `erase-flash`. <!-- src: /desktop/crates/opad-device/src/flash.rs#write_images -->
 
-`--full` hace falta después de un borrado porque el bootloader y la tabla de particiones ya no están: los escribe junto con los datos OTA y la aplicación (en `ota_0`) y luego reinicia el teclado con el firmware nuevo. Los offsets están en la [referencia de `opadctl flash`](reference/opadctl.md#opadctl-flash). <!-- src: /desktop/cli/src/main.rs#resolve_flash_set --> <!-- src: /desktop/crates/opad-device/src/flash.rs#reset_to_app -->
+`--full` hace falta después de un borrado porque el bootloader y la tabla de particiones ya no están: los escribe junto con los datos OTA y la aplicación (en `ota_0`) y luego reinicia el teclado con el firmware nuevo. Los offsets están en la [referencia de `opadctl flash`](reference/opadctl.md#opadctl-flash). <!-- src: /desktop/cli/src/flash.rs#resolve_flash_set --> <!-- src: /desktop/crates/opad-device/src/flash.rs#reset_to_app -->
 
 ### 7.5 Confirma
 
@@ -184,9 +184,9 @@ opadctl flash --full C:\Users\you\Downloads\opad-firmware\
 opadctl status
 ```
 
-Un teclado que ha arrancado bien muestra `ESP32 Device:     Connected` y `Running Slot:     ota_0`. En un PC que nunca lo ha visto, sus recuentos empiezan en 0 con la generación 1; en el PC desde el que lo borraste, el daemon repone los recuentos guardados (§7.2). <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController -->
+Un teclado que ha arrancado bien muestra `ESP32 Device:     Connected` y `Running Slot:     ota_0`. En un PC que nunca lo ha visto, sus recuentos empiezan en 0 con la generación 1; en el PC desde el que lo borraste, el daemon repone los recuentos guardados (§7.2). <!-- src: /desktop/cli/src/status.rs#format_status --> <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController -->
 
-**Si el teclado no vuelve como OPad** en unos 15 segundos tras un flasheo `--full`, `opadctl flash` informa de un error. Repite el paso `opadctl flash --full`; no vuelvas a borrar. Si el teclado ha salido del modo de descarga y no aparece como OPad (`303a:8415`), usa `opadctl recover` (§7.7). <!-- src: /desktop/cli/src/main.rs#run -->
+**Si el teclado no vuelve como OPad** en unos 15 segundos tras un flasheo `--full`, `opadctl flash` informa de un error. Repite el paso `opadctl flash --full`; no vuelvas a borrar. Si el teclado ha salido del modo de descarga y no aparece como OPad (`303a:8415`), usa `opadctl recover` (§7.7). <!-- src: /desktop/cli/src/flash.rs#flash -->
 
 ### 7.6 Cuando se interrumpe el flasheo
 
@@ -196,11 +196,11 @@ Una actualización normal (desde la app, `opadctl update install firmware` u `op
 |---|---|
 | Se interrumpió antes de escribir `otadata` | Nada apunta todavía a la ranura nueva; el teclado arranca su firmware antiguo sin cambios. No hay que hacer nada. <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update --> |
 | Se escribió, pero el firmware nuevo no funciona | Arranca a prueba y solo se confirma cuando el PC ha configurado su conexión USB (tras una actualización desde la app, además cuando la app se ha vuelto a conectar, en 2 minutos). Si un PC conectado no lo ha hecho en 20 segundos, o el firmware falla antes, el teclado se reinicia en la ranura anterior. En un cargador sin PC nada lo confirma, y el siguiente apagado o reinicio también vuelve a la ranura anterior. `opadctl flash` informa entonces: "The pad did not accept the new firmware (it never came up as a working USB device) and went back to the previous one on `<slot>`. It works as before; nothing else is needed." <!-- src: /firmware/main/app_main.c#confirm_image_once_usb_works --> <!-- src: /firmware/main/ota/ota_trial.h#ota_trial_step --> <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app --> |
-| Se interrumpió un flasheo sin respaldo: `opadctl flash <app.bin>` sin conocer la ranura en ejecución (sin daemon, o con un firmware demasiado antiguo para comunicarla) o un flasheo `--full` (§7.4). Ambos escriben `ota_0` y un `otadata` en blanco, así que `ota_0` es la ranura que arranca. | Recupera el teclado con `opadctl recover` (§7.7). <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update --> |
+| Se interrumpió un flasheo sin respaldo: `opadctl flash <app.bin>` sin conocer la ranura en ejecución (sin daemon, o con un firmware demasiado antiguo para comunicarla) o un flasheo `--full` (§7.4). Ambos escriben `ota_0` y un `otadata` en blanco, así que `ota_0` es la ranura que arranca. | Recupera el teclado con `opadctl recover` (§7.7). <!-- src: /desktop/cli/src/flash.rs#flash_app --> <!-- src: /desktop/crates/opad-device/src/flash.rs#plan_app_update --> |
 
 ### 7.7 Un teclado que no aparece como OPad (`opadctl recover`)
 
-**Qué ves:** el firmware arranca pero nunca funciona por USB (en Linux, `dmesg` puede mostrar `can't set config #1, error -32`), así que nada puede pedirle que entre en modo de descarga. <!-- src: /desktop/crates/opad-device/src/flash.rs#recover --> <!-- src: /desktop/cli/src/main.rs#run -->
+**Qué ves:** el firmware arranca pero nunca funciona por USB (en Linux, `dmesg` puede mostrar `can't set config #1, error -32`), así que nada puede pedirle que entre en modo de descarga. <!-- src: /desktop/crates/opad-device/src/flash.rs#recover --> <!-- src: /desktop/cli/src/flash.rs#recover -->
 
 **Qué hacer:** atrapa el teclado al encenderse con `opadctl recover`.
 

@@ -58,7 +58,7 @@ Un deslizamiento recorre al menos 30 píxeles, principalmente a lo largo de un e
 
 ## Comprueba que ha funcionado
 
-1. Ejecuta `opadctl status`. La línea `Swipes:` muestra la acción de cada dirección (`up`, `down`, `left`, `right`). <!-- src: /desktop/cli/src/main.rs#run -->
+1. Ejecuta `opadctl status`. La línea `Swipes:` muestra la acción de cada dirección (`up`, `down`, `left`, `right`). <!-- src: /desktop/cli/src/status.rs#format_status -->
 2. Fuera de un mapa, desliza el dedo sobre el teclado. Muestra una breve insignia en la dirección del deslizamiento y la acción ocurre en tu PC. <!-- src: /firmware/main/input/touch_retry.c#handle_swipe -->
 
 ## Si no ha funcionado

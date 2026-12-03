@@ -49,7 +49,7 @@ To see which case applies to you, run:
 opadctl doctor
 ```
 
-It prints your `ptrace_scope` and the exact command that fixes it. [Troubleshooting §2](../troubleshooting.md#2-linux-tosu-cannot-read-osu-yama-ptrace_scope) explains both fixes. <!-- src: /desktop/cli/src/main.rs#run_doctor -->
+It prints your `ptrace_scope` and the exact command that fixes it. [Troubleshooting §2](../troubleshooting.md#2-linux-tosu-cannot-read-osu-yama-ptrace_scope) explains both fixes. <!-- src: /desktop/cli/src/doctor.rs#run_doctor -->
 
 ## Windows
 
@@ -66,11 +66,11 @@ tosu is LGPL-3.0, so you may replace the bundled copy with your own build. Pick 
 
 ## Check that it works
 
-1. Run `opadctl status` and look for `tosu (osu!):      Active`. <!-- src: /desktop/cli/src/main.rs#run -->
+1. Run `opadctl status` and look for `tosu (osu!):      Active`. <!-- src: /desktop/cli/src/status.rs#format_status -->
 2. Or open **Settings** → **osu! connection** in the app: it should say `Connected`, and **In use** says which tosu is running. <!-- src: /desktop/gui/src/settings.rs#osu_connection -->
 3. Start a map in osu!. The pad switches to its Playing screen with live data.
 
 ## If it did not work
 
 - **Linux: tosu is connected, but the pad shows no map data:** tosu cannot read osu!'s memory. Run `opadctl doctor` and follow [Troubleshooting §2](../troubleshooting.md#2-linux-tosu-cannot-read-osu-yama-ptrace_scope).
-- **tosu does not start, or keeps restarting:** read its log with `opadctl logs --source tosu`, or open `tosu.log` (in `~/.local/state/opad/` on Linux, `%APPDATA%\opad\` on Windows). <!-- src: /desktop/cli/src/main.rs#LogsArgs --> <!-- src: /desktop/crates/opad-model/src/paths.rs#tosu_log_path -->
+- **tosu does not start, or keeps restarting:** read its log with `opadctl logs --source tosu`, or open `tosu.log` (in `~/.local/state/opad/` on Linux, `%APPDATA%\opad\` on Windows). <!-- src: /desktop/cli/src/args.rs#LogsArgs --> <!-- src: /desktop/crates/opad-model/src/paths.rs#tosu_log_path -->

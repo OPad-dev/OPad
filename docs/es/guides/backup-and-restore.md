@@ -30,7 +30,7 @@ Los diseños de pantalla no están incluidos: expórtalos desde el Designer (con
 ```bash
 opadctl backup export opad-backup.json
 ```
-<!-- src: /desktop/cli/src/main.rs#run -->
+<!-- src: /desktop/cli/src/backup.rs#export -->
 
 **App:**
 
@@ -49,7 +49,7 @@ Al restaurar, siempre ves qué va a cambiar antes de que cambie nada.
 opadctl backup import opad-backup.json
 ```
 
-`opadctl` pide primero al daemon que compruebe el archivo y muestra una comparación: los recuentos actuales frente a los entrantes (Key 1, Key 2 y Key 3 si existe), si el `device_id` de la copia coincide con el teclado conectado y un aviso si algún recuento fuera a bajar. Responde `y` para aplicarla. Para saltarte la pregunta en un script, añade `--yes`: `opadctl backup import --yes opad-backup.json`. <!-- src: /desktop/cli/src/main.rs#run -->
+`opadctl` pide primero al daemon que compruebe el archivo y muestra una comparación: los recuentos actuales frente a los entrantes (Key 1, Key 2 y Key 3 si existe), si el `device_id` de la copia coincide con el teclado conectado y un aviso si algún recuento fuera a bajar. Responde `y` para aplicarla. Para saltarte la pregunta en un script, añade `--yes`: `opadctl backup import --yes opad-backup.json`. <!-- src: /desktop/cli/src/backup.rs#import -->
 
 **App:**
 
@@ -67,7 +67,7 @@ No tienes que hacer nada para estas: <!-- src: /desktop/daemon/src/backup.rs -->
 - **Cuándo:** 20 segundos después de que termine una sesión de juego y el teclado vuelva a estar en reposo. Nunca se escribe en disco durante el juego. Empezar otro mapa en esos 20 segundos cancela esa copia; la siguiente sesión hace una nueva.
 - **Dónde:** `~/.local/share/opad/backups/` en Linux (o `$XDG_DATA_HOME/opad/backups/`), `%APPDATA%\opad\backups\` en Windows, con el nombre `opad-backup-<YYYYMMDDTHHMMSSZ>.json`. <!-- src: /desktop/daemon/src/backup.rs#backup_dir --> <!-- src: /desktop/crates/opad-model/src/paths.rs#data_dir -->
 - **Cuántas:** las 10 más recientes. Las más antiguas se borran; los archivos con cualquier otro nombre en esa carpeta no se tocan. <!-- src: /desktop/daemon/src/backup.rs#KEEP -->
-- **La última:** `Last Backup:` en `opadctl status`. <!-- src: /desktop/cli/src/main.rs#run -->
+- **La última:** `Last Backup:` en `opadctl status`. <!-- src: /desktop/cli/src/status.rs#format_status -->
 
 Restáurala como cualquier otra copia de seguridad.
 
@@ -76,7 +76,7 @@ Restáurala como cualquier otra copia de seguridad.
 
 ## Comprueba que ha funcionado
 
-- Ejecuta `opadctl status` y revisa los recuentos de las teclas y los ajustes. <!-- src: /desktop/cli/src/main.rs#run -->
+- Ejecuta `opadctl status` y revisa los recuentos de las teclas y los ajustes. <!-- src: /desktop/cli/src/status.rs#format_status -->
 - En la app, **Counters** en la página **Pad** dice `The PC and the pad agree` cuando el PC y el teclado coinciden. <!-- src: /desktop/gui/src/pages.rs#pad -->
 
 ## Si no ha funcionado

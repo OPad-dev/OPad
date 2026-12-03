@@ -568,7 +568,7 @@ comprobadas). App: `canonical_device_id` en `opad-model`, almacenamiento v19,
 
 App: `Page::GROUPS`, `Target::TOKENS`, `form_config` y `go` en `gui/src/main.rs`,
 `gui/src/widgets.rs` (barra de guardado), `gui/src/designer/mod.rs`, `gui/src/tray.rs`;
-`Cmd`, `Action` y `Fault` en `cli/src/main.rs`. Ninguna de estas filas se ha
+`Cmd` y `Action` en `cli/src/args.rs`, `Fault` en `cli/src/output.rs`. Ninguna de estas filas se ha
 ejecutado en un pad: las páginas solo se han visto contra un daemon de pruebas.
 
 | ID | Elemento de prueba | Procedimiento | Criterios de aceptación | Linux | Windows |

@@ -563,7 +563,7 @@ frames). App: `canonical_device_id` in `opad-model`, storage v19,
 
 App: `Page::GROUPS`, `Target::TOKENS`, `form_config` and `go` in `gui/src/main.rs`,
 `gui/src/widgets.rs` (save bar), `gui/src/designer/mod.rs`, `gui/src/tray.rs`;
-`Cmd`, `Action` and `Fault` in `cli/src/main.rs`. None of these rows has been
+`Cmd` and `Action` in `cli/src/args.rs`, `Fault` in `cli/src/output.rs`. None of these rows has been
 run on a pad: the pages were only looked at against a stand-in daemon.
 
 | ID | Test Item | Procedure | Acceptance Criteria | Linux | Windows |
