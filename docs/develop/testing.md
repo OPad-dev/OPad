@@ -29,7 +29,7 @@ The firmware's hardware-independent logic is plain C, compiled with the host's `
 
 | Area | Tests |
 |---|---|
-| Keys and modules | `test_debounce`, `test_key_engine`, `test_press_log`, `test_game_keys`, `test_module_id`, `test_module_watch` |
+| Keys and modules | `test_debounce`, `test_key_engine`, `test_key_counts`, `test_press_log`, `test_game_keys`, `test_module_id`, `test_module_watch` |
 | Hall Effect and ADS7028 | `test_he_rt`, `test_he_health`, `test_he_cal`, `test_he_cal_capture`, `test_he_cal_button`, `test_he_cal_runner`, `test_he_cal_policy`, `test_he_cal_sampling`, `test_he_cal_storage`, `test_he_cal_engine`, `test_he_cal_touch_guard`, `test_he_cal_barrier`, `test_ads7028`, `test_he_spi_frame` |
 | Touch and USB | `test_gesture`, `test_swipe_labels`, `test_touch_fsm`, `test_usb_hid`, `test_usb_report_barrier` |
 | Storage, config, protocol, diagnostics | `test_counters`, `test_counters_store`, `test_config`, `test_config_merge`, `test_owner`, `test_nvs_ns`, `test_frame_parser`, `test_host_dispatch`, `test_ota_usb`, `test_ota_trial`, `test_asset_pack`, `test_diag` |

@@ -16,7 +16,7 @@ trap cleanup EXIT
 echo "=== Building and Running Firmware Host Unit Tests ==="
 
 # 1. Debounce tests (P0-2)
-echo "[1/37] Running test_debounce..."
+echo "[1/38] Running test_debounce..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/debounce.c" \
     "${HOST_TEST_DIR}/test_debounce.c" \
@@ -24,14 +24,14 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_debounce"
 
 # 2. Counter sync rules tests (P1-1 / §13)
-echo "[2/37] Running test_counters..."
+echo "[2/38] Running test_counters..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}/counters" \
     "${FW_MAIN}/counters/counter_sync_rules.c" \
     "${HOST_TEST_DIR}/test_counters.c" \
     -o "${BIN_DIR}/test_counters"
 
 # 3. The counters' NVS checkpoints and host sync, against an in-memory NVS
-echo "[3/37] Running test_counters_store..."
+echo "[3/38] Running test_counters_store..."
 gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/nvs_stubs" -I "${FW_MAIN}" -I "${FW_MAIN}/counters" \
     "${FW_MAIN}/counters/counters.c" \
     "${FW_MAIN}/counters/counter_sync_rules.c" \
@@ -41,7 +41,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/nvs_stubs" -I "${FW_MAIN}" -I "${
 "${BIN_DIR}/test_counters"
 
 # 4. Config validation tests (P0-3)
-echo "[4/37] Running test_config..."
+echo "[4/38] Running test_config..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/config" \
     "${FW_MAIN}/config/config_validate.c" \
     "${FW_MAIN}/config/he_config_record.c" \
@@ -58,7 +58,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/config" \
 "${BIN_DIR}/test_config"
 
 # 5. Diag ring buffer tests (P2-1)
-echo "[5/37] Running test_diag..."
+echo "[5/38] Running test_diag..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/diag/diag.c" \
     "${HOST_TEST_DIR}/test_diag.c" \
@@ -66,7 +66,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_diag"
 
 # 6. Protocol frame parser tests
-echo "[6/37] Running test_frame_parser..."
+echo "[6/38] Running test_frame_parser..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/protocol" \
     "${FW_MAIN}/protocol/frame_parser.c" \
     "${HOST_TEST_DIR}/test_frame_parser.c" \
@@ -74,7 +74,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/protocol" \
 "${BIN_DIR}/test_frame_parser"
 
 # 7. Pad ownership decision tests (W3-2)
-echo "[7/37] Running test_owner..."
+echo "[7/38] Running test_owner..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/config/owner.c" \
     "${HOST_TEST_DIR}/test_owner.c" \
@@ -82,7 +82,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_owner"
 
 # 8. Key press log (tap rate, issue #2)
-echo "[8/37] Running test_press_log..."
+echo "[8/38] Running test_press_log..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/press_log.c" \
     "${HOST_TEST_DIR}/test_press_log.c" \
@@ -90,7 +90,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_press_log"
 
 # 9. Touchscreen swipe classifier
-echo "[9/37] Running test_gesture..."
+echo "[9/38] Running test_gesture..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/gesture.c" \
     "${HOST_TEST_DIR}/test_gesture.c" \
@@ -98,7 +98,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_gesture"
 
 # 10. Swipe feedback labels
-echo "[10/37] Running test_swipe_labels..."
+echo "[10/38] Running test_swipe_labels..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/swipe_labels.c" \
     "${HOST_TEST_DIR}/test_swipe_labels.c" \
@@ -106,7 +106,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_swipe_labels"
 
 # 11. Hall Effect decision engine and settings builder
-echo "[11/37] Running test_he_rt..."
+echo "[11/38] Running test_he_rt..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_rt.c" \
     "${FW_MAIN}/input/he_params.c" \
@@ -115,7 +115,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_rt"
 
 # 12. Input module swapped while powered
-echo "[12/37] Running test_module_watch..."
+echo "[12/38] Running test_module_watch..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/module_watch.c" \
     "${HOST_TEST_DIR}/test_module_watch.c" \
@@ -123,7 +123,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_module_watch"
 
 # 13. Hall Effect calibration record tests
-echo "[13/37] Running test_he_cal..."
+echo "[13/38] Running test_he_cal..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_record.c" \
     "${FW_MAIN}/config/he_config_record.c" \
@@ -132,7 +132,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_cal"
 
 # 14. Hall Effect calibration capture algorithm tests
-echo "[14/37] Running test_he_cal_capture..."
+echo "[14/38] Running test_he_cal_capture..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_capture.c" \
     "${HOST_TEST_DIR}/test_he_cal_capture.c" \
@@ -140,7 +140,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_cal_capture"
 
 # 15. Hall Effect health state machine tests
-echo "[15/37] Running test_he_health..."
+echo "[15/38] Running test_he_health..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_health.c" \
     "${FW_MAIN}/input/he_rt.c" \
@@ -150,7 +150,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_health"
 
 # 16. Hall Effect calibration button hit tests
-echo "[16/37] Running test_he_cal_button..."
+echo "[16/38] Running test_he_cal_button..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_button.c" \
     "${HOST_TEST_DIR}/test_he_cal_button.c" \
@@ -158,7 +158,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_cal_button"
 
 # 17. Hall Effect calibration runner tests
-echo "[17/37] Running test_he_cal_runner..."
+echo "[17/38] Running test_he_cal_runner..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_capture.c" \
     "${FW_MAIN}/input/he_cal_runner.c" \
@@ -167,7 +167,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_cal_runner"
 
 # 18. The ISR accumulator and its 20 ms consumer keep the 4 kHz stream
-echo "[18/37] Running test_he_cal_sampling..."
+echo "[18/38] Running test_he_cal_sampling..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_capture.c" \
     "${FW_MAIN}/input/he_cal_runner.c" \
@@ -176,7 +176,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_cal_sampling"
 
 # 19. Real calibration storage transactions with injected NVS failures
-echo "[19/37] Running test_he_cal_storage..."
+echo "[19/38] Running test_he_cal_storage..."
 gcc -Wall -Wextra -Werror -pthread -I "${HOST_TEST_DIR}/cal_stubs" -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_cal_record.c" \
     "${FW_MAIN}/config/he_config_record.c" \
@@ -186,21 +186,21 @@ gcc -Wall -Wextra -Werror -pthread -I "${HOST_TEST_DIR}/cal_stubs" -I "${FW_MAIN
 "${BIN_DIR}/test_he_cal_storage"
 
 # 20. Calibration start and contact/release-cleanup interleavings
-echo "[20/37] Running test_he_cal_touch_guard..."
+echo "[20/38] Running test_he_cal_touch_guard..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${HOST_TEST_DIR}/test_he_cal_touch_guard.c" \
     -o "${BIN_DIR}/test_he_cal_touch_guard"
 "${BIN_DIR}/test_he_cal_touch_guard"
 
 # 21. HE reporting completes before calibration acknowledgement
-echo "[21/37] Running test_he_cal_barrier..."
+echo "[21/38] Running test_he_cal_barrier..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${HOST_TEST_DIR}/test_he_cal_barrier.c" \
     -o "${BIN_DIR}/test_he_cal_barrier"
 "${BIN_DIR}/test_he_cal_barrier"
 
 # 22. Real USB fence with a controllable TinyUSB callback FIFO
-echo "[22/37] Running test_usb_report_barrier..."
+echo "[22/38] Running test_usb_report_barrier..."
 gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/barrier_stubs" -I "${FW_MAIN}" \
     "${FW_MAIN}/usb/usb_report_barrier.c" \
     "${HOST_TEST_DIR}/test_usb_report_barrier.c" \
@@ -208,7 +208,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/barrier_stubs" -I "${FW_MAIN}" \
 "${BIN_DIR}/test_usb_report_barrier"
 
 # 23. Which input module an ID reading names
-echo "[23/37] Running test_module_id..."
+echo "[23/38] Running test_module_id..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/module_id.c" \
     "${HOST_TEST_DIR}/test_module_id.c" \
@@ -216,14 +216,14 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_module_id"
 
 # 24. ADS7028 SPI frame layout
-echo "[24/37] Running test_ads7028..."
+echo "[24/38] Running test_ads7028..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${HOST_TEST_DIR}/test_ads7028.c" \
     -o "${BIN_DIR}/test_ads7028"
 "${BIN_DIR}/test_ads7028"
 
 # 25. Hall Effect V3 frame decode (ADS7028 conversions tagged with their AIN)
-echo "[25/37] Running test_he_spi_frame..."
+echo "[25/38] Running test_he_spi_frame..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/he_spi_frame.c" \
     "${HOST_TEST_DIR}/test_he_spi_frame.c" \
@@ -231,14 +231,14 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_he_spi_frame"
 
 # 26. Game keys: the key cards, totals and labels
-echo "[26/37] Running test_game_keys..."
+echo "[26/38] Running test_game_keys..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${HOST_TEST_DIR}/test_game_keys.c" \
     -o "${BIN_DIR}/test_game_keys"
 "${BIN_DIR}/test_game_keys"
 
 # 27. The osupad* -> opad* NVS namespace copy at boot
-echo "[27/37] Running test_nvs_ns..."
+echo "[27/38] Running test_nvs_ns..."
 gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/nvs_stubs" -I "${FW_MAIN}" \
     "${FW_MAIN}/config/nvs_ns.c" \
     "${HOST_TEST_DIR}/test_nvs_ns.c" \
@@ -246,7 +246,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/nvs_stubs" -I "${FW_MAIN}" \
 "${BIN_DIR}/test_nvs_ns"
 
 # 28. A key change while the host reads nothing is resent when it is back
-echo "[28/37] Running test_usb_hid..."
+echo "[28/38] Running test_usb_hid..."
 gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/hid_stubs" -I "${FW_MAIN}" -I "${FW_MAIN}/usb" \
     "${FW_MAIN}/usb/usb_hid.c" \
     "${HOST_TEST_DIR}/test_usb_hid.c" \
@@ -254,7 +254,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/hid_stubs" -I "${FW_MAIN}" -I "${
 "${BIN_DIR}/test_usb_hid"
 
 # 29. The touchscreen key's state machine
-echo "[29/37] Running test_touch_fsm..."
+echo "[29/38] Running test_touch_fsm..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/touch_fsm.c" \
     "${FW_MAIN}/input/gesture.c" \
@@ -263,7 +263,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_touch_fsm"
 
 # 30. An update over USB that finished is not started over before the restart
-echo "[30/37] Running test_ota_usb..."
+echo "[30/38] Running test_ota_usb..."
 gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/ota_stubs" -I "${FW_MAIN}" \
     -I "${FW_MAIN}/protocol" -I "${FW_MAIN}/protocol/nanopb" \
     "${FW_MAIN}/ota/ota_usb.c" \
@@ -272,7 +272,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/ota_stubs" -I "${FW_MAIN}" \
 "${BIN_DIR}/test_ota_usb"
 
 # 31. SetConfig's merge: zero keeps, wide values are rejected, never truncated
-echo "[31/37] Running test_config_merge..."
+echo "[31/38] Running test_config_merge..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/config" -I "${FW_MAIN}/protocol/nanopb" \
     "${FW_MAIN}/config/config_from_proto.c" \
     "${FW_MAIN}/config/config_validate.c" \
@@ -282,7 +282,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/config" -I "${FW_MAIN}/
 "${BIN_DIR}/test_config_merge"
 
 # 32. The asset pack reader refuses every out-of-bounds header, table and entry
-echo "[32/37] Running test_asset_pack..."
+echo "[32/38] Running test_asset_pack..."
 gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/asset_stubs" -I "${FW_MAIN}" \
     "${FW_MAIN}/assets/asset_pack.c" \
     "${HOST_TEST_DIR}/test_asset_pack.c" \
@@ -290,7 +290,7 @@ gcc -Wall -Wextra -Werror -I "${HOST_TEST_DIR}/asset_stubs" -I "${FW_MAIN}" \
 "${BIN_DIR}/test_asset_pack"
 
 # 33. The calibration flow calibrates and saves with no screen linked at all
-echo "[33/37] Running test_he_cal_engine..."
+echo "[33/38] Running test_he_cal_engine..."
 gcc -Wall -Wextra -Werror -pthread -DOPAD_HE_INPUT -I "${HOST_TEST_DIR}/engine_stubs" -I "${FW_MAIN}" \
     -I "${FW_MAIN}/protocol/nanopb" \
     "${FW_MAIN}/ui/he_cal_engine.c" \
@@ -302,14 +302,14 @@ gcc -Wall -Wextra -Werror -pthread -DOPAD_HE_INPUT -I "${HOST_TEST_DIR}/engine_s
 "${BIN_DIR}/test_he_cal_engine"
 
 # 34. The trial boot keeps an app-installed image only once the app says Hello
-echo "[34/37] Running test_ota_trial..."
+echo "[34/38] Running test_ota_trial..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${HOST_TEST_DIR}/test_ota_trial.c" \
     -o "${BIN_DIR}/test_ota_trial"
 "${BIN_DIR}/test_ota_trial"
 
 # 35. The key engine: Hall Effect frames to key decisions, the code the pad runs
-echo "[35/37] Running test_key_engine..."
+echo "[35/38] Running test_key_engine..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${FW_MAIN}/input/key_engine.c" \
     "${FW_MAIN}/input/debounce.c" \
@@ -320,7 +320,7 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
 "${BIN_DIR}/test_key_engine"
 
 # 36. The host message table: known tags and which run only in IDLE
-echo "[36/37] Running test_host_dispatch..."
+echo "[36/38] Running test_host_dispatch..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/protocol/nanopb" \
     "${FW_MAIN}/protocol/host_dispatch.c" \
     "${HOST_TEST_DIR}/test_host_dispatch.c" \
@@ -328,10 +328,17 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" -I "${FW_MAIN}/protocol/nanopb" \
 "${BIN_DIR}/test_host_dispatch"
 
 # 37. The calibration lock and start policy (D7)
-echo "[37/37] Running test_he_cal_policy..."
+echo "[37/38] Running test_he_cal_policy..."
 gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     "${HOST_TEST_DIR}/test_he_cal_policy.c" \
     -o "${BIN_DIR}/test_he_cal_policy"
 "${BIN_DIR}/test_he_cal_policy"
+
+# 38. The key ISR's lock-free 64-bit counters and timestamps
+echo "[38/38] Running test_key_counts..."
+gcc -Wall -Wextra -Werror -O2 -pthread -I "${FW_MAIN}" \
+    "${HOST_TEST_DIR}/test_key_counts.c" \
+    -o "${BIN_DIR}/test_key_counts"
+"${BIN_DIR}/test_key_counts"
 
 echo "=== All firmware host unit tests passed! ==="

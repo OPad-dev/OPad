@@ -9,7 +9,7 @@ El subsistema de contadores guarda en NVS (`NVS_NS_COUNTERS` / `"opad"`) los rec
 
 ## Almacenamiento y estado en RAM (`counters.c`)
 
-- Los totales de pulsaciones en vivo están en contadores atómicos `uint64_t` dentro de [/firmware/main/input/key_event.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_event.c) (`s_lifetime_presses[KEY_ID_COUNT]`).
+- Los totales de pulsaciones en vivo están en contadores de 64 bits que la ISR de teclas incrementa sin bloqueo (`count64_t`, [/firmware/main/input/key_counts.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_counts.h)) dentro de [/firmware/main/input/key_event.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_event.c) (`s_lifetime_presses[KEY_ID_COUNT]`).
 - `counters.c` lleva `s_generation`, `s_last_saved_key1`, `s_last_saved_key2`, `s_last_saved_key3` y `s_nvs_writes`, que se guardan en las claves NVS `"generation"`, `"key1_cnt"`, `"key2_cnt"` y `"key3_cnt"` (esta última solo se escribe si la Key 3 no es cero o ya se había guardado antes).
 - Un mutex/semáforo de FreeRTOS, `s_lock`, serializa los checkpoints en NVS y las sincronizaciones con el host en el núcleo 1; las ISR y las tareas de teclas del núcleo 0 nunca toman `s_lock`.
 

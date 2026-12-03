@@ -9,7 +9,7 @@ The counters subsystem persists 64-bit lifetime press counts for Key 1, Key 2, a
 
 ## Storage & RAM State (`counters.c`)
 
-- Live press totals live in atomic `uint64_t` counters inside [/firmware/main/input/key_event.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_event.c) (`s_lifetime_presses[KEY_ID_COUNT]`).
+- Live press totals live in 64-bit counters the key ISR increments without a lock (`count64_t`, [/firmware/main/input/key_counts.h](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_counts.h)) inside [/firmware/main/input/key_event.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_event.c) (`s_lifetime_presses[KEY_ID_COUNT]`).
 - `counters.c` tracks `s_generation`, `s_last_saved_key1`, `s_last_saved_key2`, `s_last_saved_key3`, and `s_nvs_writes`, persisted under NVS keys `"generation"`, `"key1_cnt"`, `"key2_cnt"`, and `"key3_cnt"` (written only when Key 3 is non-zero or was previously saved).
 - A FreeRTOS mutex/semaphore `s_lock` serializes NVS checkpoints and host syncs on Core 1; Core 0 ISRs and key tasks never take `s_lock`.
 
