@@ -14,6 +14,7 @@ mod he_monitor;
 mod ipc;
 mod keys;
 mod link;
+mod logs;
 mod nav;
 mod notices;
 mod pad_form;
@@ -42,6 +43,7 @@ use daemon::{
     find_daemon_executable, leave_restart_marker, open_in_browser, restart_daemon_process,
     restart_gui, start_daemon_process, start_tosu_process, take_restart_marker, version_mismatch,
 };
+use logs::LogKey;
 pub use nav::{parse_page_arg, Page, Section, Target};
 pub use notices::{act, Action, Notice, Tone};
 use notices::{action_notice, notices_layer, pad_action_failure, NOTICE_TICK};
@@ -698,6 +700,14 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            m @ (Message::Logs(..)
+            | Message::FilterLogLevel(..)
+            | Message::FilterLogSource(..)
+            | Message::ClearLogs
+            | Message::CopyLogs
+            | Message::SaveLogs
+            | Message::LogsSaved(..)
+            | Message::ToggleAutoScroll) => return self.update_logs(m),
             m @ (Message::DismissNotice(..) | Message::HoverNotice(..) | Message::NoticeTick) => {
                 return self.update_notices(m)
             }
@@ -826,47 +836,6 @@ impl App {
             Message::TapStats(result) => self.stats.received(result),
             Message::SetTapPeriod(days) => return self.stats.set_period(days),
             Message::TapPeriodSet(result) => self.stats.period_set(result),
-            Message::Logs(result) => {
-                if let Ok(IpcResponse::LogEntries {
-                    entries,
-                    latest_seq,
-                }) = result
-                {
-                    self.latest_log_seq =
-                        next_log_cursor(self.latest_log_seq, &entries, latest_seq);
-                    for entry in entries {
-                        if self.log_keys.insert(log_key(&entry)) {
-                            self.logs.push(entry);
-                        }
-                    }
-                    self.prune_logs();
-                }
-            }
-            Message::FilterLogLevel(lvl) => {
-                self.log_filter_level = lvl;
-            }
-            Message::FilterLogSource(src) => {
-                self.log_filter_source = src;
-            }
-            Message::ClearLogs => {
-                self.log_cleared_at = Some(chrono::Local::now());
-            }
-            Message::CopyLogs => {
-                let text = self.formatted_visible_logs().join("\n");
-                return iced::clipboard::write(text);
-            }
-            Message::SaveLogs => {
-                let text = self.formatted_visible_logs().join("\n");
-                return Task::perform(save_logs_dialog(text), Message::LogsSaved);
-            }
-            Message::LogsSaved(res) => match res {
-                Ok(path) => self.notify(Tone::Good, format!("Log saved to {path}")),
-                Err(e) if e.is_empty() => {}
-                Err(e) => self.fail("The log could not be saved.", e),
-            },
-            Message::ToggleAutoScroll => {
-                self.log_auto_scroll = !self.log_auto_scroll;
-            }
             Message::ExportBackup => {
                 if matches!(self.mode, RuntimeMode::Playing | RuntimeMode::Cooldown) {
                     self.notify(
@@ -3058,20 +3027,6 @@ impl App {
         }
     }
 
-    pub fn log_event(
-        &mut self,
-        source: LogSource,
-        level: LogLevel,
-        target: impl Into<String>,
-        message: impl Into<String>,
-    ) {
-        self.local_log_seq = self.local_log_seq.saturating_add(1);
-        let entry = LogEntry::new(self.local_log_seq, source, level, target, message);
-        self.log_keys.insert(log_key(&entry));
-        self.logs.push(entry);
-        self.prune_logs();
-    }
-
     /// A calibration request that did not work: the sentence on the
     /// calibration page, the answer in Logs
     fn calibration_failed(&mut self, text: &str, answer: Result<IpcResponse, String>) {
@@ -3098,20 +3053,6 @@ impl App {
             Section::Calibration => self.cal.open(),
         }
         self.start_log_watch();
-    }
-
-    /// The logs watch starts after what is shown, each time Logs opens
-    fn start_log_watch(&mut self) {
-        if self.page == Page::Troubleshooting
-            && self.diagnostics.active_tab == troubleshooting::Tab::Logs
-        {
-            self.log_watch_since = (self.latest_log_seq > 0).then_some(self.latest_log_seq);
-        }
-    }
-
-    fn forget_log_cursor(&mut self) {
-        self.latest_log_seq = 0;
-        self.log_watch_since = None;
     }
 
     /// Go to `target`. Leaving Keys or Screen with settings not saved to the
@@ -3231,38 +3172,6 @@ impl App {
         self.ui_values.clear();
         self.keys.stop_live();
     }
-
-    /// Whether Clear left this entry visible
-    pub fn log_visible_after_clear(&self, entry: &LogEntry) -> bool {
-        self.log_cleared_at.is_none_or(|t| entry.ts > t)
-    }
-
-    pub fn prune_logs(&mut self) {
-        let cutoff = chrono::Local::now() - chrono::Duration::hours(24);
-        let before = self.logs.len();
-        self.logs.retain(|e| e.ts >= cutoff);
-        if self.logs.len() > 5000 {
-            let excess = self.logs.len() - 5000;
-            self.logs.drain(0..excess);
-        }
-        if self.logs.len() != before {
-            self.log_keys = self.logs.iter().map(log_key).collect();
-        }
-    }
-
-    /// The entries Logs shows, oldest first: after Clear, and through the
-    /// level and source filters. Copy and Save take the same ones.
-    pub fn visible_logs(&self) -> impl Iterator<Item = &LogEntry> {
-        self.logs
-            .iter()
-            .filter(|e| self.log_visible_after_clear(e))
-            .filter(|e| self.log_filter_level.is_none_or(|l| e.level >= l))
-            .filter(|e| self.log_filter_source.is_none_or(|s| e.source == s))
-    }
-
-    pub fn formatted_visible_logs(&self) -> Vec<String> {
-        self.visible_logs().map(|e| e.format_line()).collect()
-    }
 }
 
 /// Help for a pad whose update failed, in the browser
@@ -3289,37 +3198,6 @@ fn firmware_failure(result: Result<IpcResponse, String>) -> (String, Option<Stri
             Some(format!("Firmware update, unexpected answer: {other:?}")),
         ),
     }
-}
-
-/// What tells two log entries apart: the daemon numbers each run from 1
-type LogKey = (LogSource, u64, chrono::DateTime<chrono::Local>);
-
-fn log_key(entry: &LogEntry) -> LogKey {
-    (entry.source, entry.seq, entry.ts)
-}
-
-/// The daemon log cursor after a GetLogEntries reply. The daemon returns the
-/// first `limit` entries after the cursor, so the cursor moves to the last
-/// one received, never to `latest_seq`, which would skip the rest of a capped
-/// reply. An empty reply means nothing newer is left: `latest_seq` is adopted,
-/// which also follows a restarted daemon numbering from 1 again.
-fn next_log_cursor(cursor: u64, entries: &[LogEntry], latest_seq: u64) -> u64 {
-    match entries.last() {
-        Some(last) => last.seq,
-        None if latest_seq > 0 => latest_seq,
-        None => cursor,
-    }
-}
-
-async fn save_logs_dialog(content: String) -> Result<String, String> {
-    let file = rfd::AsyncFileDialog::new()
-        .set_file_name("opad.log")
-        .add_filter("Log file", &["log", "txt"])
-        .save_file()
-        .await
-        .ok_or_else(String::new)?;
-    std::fs::write(file.path(), content).map_err(|e| format!("Save failed: {}", e))?;
-    Ok(file.path().display().to_string())
 }
 
 async fn save_diagnostic_dialog(content: String) -> Result<String, String> {
@@ -3578,7 +3456,7 @@ mod tests {
         // What the window draws: App::view, up to the next method
         let source = include_str!("main.rs");
         let start = source.find("fn view(&self, _window").unwrap();
-        let end = start + source[start..].find("pub fn log_event(").unwrap();
+        let end = start + source[start..].find("fn calibration_failed(").unwrap();
         let view = &source[start..end];
         let banned = [
             concat!("{", ":?}"),
@@ -4424,10 +4302,6 @@ mod tests {
         assert!(app.modal.is_none());
     }
 
-    fn entry(seq: u64) -> LogEntry {
-        LogEntry::new(seq, LogSource::Host, LogLevel::Info, "daemon", "x")
-    }
-
     #[tokio::test]
     async fn calibration_ignores_replies_from_before_start_or_cancel() {
         // Construct the app and drive its real update handler. Returned iced
@@ -4480,88 +4354,5 @@ mod tests {
             !app.cal.starting(),
             "late start completion cannot undo cancel"
         );
-    }
-
-    /// Daemon entries numbered `seqs`, logged at `at` minutes past the hour
-    /// before the tests started
-    fn logged(seqs: std::ops::RangeInclusive<u64>, at: i64) -> Vec<LogEntry> {
-        static BASE: std::sync::LazyLock<chrono::DateTime<chrono::Local>> =
-            std::sync::LazyLock::new(|| chrono::Local::now() - chrono::Duration::hours(1));
-        let base = *BASE;
-        seqs.map(|seq| LogEntry {
-            ts: base + chrono::Duration::minutes(at) + chrono::Duration::milliseconds(seq as i64),
-            ..entry(seq)
-        })
-        .collect()
-    }
-
-    fn log_reply(entries: Vec<LogEntry>, latest_seq: u64) -> Message {
-        Message::Logs(Ok(IpcResponse::LogEntries {
-            entries,
-            latest_seq,
-        }))
-    }
-
-    #[tokio::test]
-    async fn a_restarted_daemons_logs_are_all_shown() {
-        let (mut app, _) = App::new(true, None);
-        app.logs.clear();
-        let _ = app.update(log_reply(logged(1..=5, 0), 5));
-        assert_eq!(app.logs.len(), 5);
-        // The same entries again (a new subscription's first answer): shown once
-        let _ = app.update(log_reply(logged(1..=5, 0), 5));
-        assert_eq!(app.logs.len(), 5);
-
-        // A daemon that started again numbers from 1
-        let _ = app.update(log_reply(vec![], 3));
-        assert_eq!(app.latest_log_seq, 3);
-        let _ = app.update(log_reply(logged(1..=3, 10), 3));
-        assert_eq!(
-            app.logs.len(),
-            8,
-            "the new run's entries are not duplicates"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_lost_feed_fetches_the_log_again_from_the_newest() {
-        let (mut app, _) = App::new(true, None);
-        app.link.set_start_tried();
-        let _ = app.update(log_reply(logged(1..=50, 0), 50));
-        assert_eq!(app.latest_log_seq, 50);
-        // A daemon that started again and logged past the old cursor would
-        // have its first 50 entries skipped
-        let _ = app.update(Message::Feed(feed::Event::Lost("gone".into())));
-        assert_eq!(app.latest_log_seq, 0);
-    }
-
-    #[tokio::test]
-    async fn the_log_watch_starts_after_what_is_shown() {
-        let (mut app, _) = App::new(true, None);
-        let since = |app: &App| {
-            app.watches().into_iter().find_map(|w| match w.request {
-                IpcRequest::GetLogEntries { since_seq, .. } => Some(since_seq),
-                _ => None,
-            })
-        };
-        let _ = app.update(log_reply(logged(1..=7, 0), 7));
-        app.window = Some(window::Id::unique());
-        let _ = app.update(Message::Open(Target::LOGS));
-        assert_eq!(since(&app), Some(Some(7)));
-        // Stays put while the tab is open: the daemon moves its own cursor
-        let _ = app.update(log_reply(logged(8..=9, 0), 9));
-        assert_eq!(since(&app), Some(Some(7)));
-    }
-
-    #[test]
-    fn the_log_cursor_follows_what_was_received() {
-        // A reply capped at `limit`: the rest must still be fetched
-        let capped: Vec<_> = (11..=13).map(entry).collect();
-        assert_eq!(next_log_cursor(10, &capped, 500), 13);
-        // Nothing newer: adopt the daemon's latest
-        assert_eq!(next_log_cursor(13, &[], 13), 13);
-        assert_eq!(next_log_cursor(0, &[], 0), 0);
-        // A restarted daemon numbers from 1 again
-        assert_eq!(next_log_cursor(900, &[], 4), 4);
     }
 }
