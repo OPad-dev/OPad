@@ -1214,7 +1214,7 @@ impl DiagnosticsState {
                 text("Connection").size(16).font(theme::FONT_BOLD),
                 line(
                     "OPad service",
-                    if app.daemon_online {
+                    if app.link.online() {
                         "Running"
                     } else {
                         "Not running"
@@ -1880,7 +1880,7 @@ pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String 
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "daemon": {
-            "online": app.daemon_online,
+            "online": app.link.online(),
             "tosu_connected": app.tosu_connected,
             "mode": format!("{:?}", app.mode),
             "counters_source": format!("{:?}", app.counters_source),

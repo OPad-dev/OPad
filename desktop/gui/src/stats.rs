@@ -334,7 +334,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let mut page = column![heading("Stats")].spacing(14);
 
     if let Some(e) = &s.error {
-        let msg = if !app.daemon_online {
+        let msg = if !app.link.online() {
             "OPad's service is not running. Your tap rate appears once it is.".to_string()
         } else if s.snapshot.is_none() {
             format!("Your tap rate is not available yet. Update OPad if this stays. ({e})")

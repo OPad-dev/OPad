@@ -338,7 +338,7 @@ fn osu_connection(app: &App) -> Element<'_, Message> {
             button(text("Start").size(14))
                 .padding([8, 20])
                 .style(theme::primary)
-                .on_press_maybe(app.daemon_online.then_some(Message::StartTosu)),
+                .on_press_maybe(app.link.online().then_some(Message::StartTosu)),
         ]
     }
     .spacing(12)
@@ -348,14 +348,14 @@ fn osu_connection(app: &App) -> Element<'_, Message> {
     let mut program = row![button(text("Choose another tosu…").size(13))
         .padding([7, 14])
         .style(theme::secondary)
-        .on_press_maybe(app.daemon_online.then_some(Message::PickTosuPath))]
+        .on_press_maybe(app.link.online().then_some(Message::PickTosuPath))]
     .spacing(8);
     if app.tosu_source.as_ref().is_some_and(|s| s.custom.is_some()) {
         program = program.push(
             button(text("Use the one OPad finds by itself").size(13))
                 .padding([7, 14])
                 .style(theme::secondary)
-                .on_press_maybe(app.daemon_online.then_some(Message::ResetTosuPath)),
+                .on_press_maybe(app.link.online().then_some(Message::ResetTosuPath)),
         );
     }
     let tosu_version = app

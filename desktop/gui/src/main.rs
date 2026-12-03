@@ -12,6 +12,7 @@ mod feed;
 mod he_monitor;
 mod ipc;
 mod keys;
+mod link;
 mod pages;
 #[cfg(target_os = "linux")]
 mod platform_linux;
@@ -314,21 +315,8 @@ pub struct App {
     start_hidden: bool,
     fallback_window: bool,
 
-    // Daemon state
-    pub daemon_online: bool,
-    pub daemon_spawn_attempted: bool,
-    /// The daemon was sending and its connection ended: the status asked for
-    /// at once shows it gone, and the timer's next one starts it. Whatever
-    /// stops the daemon on purpose (an installer, the uninstaller) stops this
-    /// app next, and a daemon started in between would outlive both
-    daemon_start_held: bool,
-    /// The GUI and the daemon were different versions after an update, and
-    /// this run already restarted one of them to match
-    version_fix_attempted: bool,
-    /// The poll's status request has not come back yet: the next poll waits
-    /// for it, so a daemon that stalls does not collect one request per tick
-    /// (D4-05). Every request ends, answered or timed out.
-    status_in_flight: bool,
+    /// Whether the daemon answers, its feed, and when to start it
+    pub link: link::DaemonLink,
     pub device_connected: bool,
     pub tosu_connected: bool,
     pub mode: RuntimeMode,
@@ -402,11 +390,6 @@ pub struct App {
     /// Fixed while it is open (the daemon moves the watch's own cursor), since
     /// a changed watch is a new subscription.
     log_watch_since: Option<u64>,
-    /// Whether the daemon sends its answers as they change (`feed`), or a
-    /// timer asks for the status until it answers again
-    feed: FeedState,
-    /// Counts the connections made for the feed: raising it makes a new one
-    feed_attempt: u32,
     /// Seq for entries the GUI logs itself (source Program), a separate
     /// numbering from the daemon's
     local_log_seq: u64,
@@ -461,18 +444,6 @@ const WATCH_STATS_MS: u32 = 500;
 const WATCH_LOGS_MS: u32 = 250;
 /// The live key view: the pad sends ~50 samples a second
 const WATCH_HE_LIVE_MS: u32 = 20;
-
-/// Where the daemon's answers come from
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FeedState {
-    /// A connection is being made; the timer asks for the status meanwhile
-    Starting,
-    /// The daemon sends them as they change; the timer is off
-    Live,
-    /// The connection failed or ended; the timer asks for the status, and a
-    /// new one is made once the daemon answers again
-    Lost,
-}
 
 /// The window's height when it opens
 const WINDOW_HEIGHT: f32 = 860.0;
@@ -681,11 +652,7 @@ impl App {
             exit_if_no_tray: false,
             start_hidden,
             fallback_window: false,
-            daemon_online: false,
-            daemon_spawn_attempted: false,
-            daemon_start_held: false,
-            version_fix_attempted: false,
-            status_in_flight: false,
+            link: link::DaemonLink::default(),
             device_connected: false,
             tosu_connected: false,
             mode: RuntimeMode::Idle,
@@ -735,8 +702,6 @@ impl App {
             latest_log_seq: 0,
             log_keys: Default::default(),
             log_watch_since: None,
-            feed: FeedState::Starting,
-            feed_attempt: 0,
             local_log_seq: 0,
             log_cleared_at: None,
             log_filter_level: None,
@@ -914,14 +879,9 @@ impl App {
     /// back and starts the feed again, which brings the rest. Navigating and
     /// opening the window poll at once, so a page never waits a tick.
     fn poll(&mut self) -> Task<Message> {
-        if self.feed == FeedState::Live {
-            self.feed_attempt = self.feed_attempt.wrapping_add(1);
+        if !self.link.poll() {
             return Task::none();
         }
-        if self.status_in_flight {
-            return Task::none();
-        }
-        self.status_in_flight = true;
         Task::perform(ipc::request(IpcRequest::GetStatus), Message::Status)
     }
 
@@ -956,7 +916,7 @@ impl App {
 
     fn tray_status(&self) -> tray::TrayStatus {
         tray::TrayStatus {
-            daemon_online: self.daemon_online,
+            daemon_online: self.link.online(),
             device_connected: self.device_connected,
             incompatible: self.incompatible.is_some(),
             last_sync_error: self.last_sync_error.clone(),
@@ -1026,7 +986,7 @@ impl App {
             }
             Message::Poll => return self.poll(),
             Message::Status(result) => {
-                self.status_in_flight = false;
+                self.link.status_returned();
                 match result {
                     Ok(IpcResponse::Status {
                         mode,
@@ -1050,20 +1010,13 @@ impl App {
                         he_calibration,
                         key3,
                     }) => {
-                        let was_offline = !self.daemon_online;
+                        // The daemon answers, so a lost feed is tried again
+                        let was_offline = self.link.answered();
                         let device_just_connected = !self.device_connected && device_connected;
                         let pad_id = device_info.as_ref().map(|d| d.device_id.clone());
-                        // The daemon answers, so the feed can be tried again
-                        if self.feed == FeedState::Lost {
-                            self.feed = FeedState::Starting;
-                            self.feed_attempt = self.feed_attempt.wrapping_add(1);
-                        }
                         if device_just_connected || !device_connected {
                             self.cal.pad_changed();
                         }
-                        self.daemon_online = true;
-                        self.daemon_spawn_attempted = false;
-                        self.daemon_start_held = false;
                         self.mode = mode;
                         self.device_connected = device_connected;
                         self.device_info = device_info;
@@ -1089,11 +1042,10 @@ impl App {
                             return self.designer.reload().map(Message::Designer);
                         }
                     }
-                    Err(e) if !self.version_fix_attempted && version_mismatch(&e).is_some() => {
-                        // An update replaced OPad's files and only one of the
-                        // two programs has restarted since: the older one
-                        // restarts to become the new version too. Once per run.
-                        self.version_fix_attempted = true;
+                    // An update replaced OPad's files and only one of the
+                    // two programs has restarted since: the older one
+                    // restarts to become the new version too. Once per run.
+                    Err(e) if version_mismatch(&e).is_some() && self.link.take_version_fix() => {
                         let (gui, daemon) = version_mismatch(&e).unwrap_or_default();
                         if opad_update::version::is_newer(&gui, &daemon) {
                             tracing::info!("The daemon is still {daemon}; restarting it as {gui}");
@@ -1106,12 +1058,10 @@ impl App {
                     }
                     _ => {
                         self.forget_log_cursor();
-                        self.daemon_online = false;
+                        let start = self.link.unanswered();
                         self.forget_pad_status();
                         self.tosu_source = None;
-                        let held = std::mem::take(&mut self.daemon_start_held);
-                        if !held && !self.daemon_spawn_attempted {
-                            self.daemon_spawn_attempted = true;
+                        if start {
                             return Task::perform(start_daemon_process(), Message::DaemonStarted);
                         }
                         self.update_tray();
@@ -1465,7 +1415,7 @@ impl App {
                 // app then sees the versions differ and restarts itself; on
                 // Windows the new daemon runs the waiting installer, which
                 // stops this app and starts the new one
-                self.version_fix_attempted = false;
+                self.link.allow_version_fix();
                 return Task::perform(restart_daemon_process(), Message::DaemonStarted);
             }
             Message::DaemonStarted(res) => match res {
@@ -2019,7 +1969,7 @@ impl App {
                 }
             }
             Message::Feed(event) => match event {
-                feed::Event::Live => self.feed = FeedState::Live,
+                feed::Event::Live => self.link.feed_live(),
                 feed::Event::Answer(answer) => {
                     if let Some(message) = self.watched(*answer) {
                         return self.update(message);
@@ -2031,10 +1981,7 @@ impl App {
                     // numbers already passed the old cursor: start from its
                     // newest entries (the ones already shown are told apart)
                     self.forget_log_cursor();
-                    // Ask at once: this is how a daemon that went away shows.
-                    // Starting it again waits for the timer
-                    self.daemon_start_held = self.feed == FeedState::Live;
-                    self.feed = FeedState::Lost;
+                    self.link.feed_lost();
                     return self.poll();
                 }
             },
@@ -2344,8 +2291,6 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        // With the feed live the daemon sends what the timers would ask for
-        let live = self.feed == FeedState::Live;
         let mut subscriptions = vec![
             window::close_requests().map(Message::CloseRequested),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
@@ -2357,20 +2302,12 @@ impl App {
             Subscription::run(tray::stream).map(Message::Tray),
             Subscription::run(single_instance::show_requests).map(Message::ShowRequested),
         ];
-        if !live {
-            subscriptions.push(
-                iced::time::every(Duration::from_millis(if !self.daemon_online {
-                    2000
-                } else if self.window.is_some() {
-                    1000
-                } else {
-                    3000
-                }))
-                .map(|_| Message::Poll),
-            );
+        // With the feed live the daemon sends what the timer would ask for
+        if let Some(every) = self.link.poll_every(self.window.is_some()) {
+            subscriptions.push(iced::time::every(every).map(|_| Message::Poll));
         }
         let feed = feed::Feed {
-            attempt: self.feed_attempt,
+            attempt: self.link.feed_attempt(),
             watches: self.watches(),
         };
         subscriptions.push(Subscription::run_with(feed, feed::stream).map(Message::Feed));
@@ -2511,9 +2448,9 @@ impl App {
                     Page::Pad.at(),
                 ),
                 status_row(
-                    self.daemon_online,
+                    self.link.online(),
                     "Daemon",
-                    if self.daemon_online {
+                    if self.link.online() {
                         "running"
                     } else {
                         "offline"
@@ -2565,7 +2502,7 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill);
 
-        if !self.daemon_online {
+        if !self.link.online() {
             let mut offline_actions = row![button(text("Start it").size(13))
                 .padding([6, 12])
                 .style(theme::primary)
@@ -2695,7 +2632,7 @@ impl App {
                         button(text("Restart OPad").size(13))
                             .style(theme::primary)
                             .on_press_maybe(
-                                self.daemon_online.then_some(Message::RestartForUpdate)
+                                self.link.online().then_some(Message::RestartForUpdate)
                             ),
                     ]
                     .align_y(Alignment::Center),
@@ -3530,7 +3467,7 @@ impl App {
         // Layouts change outside the designer too (opadctl, another
         // GUI, an update adding sources): show what the daemon holds
         // now, unless that would throw away edits not applied yet
-        if page == Page::Designer && self.daemon_online && !self.designer.has_unapplied_edits() {
+        if page == Page::Designer && self.link.online() && !self.designer.has_unapplied_edits() {
             tasks.push(self.designer.reload().map(Message::Designer));
         }
         Task::batch(tasks)
@@ -4595,7 +4532,7 @@ mod tests {
         let (mut app, _) = App::new(true, None);
         assert!(app.tray_status_changed().is_some(), "the first one");
         assert!(app.tray_status_changed().is_none(), "the same again");
-        app.daemon_online = !app.daemon_online;
+        app.link.answered();
         assert!(app.tray_status_changed().is_some());
         assert!(app.tray_status_changed().is_none());
     }
@@ -4623,24 +4560,27 @@ mod tests {
     async fn the_timers_ask_whenever_the_feed_is_not_live() {
         let (mut app, _) = App::new(true, None);
         // The test never starts a daemon of its own
-        app.daemon_spawn_attempted = true;
-        assert_eq!(app.feed, FeedState::Starting);
+        app.link.set_start_tried();
+        assert_eq!(app.link.feed(), link::FeedState::Starting);
 
         let _ = app.update(Message::Feed(feed::Event::Live));
-        assert_eq!(app.feed, FeedState::Live);
+        assert_eq!(app.link.feed(), link::FeedState::Live);
         // Fetching now is a new connection, not a request beside the feed
-        let attempt = app.feed_attempt;
+        let attempt = app.link.feed_attempt();
         let _ = app.poll();
-        assert_eq!(app.feed_attempt, attempt + 1);
-        assert_eq!(app.feed, FeedState::Live);
+        assert_eq!(app.link.feed_attempt(), attempt + 1);
+        assert_eq!(app.link.feed(), link::FeedState::Live);
 
         // The connection ended: back to asking, and no new one until the
         // daemon answers
         let _ = app.update(Message::Feed(feed::Event::Lost("gone".into())));
-        assert_eq!(app.feed, FeedState::Lost);
-        let attempt = app.feed_attempt;
+        assert_eq!(app.link.feed(), link::FeedState::Lost);
+        let attempt = app.link.feed_attempt();
         let _ = app.update(Message::Status(Err("daemon unreachable".into())));
-        assert_eq!((app.feed, app.feed_attempt), (FeedState::Lost, attempt));
+        assert_eq!(
+            (app.link.feed(), app.link.feed_attempt()),
+            (link::FeedState::Lost, attempt)
+        );
     }
 
     #[test]
@@ -4834,22 +4774,22 @@ mod tests {
         // Stopped while it was sending, as an uninstaller does just before
         // it stops this app: shown as gone, and left alone
         let _ = app.update(Message::Feed(feed::Event::Live));
-        app.daemon_online = true;
+        app.link.answered();
         let _ = app.update(Message::Feed(feed::Event::Lost("gone".into())));
         let _ = app.update(gone());
-        assert!(!app.daemon_online);
-        assert!(!app.daemon_spawn_attempted);
+        assert!(!app.link.online());
+        assert!(!app.link.start_tried());
 
         // Still gone at the timer's next status: started, once
         let _ = app.update(gone());
-        assert!(app.daemon_spawn_attempted);
+        assert!(app.link.start_tried());
 
         // No daemon when the app starts: the feed never was live, so the
         // first status that fails starts one
         let (mut app, _) = App::new(true, None);
         let _ = app.update(Message::Feed(feed::Event::Lost("no daemon".into())));
         let _ = app.update(gone());
-        assert!(app.daemon_spawn_attempted);
+        assert!(app.link.start_tried());
     }
 
     #[test]
@@ -4924,7 +4864,7 @@ mod tests {
             ("pad", app_with_pad),
             ("no pad", || {
                 let (mut app, _) = App::new(true, None);
-                app.daemon_online = true;
+                app.link.answered();
                 app
             }),
             ("daemon away", || App::new(true, None).0),
@@ -5122,7 +5062,7 @@ mod tests {
         assert_eq!(app.tosu_source, Some(source));
 
         // The daemon is gone: what it ran is not known any more
-        app.daemon_spawn_attempted = true;
+        app.link.set_start_tried();
         let _ = app.update(Message::Status(Err("daemon unreachable".into())));
         assert_eq!(app.tosu_source, None);
     }
@@ -5196,7 +5136,7 @@ mod tests {
     #[tokio::test]
     async fn unsaved_settings_survive_the_same_pad_coming_back() {
         let (mut app, _) = App::new(true, None);
-        app.daemon_spawn_attempted = true;
+        app.link.set_start_tried();
         let pad = DeviceConfig::default();
         let _ = app.update(status(Some("A"), pad.clone()));
         let _ = app.update(Message::Brightness(40));
@@ -5228,7 +5168,7 @@ mod tests {
     #[tokio::test]
     async fn an_unreachable_daemon_shows_nothing_from_its_last_status() {
         let (mut app, _) = App::new(true, None);
-        app.daemon_spawn_attempted = true;
+        app.link.set_start_tried();
         let _ = app.update(status(Some("A"), DeviceConfig::default()));
         app.pending_takeover = Some(opad_ipc::TakeoverPrompt {
             device_id: "A".into(),
@@ -5401,7 +5341,7 @@ mod tests {
     #[tokio::test]
     async fn a_lost_feed_fetches_the_log_again_from_the_newest() {
         let (mut app, _) = App::new(true, None);
-        app.daemon_spawn_attempted = true;
+        app.link.set_start_tried();
         let _ = app.update(log_reply(logged(1..=50, 0), 50));
         assert_eq!(app.latest_log_seq, 50);
         // A daemon that started again and logged past the old cursor would
