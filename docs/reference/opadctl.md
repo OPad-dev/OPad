@@ -36,7 +36,7 @@ The `text` blocks and the **Help** columns are verbatim from the `--help` output
 | Every other subcommand | Yes. Without it, `opadctl` exits with `Failed to connect to opad-daemon. Is the daemon running?` (exit code 3) |
 <!-- src: /desktop/cli/src/main.rs#connect -->
 
-A daemon that rejects the IPC handshake (for example a daemon of another app version after an update) counts as unreachable. <!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+A daemon that rejects the IPC handshake (for example a daemon of another app version after an update) counts as unreachable. <!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers/connection.rs#handshake -->
 
 ## Options for every command
 
@@ -313,7 +313,7 @@ Usage: opadctl flash [OPTIONS] <FIRMWARE>
 
 An asset pack is built with `scripts/build_asset_pack.py`, which refuses one larger than its partition; `opadctl` refuses it too. <!-- src: /desktop/crates/opad-device/src/flash.rs#ASSETS_PARTITION -->
 
-In both modes `opadctl` reboots the pad into the ROM download bootloader over USB, flashes it with `espflash`, then waits up to 15 s for it to come back as the OPad app (`303a:8415`). A pad that does not come back is reported as a failure that points at `opadctl recover`. <!-- src: /desktop/cli/src/flash.rs#flash, /desktop/daemon/src/ipc_handlers.rs#FinishFlash -->
+In both modes `opadctl` reboots the pad into the ROM download bootloader over USB, flashes it with `espflash`, then waits up to 15 s for it to come back as the OPad app (`303a:8415`). A pad that does not come back is reported as a failure that points at `opadctl recover`. <!-- src: /desktop/cli/src/flash.rs#flash, /desktop/daemon/src/ipc_handlers/flash.rs#finish_flash -->
 
 ### opadctl pad bootloader
 

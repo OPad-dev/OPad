@@ -58,7 +58,7 @@ opadctl backup import opad-backup.json
 3. Click **Apply Backup**.
 <!-- src: /desktop/gui/src/main.rs#App -->
 
-When you apply it, the daemon raises the counter generation so the restored counts win over older copies, saves everything to its database, and sends the settings and counts to the pad, which saves them once it is idle. Your local tosu address is kept. See [Recovery §5](../recovery.md#5-backup-restore-and-reset) for the exact rules. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+When you apply it, the daemon raises the counter generation so the restored counts win over older copies, saves everything to its database, and sends the settings and counts to the pad, which saves them once it is idle. Your local tosu address is kept. See [Recovery §5](../recovery.md#5-backup-restore-and-reset) for the exact rules. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#import_backup -->
 
 ## Automatic backups
 
@@ -81,5 +81,5 @@ Restore one like any other backup.
 
 ## If it did not work
 
-- **The buttons are greyed out, or the daemon refuses:** leave the map and wait 5 seconds for the cooldown to end. A pending "this pad belongs to another install" or "new pad" question also blocks restoring until you answer it. <!-- src: /desktop/gui/src/pages.rs#pad --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+- **The buttons are greyed out, or the daemon refuses:** leave the map and wait 5 seconds for the cooldown to end. A pending "this pad belongs to another install" or "new pad" question also blocks restoring until you answer it. <!-- src: /desktop/gui/src/pages.rs#pad --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#import_backup -->
 - **The file is rejected:** a valid backup has `"format_version": 1`, `"board_profile": "waveshare_esp32s3_touch_lcd_2"`, settings within their ranges, and an `exported_at` no more than a day in the future. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->

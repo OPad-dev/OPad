@@ -9,7 +9,7 @@ The pad's 320×240 screen has two layouts: the **Idle screen**, shown outside a 
 
 ## Quick path
 
-You need `opad-gui` and `opad-daemon` running. The pad can be unplugged: **Apply to pad** saves the layout in the daemon and sends it the next time the pad connects. If the app says the pad belongs to another OPad install, settle that first (see [Recovery §7](../recovery.md#7-reflashing-and-unbinding-a-pad)). <!-- src: /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers.rs#IpcRequest::SetLayout -->
+You need `opad-gui` and `opad-daemon` running. The pad can be unplugged: **Apply to pad** saves the layout in the daemon and sends it the next time the pad connects. If the app says the pad belongs to another OPad install, settle that first (see [Recovery §7](../recovery.md#7-reflashing-and-unbinding-a-pad)). <!-- src: /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers/pad_config.rs#set_layout -->
 
 1. Open `opad-gui` and select **Designer** in the left navigation bar (or launch `opad-gui --page designer`). <!-- src: /desktop/gui/src/main.rs#Page::GROUPS, /desktop/gui/src/main.rs#Target::TOKENS -->
 2. At the top of the preview, pick **Idle screen** or **Playing screen**. Each is saved on its own. <!-- src: /desktop/gui/src/designer/mod.rs#view, /desktop/crates/opad-layout/src/lib.rs#Screen -->
@@ -60,13 +60,13 @@ The selected widget's settings, under **Properties**: <!-- src: /desktop/gui/src
 
 | Button | Effect |
 |---|---|
-| **Apply to pad** | Outside a map (`Idle`): the daemon saves the layout to SQLite and sends it to the pad, which stores it in NVS (`opad_ui`). During a map or cooldown: it goes to the pad's RAM at once and is saved to disk and NVS when the pad is back in `Idle`. <!-- src: /desktop/daemon/src/ipc_handlers.rs#IpcRequest::SetLayout, /firmware/main/ui/ui_store.c#ui_store_save --> |
+| **Apply to pad** | Outside a map (`Idle`): the daemon saves the layout to SQLite and sends it to the pad, which stores it in NVS (`opad_ui`). During a map or cooldown: it goes to the pad's RAM at once and is saved to disk and NVS when the pad is back in `Idle`. <!-- src: /desktop/daemon/src/ipc_handlers/pad_config.rs#set_layout, /firmware/main/ui/ui_store.c#ui_store_save --> |
 | **Apply both** | Sends every screen that has edits, one after the other. A `•` on **Idle screen** or **Playing screen** marks a screen with edits the pad does not show yet. |
 | **Undo** (Ctrl+Z) | Steps back through this screen's edits, up to 100. One drag or one typed word is one step. It also brings back what **Revert**, **Import**, **Reload** or **Reset to default** replaced. |
 | **Revert** | Goes back to what the pad shows. |
 | **Reset to default** | The pad forgets this screen's custom layout and draws its built-in one again, at once. **Undo** brings your layout back as an edit to apply. |
 | **Reload** | Fetches the saved layouts from the daemon again, in place of local edits. |
-<!-- src: /desktop/gui/src/designer/mod.rs#handle, /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers.rs#IpcRequest::ResetLayout -->
+<!-- src: /desktop/gui/src/designer/mod.rs#handle, /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers/pad_config.rs#reset_layout -->
 
 ## Export and import a layout
 
@@ -209,7 +209,7 @@ Over the selected history period.
 |---|---|
 | Status line `Applied: Layout applied to pad RAM; will be saved after gameplay` | Nothing: you applied during a map; it is saved once the map ends. <!-- src: /desktop/gui/src/designer/mod.rs#Message::Applied --> |
 | Status line `Applied: Saved; it will be applied when the pad connects` | Nothing: the pad is unplugged; plug it in. <!-- src: /desktop/gui/src/designer/mod.rs#Message::Applied --> |
-| `This pad's firmware shows tap rates in KPM only; update the pad's firmware to show them in KPS` | A widget uses **Unit** = `KPS (keys per second)` (`FLAG_PER_SECOND`), which older firmware ignores. Switch it back to `KPM (keys per minute)` or follow [Updating Firmware](update-firmware.md). <!-- src: /desktop/daemon/src/ipc_handlers.rs#IpcRequest::SetLayout --> |
+| `This pad's firmware shows tap rates in KPM only; update the pad's firmware to show them in KPS` | A widget uses **Unit** = `KPS (keys per second)` (`FLAG_PER_SECOND`), which older firmware ignores. Switch it back to `KPM (keys per minute)` or follow [Updating Firmware](update-firmware.md). <!-- src: /desktop/daemon/src/ipc_handlers/pad_config.rs#set_layout --> |
 | `Daemon unavailable (...)` or `No live data yet (is tosu running?)` | Check that `opad-daemon` and `tosu` are running; see [Troubleshooting](../troubleshooting.md) and [Using with tosu](use-with-tosu.md). <!-- src: /desktop/gui/src/designer/mod.rs#update --> |
 | Layout rejected on import or apply | It needs at most `32` widgets, `Width` 1–640, `Height` 1–480, `Label` ≤ 31 bytes, `Suffix` ≤ 11 bytes, and valid `ui_source_t` IDs. <!-- src: /desktop/crates/opad-layout/src/lib.rs#validate --> |
 | The pad stays on the red calibration screen | An uncalibrated Hall Effect pad hides normal screens until calibration finishes; see [Calibrating Hall Effect Switches](calibrate-hall-effect.md). <!-- src: /firmware/main/ui/ui_port.c#pad_timer_cb --> |

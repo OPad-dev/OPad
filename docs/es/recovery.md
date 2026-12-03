@@ -20,7 +20,7 @@ Cómo mantiene OPad a salvo tus contadores de por vida y cómo reflashear, ceder
 | El teclado no vuelve como OPad unos 15 s después de `opadctl flash --full` | [§7.5](#75-confirma): vuelve a flashear, no vuelvas a borrar |
 | Se interrumpió una actualización, o tras un flasheo dice *went back to the previous one* | [§7.6](#76-cuando-se-interrumpe-el-flasheo) |
 | El teclado nunca aparece como OPad (`dmesg`: `can't set config #1, error -32`), o falla `opadctl pad bootloader` | [§7.7](#77-un-teclado-que-no-aparece-como-opad-opadctl-recover): `opadctl recover` y vuelve a conectarlo |
-<!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request --> <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app --> <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
+<!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/daemon/src/ipc_handlers/mod.rs#handle_ipc_request --> <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app --> <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
 
 ## 1. Dónde se guardan los contadores
 
@@ -34,7 +34,7 @@ El teclado y el PC guardan cada uno los recuentos de pulsaciones de por vida:
 Cada registro de contadores tiene:
 
 - `device_id`: `OPAD-` más la dirección MAC Wi-Fi de la placa. El firmware antiguo usaba `OSUPAD-<MAC>`; la app lo interpreta como el mismo teclado y migra sus registros. <!-- src: /firmware/main/protocol/protocol_tx.c#get_device_mac_string --> <!-- src: /desktop/crates/opad-model/src/device.rs#canonical_device_id --> <!-- src: /desktop/crates/opad-storage/src/lib.rs#apply_v19 -->
-- `counter_generation`: un número de 32 bits que empieza en `1` en un teclado nuevo y sube cada vez que los contadores se reinician, se restauran desde una copia de seguridad, se trasladan desde un teclado sustituido, se reconcilian a mano o se recuperan de otra instalación. <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+- `counter_generation`: un número de 32 bits que empieza en `1` en un teclado nuevo y sube cada vez que los contadores se reinician, se restauran desde una copia de seguridad, se trasladan desde un teclado sustituido, se reconcilian a mano o se recuperan de otra instalación. <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs -->
 - `lifetime_key1`, `lifetime_key2` y, en un teclado V3 de tres teclas, `lifetime_key3`, registrado aparte de Key 1 y Key 2. <!-- src: /desktop/crates/opad-model/src/device.rs#CounterState --> <!-- src: /desktop/crates/opad-model/src/device.rs#Key3Counters -->
 
 ### Reglas
@@ -49,7 +49,7 @@ El daemon comprueba primero que el teclado habla la misma versión de protocolo 
 
 | Situación | Qué hace el daemon |
 |---|---|
-| **El teclado pertenece a otra instalación de OPad** | No sincroniza nada hasta que se resuelve la propiedad. Si el teclado tiene al menos tantas pulsaciones como este PC en ambas teclas, el daemon se lo queda sin preguntar y conserva los recuentos del teclado. Si no, la sincronización se pausa y la app te pregunta (consulta §7). <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#take_over_if_pad_is_ahead --> |
+| **El teclado pertenece a otra instalación de OPad** | No sincroniza nada hasta que se resuelve la propiedad. Si el teclado tiene al menos tantas pulsaciones como este PC en ambas teclas, el daemon se lo queda sin preguntar y conserva los recuentos del teclado. Si no, la sincronización se pausa y la app te pregunta (consulta §7). <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#take_over_if_pad_is_ahead --> |
 | **Teclado conocido, misma generación** | Conserva `max(pc, pad)` para Key 1 y Key 2 y escribe el resultado en ambos. <!-- src: /desktop/crates/opad-storage/src/lib.rs#reconcile_counters --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync --> |
 | **Teclado conocido, la generación del teclado es mayor** | Actualiza la base de datos del PC a la generación y los recuentos del teclado. <!-- src: /desktop/crates/opad-storage/src/lib.rs#reconcile_counters --> |
 | **Teclado conocido, la generación del PC es mayor** | Envía sus recuentos al teclado (`CounterSync`). <!-- src: /desktop/crates/opad-storage/src/lib.rs#reconcile_counters --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync --> |
@@ -67,20 +67,20 @@ Mientras tanto, `opadctl status` muestra una línea `Replacement:`. <!-- src: /d
 
 **Por qué:** coincide con el caso de sustitución de §3, así que la sincronización se retiene hasta que respondas. <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/runtime.rs#pad_guard -->
 
-**Qué hacer:** elige una opción. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+**Qué hacer:** elige una opción. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#resolve_replacement -->
 
 - **Restore from previous pad:** los recuentos de Key 1, Key 2 (y Key 3, si está registrado) del teclado antiguo se copian al registro del nuevo con una generación una más que la mayor de las dos, y se escriben en el teclado nuevo con un `CounterSync` forzado.
 - **Treat as new pad:** el teclado nuevo se registra con sus recuentos actuales; el registro del antiguo se queda como historial.
 
 ## 5. Copia de seguridad, restauración y reinicio
 
-El daemon rechaza todas estas acciones durante `PLAYING` y `COOLDOWN`, cuando su base de datos no está disponible y mientras haya abierta una pregunta de propiedad o de sustitución. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+El daemon rechaza todas estas acciones durante `PLAYING` y `COOLDOWN`, cuando su base de datos no está disponible y mientras haya abierta una pregunta de propiedad o de sustitución. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs -->
 
 - **Reiniciar:** `opadctl counters reset --yes`, o **Pad** → **Reset lifetime counters**, escribe `RESET`, **Confirm Reset**. Key 1, Key 2 y Key 3 pasan a `0`, la generación sube en uno y el teclado recibe un `CounterSync` forzado. Con el teclado desconectado, el reinicio queda en cola y se envía en la siguiente sincronización. <!-- src: /desktop/cli/src/counters.rs#reset --> <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync -->
 - **Exportar:** `opadctl backup export <file>`, o **Pad** → **Export backup**. El archivo JSON contiene `format_version` (`1`), `exported_at`, el `device_id`, el `board_profile` y la `counter_generation` del teclado, los recuentos de por vida y los ajustes del teclado (teclas, debounce, brillo, suspensión, frecuencia de refresco, pines de las teclas, deslizamientos, animaciones de resultado y, en un teclado de tres teclas, `key3` y `game_keys`). <!-- src: /desktop/cli/src/backup.rs#export --> <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->
 - **Importar:** `opadctl backup import <file>` (`--yes` se salta la pregunta), o **Pad** → **Import backup**. En dos pasos: <!-- src: /desktop/cli/src/backup.rs#import -->
-  1. **Vista previa** (`PreviewImport`): el daemon comprueba el archivo (`format_version` 1, `board_profile` `waveshare_esp32s3_touch_lcd_2`, códigos de tecla, pines, rangos de valores y un `exported_at` como mucho un día en el futuro) y muestra los valores actuales frente a los entrantes, con avisos si el `device_id` es distinto, si los contadores bajan o si cambia la generación. Todavía no se cambia nada. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
-  2. **Aplicar** (`ImportBackup`), solo después de que confirmes. Si algún recuento fuera a bajar, la app también te pide marcar **I understand this replaces my counters with lower values** antes de **Apply Backup**. Se conserva tu dirección local de tosu, la generación pasa a ser una más que la mayor entre la actual y la de la copia, y los ajustes y recuentos se escriben en la base de datos y en el teclado. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+  1. **Vista previa** (`PreviewImport`): el daemon comprueba el archivo (`format_version` 1, `board_profile` `waveshare_esp32s3_touch_lcd_2`, códigos de tecla, pines, rangos de valores y un `exported_at` como mucho un día en el futuro) y muestra los valores actuales frente a los entrantes, con avisos si el `device_id` es distinto, si los contadores bajan o si cambia la generación. Todavía no se cambia nada. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#preview_import -->
+  2. **Aplicar** (`ImportBackup`), solo después de que confirmes. Si algún recuento fuera a bajar, la app también te pide marcar **I understand this replaces my counters with lower values** antes de **Apply Backup**. Se conserva tu dirección local de tosu, la generación pasa a ser una más que la mayor entre la actual y la de la copia, y los ajustes y recuentos se escriben en la base de datos y en el teclado. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#import_backup -->
 
 ### 5.1 Copias de seguridad automáticas
 
@@ -101,8 +101,8 @@ Contiene los últimos recuentos que tiene el daemon, pero no sustituye a una sin
 Durante `PLAYING` y `COOLDOWN`:
 
 - No se escribe nada en la base de datos del PC ni en la flash del teclado. <!-- src: /desktop/crates/opad-storage/src/lib.rs#Storage --> <!-- src: /firmware/main/counters/counters.c#checkpoint_locked --> <!-- src: /firmware/main/config/device_config.c#write_to_nvs -->
-- Los cambios de teclas, de pines de las teclas y de debounce quedan en cola y se responden con "deferred" hasta `IDLE`. El brillo, el tiempo de suspensión y la frecuencia de refresco se aplican al momento y se guardan después. Los cambios de diseño y los reinicios se ven en el teclado al momento y se guardan después. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
-- Se rechazan la sincronización manual, el reinicio de contadores, la importación de copias de seguridad, las respuestas sobre propiedad y el flasheo del firmware. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+- Los cambios de teclas, de pines de las teclas y de debounce quedan en cola y se responden con "deferred" hasta `IDLE`. El brillo, el tiempo de suspensión y la frecuencia de refresco se aplican al momento y se guardan después. Los cambios de diseño y los reinicios se ven en el teclado al momento y se guardan después. <!-- src: /desktop/daemon/src/ipc_handlers/pad_config.rs -->
+- Se rechazan la sincronización manual, el reinicio de contadores, la importación de copias de seguridad, las respuestas sobre propiedad y el flasheo del firmware. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs, /desktop/daemon/src/ipc_handlers/flash.rs#prepare_flash -->
 
 Cuando termina un mapa (o tosu se desconecta durante uno), empieza un `COOLDOWN` de 5 segundos tanto en el PC como en el teclado. Después el daemon pasa por `SYNC` hasta `IDLE`, sincroniza los contadores y aplica lo que estaba en cola, y el teclado guarda sus contadores, ajustes, diseños y calibración Hall Effect. <!-- src: /desktop/daemon/src/runtime.rs#COOLDOWN_DURATION --> <!-- src: /firmware/main/runtime/runtime.c#COOLDOWN_DURATION_US -->
 
@@ -110,7 +110,7 @@ Cuando termina un mapa (o tosu se desconecta durante uno), empieza un `COOLDOWN`
 
 Un teclado pertenece a la instalación de OPad que lo reclamó (`owner_id`). Borrar la flash del teclado y reflashearlo es la única forma de eliminar eso: no hay botón para desemparejar, y el firmware rechaza una reclamación todo a ceros (`OWNER_CLAIM_REJECT_INVALID`). <!-- src: /firmware/main/config/owner.c --> <!-- src: /firmware/main/config/device_config.c#device_config_claim_owner -->
 
-Para seguir usando un teclado que la app dice que está emparejado con otra instalación no necesitas reflashear: **Leave it alone** lo mantiene funcionando como teclado sin tocar su propietario ni sus contadores, y **Take over, keep the pad's counters** o **Take over, use this PC's counters** convierte esta instalación en su propietaria. Usa esta sección para dar un teclado a otra persona o para recuperar uno que no arranca. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+Para seguir usando un teclado que la app dice que está emparejado con otra instalación no necesitas reflashear: **Leave it alone** lo mantiene funcionando como teclado sin tocar su propietario ni sus contadores, y **Take over, keep the pad's counters** o **Take over, use this PC's counters** convierte esta instalación en su propietaria. Usa esta sección para dar un teclado a otra persona o para recuperar uno que no arranca. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#resolve_takeover -->
 
 ### 7.1 Lo que cuesta borrar
 

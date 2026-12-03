@@ -58,7 +58,7 @@ opadctl backup import opad-backup.json
 3. Haz clic en **Apply Backup**.
 <!-- src: /desktop/gui/src/main.rs#App -->
 
-Al aplicarla, el daemon sube la generación de los contadores para que los recuentos restaurados ganen a las copias más antiguas, lo guarda todo en su base de datos y envía los ajustes y los recuentos al teclado, que los guarda en cuanto está en reposo. Se conserva tu dirección local de tosu. Consulta [Recuperación §5](../recovery.md#5-copia-de-seguridad-restauración-y-reinicio) para ver las reglas exactas. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+Al aplicarla, el daemon sube la generación de los contadores para que los recuentos restaurados ganen a las copias más antiguas, lo guarda todo en su base de datos y envía los ajustes y los recuentos al teclado, que los guarda en cuanto está en reposo. Se conserva tu dirección local de tosu. Consulta [Recuperación §5](../recovery.md#5-copia-de-seguridad-restauración-y-reinicio) para ver las reglas exactas. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#import_backup -->
 
 ## Copias de seguridad automáticas
 
@@ -81,5 +81,5 @@ Restáurala como cualquier otra copia de seguridad.
 
 ## Si no ha funcionado
 
-- **Los botones están en gris o el daemon se niega:** sal del mapa y espera 5 segundos a que termine el cooldown. Una pregunta pendiente de "este teclado pertenece a otra instalación" o de "teclado nuevo" también bloquea la restauración hasta que la respondas. <!-- src: /desktop/gui/src/pages.rs#pad --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+- **Los botones están en gris o el daemon se niega:** sal del mapa y espera 5 segundos a que termine el cooldown. Una pregunta pendiente de "este teclado pertenece a otra instalación" o de "teclado nuevo" también bloquea la restauración hasta que la respondas. <!-- src: /desktop/gui/src/pages.rs#pad --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#import_backup -->
 - **Se rechaza el archivo:** una copia válida tiene `"format_version": 1`, `"board_profile": "waveshare_esp32s3_touch_lcd_2"`, ajustes dentro de sus rangos y un `exported_at` como mucho un día en el futuro. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->

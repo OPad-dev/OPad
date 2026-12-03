@@ -37,7 +37,7 @@ if pc.counter_generation > esp.counter_generation {
 
 The pad enforces the same rule: [counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c) (`counters_validate_sync_acceptance`) refuses a sync from an older generation, or one that would lower a count within the same generation, unless the host forces it.
 
-Reconciliation covers keys 1 and 2. Key 3 is counted and checkpointed on the pad, and the host writes it back only when restoring a backup (`send_counter_sync_key3` in [ipc_handlers.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs)).
+Reconciliation covers keys 1 and 2. Key 3 is counted and checkpointed on the pad, and the host writes it back only when restoring a backup (`send_counter_sync_key3` in [ipc_handlers/counters.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers/counters.rs)).
 
 ### Presses during a sync are not lost
 
@@ -65,7 +65,7 @@ flowchart TD
 
 - **Unclaimed** (empty or all zero, also what firmware older than ownership sends): the daemon writes its install ID to the pad (`ClaimOwnership`, an `IDLE`-only NVS write).
 - **Ours:** normal reconciliation.
-- **Someone else's, and the pad has at least this PC's presses on both keys** (`pc_is_ahead` is false): [`take_over_if_pad_is_ahead()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs) claims it and keeps the pad's counts. Moving a pad to a new PC, or reinstalling, needs no prompt.
+- **Someone else's, and the pad has at least this PC's presses on both keys** (`pc_is_ahead` is false): [`take_over_if_pad_is_ahead()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers/counters.rs) claims it and keeps the pad's counts. Moving a pad to a new PC, or reinstalling, needs no prompt.
 - **Someone else's, and this PC is ahead on a key:** taking over automatically would throw presses away one way or the other, so the daemon sets `pending_takeover` and `foreign_pad`, stops syncing, and the GUI asks (`ResolveTakeover`): take over keeping the pad's counts, take over writing this PC's counts, or leave the pad alone. A pad left alone keeps working as a keyboard; the daemon just does not write to it.
 
 The full set of connect-time cases, device replacement and backup restore are in [Recovery, Reflashing & Unbinding](../recovery.md); the firmware side is in [Counters (firmware)](../develop/firmware/counters.md).

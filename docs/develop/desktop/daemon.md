@@ -38,7 +38,7 @@ flowchart LR
 | [`device_actor.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/device_actor.rs) | Ordered queue of host-to-pad commands |
 | [`sync.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/sync.rs) | `perform_sync`: counter reconciliation and `CounterSyncRequest` ([Counters and Ownership](../../explanation/counters-and-ownership.md)); `DeviceLink`, the pad as the daemon uses it; `await_event`, the one wait for a pad's answer with a timeout |
 | [`telemetry.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/telemetry.rs) | `DataSync`: tosu values to changed screen sources |
-| [`ipc_handlers.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs) | One handler per `IpcRequest` |
+| [`ipc_handlers/`](https://github.com/OPad-dev/OPad/tree/main/desktop/daemon/src/ipc_handlers) | One handler per `IpcRequest`. `mod.rs` holds `handle_ipc_request`, which hands each request to its group: `connection.rs` (`serve_connection`, the handshake, watches), `status.rs`, `pad_config.rs` (config and layouts), `counters.rs` (sync, reset, ownership, backups), `flash.rs`, `pad_tools.rs` (board test, pin detection, animations, calibration) and `updates.rs` |
 | [`backup.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/backup.rs) | Automatic JSON backups, newest `KEEP = 10` kept |
 | [`identity.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/identity.rs) | Per-install UUIDv4 in SQLite, recorded by the pad as its owner |
 | [`osu_window.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/osu_window.rs) | `osu_active` for volume swipes: osu! in the foreground on Windows, osu!lazer running on Linux |
@@ -65,7 +65,7 @@ Every runtime command to the pad goes through one actor, so they arrive in order
 
 `DataSync` takes tosu v2 values and emits only changed `(source_id, SourceValue)` pairs, at `flush_interval_playing(hz)` while playing (1–30 Hz, default 10 Hz) and `FLUSH_INTERVAL_IDLE = 500 ms` otherwise.
 
-## IPC Handlers (`ipc_handlers.rs`)
+## IPC Handlers (`ipc_handlers/`)
 
 - **Handshake**: rejects a client whose `IPC_PROTOCOL_VERSION` (1) or package version differs; GUI, CLI and daemon always ship together.
 - **Ownership**: a pad owned by another install is taken over automatically (`take_over_if_pad_is_ahead`) when it is at or ahead of this PC on both keys; otherwise `pad_guard()` blocks writes until the user answers the takeover prompt.

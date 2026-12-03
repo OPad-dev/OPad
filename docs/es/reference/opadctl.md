@@ -36,7 +36,7 @@ Los bloques `text` y las columnas **Ayuda** son la salida literal de `--help` de
 | Todos los demás subcomandos | Sí. Sin él, `opadctl` termina con `Failed to connect to opad-daemon. Is the daemon running?` (exit code 3) |
 <!-- src: /desktop/cli/src/main.rs#connect -->
 
-Un daemon que rechaza el handshake IPC (por ejemplo, un daemon de otra versión de la aplicación tras una actualización) cuenta como inalcanzable. <!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+Un daemon que rechaza el handshake IPC (por ejemplo, un daemon de otra versión de la aplicación tras una actualización) cuenta como inalcanzable. <!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers/connection.rs#handshake -->
 
 ## Opciones de todos los comandos
 
@@ -313,7 +313,7 @@ Usage: opadctl flash [OPTIONS] <FIRMWARE>
 
 Un paquete de recursos se genera con `scripts/build_asset_pack.py`, que rechaza uno más grande que su partición; `opadctl` también lo rechaza. <!-- src: /desktop/crates/opad-device/src/flash.rs#ASSETS_PARTITION -->
 
-En ambos modos, `opadctl` reinicia el teclado en el bootloader de descarga de la ROM por USB, lo flashea con `espflash` y espera hasta 15 s a que vuelva como la aplicación OPad (`303a:8415`). Un teclado que no vuelve se notifica como un fallo que remite a `opadctl recover`. <!-- src: /desktop/cli/src/flash.rs#flash, /desktop/daemon/src/ipc_handlers.rs#FinishFlash -->
+En ambos modos, `opadctl` reinicia el teclado en el bootloader de descarga de la ROM por USB, lo flashea con `espflash` y espera hasta 15 s a que vuelva como la aplicación OPad (`303a:8415`). Un teclado que no vuelve se notifica como un fallo que remite a `opadctl recover`. <!-- src: /desktop/cli/src/flash.rs#flash, /desktop/daemon/src/ipc_handlers/flash.rs#finish_flash -->
 
 ### opadctl pad bootloader
 

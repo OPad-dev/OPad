@@ -9,7 +9,7 @@ La pantalla de 320×240 del teclado tiene dos diseños: la **Idle screen**, que 
 
 ## Ruta rápida
 
-Necesitas `opad-gui` y `opad-daemon` en ejecución. El teclado puede estar desconectado: **Apply to pad** guarda el diseño en el daemon y lo envía la próxima vez que se conecte el teclado. Si la app dice que el teclado pertenece a otra instalación de OPad, resuélvelo primero (consulta [Recuperación §7](../recovery.md#7-reflashear-y-desvincular-un-teclado)). <!-- src: /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers.rs#IpcRequest::SetLayout -->
+Necesitas `opad-gui` y `opad-daemon` en ejecución. El teclado puede estar desconectado: **Apply to pad** guarda el diseño en el daemon y lo envía la próxima vez que se conecte el teclado. Si la app dice que el teclado pertenece a otra instalación de OPad, resuélvelo primero (consulta [Recuperación §7](../recovery.md#7-reflashear-y-desvincular-un-teclado)). <!-- src: /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers/pad_config.rs#set_layout -->
 
 1. Abre `opad-gui` y selecciona **Designer** en la barra de navegación izquierda (o lanza `opad-gui --page designer`). <!-- src: /desktop/gui/src/main.rs#Page::GROUPS, /desktop/gui/src/main.rs#Target::TOKENS -->
 2. Encima de la previsualización, elige **Idle screen** o **Playing screen**. Cada una se guarda por separado. <!-- src: /desktop/gui/src/designer/mod.rs#view, /desktop/crates/opad-layout/src/lib.rs#Screen -->
@@ -60,13 +60,13 @@ Los ajustes del widget seleccionado, en **Properties**: <!-- src: /desktop/gui/s
 
 | Botón | Efecto |
 |---|---|
-| **Apply to pad** | Fuera de un mapa (`Idle`): el daemon guarda el diseño en SQLite y lo envía al teclado, que lo almacena en NVS (`opad_ui`). Durante un mapa o el cooldown: va a la RAM del teclado al momento y se guarda en disco y NVS cuando el teclado vuelve a `Idle`. <!-- src: /desktop/daemon/src/ipc_handlers.rs#IpcRequest::SetLayout, /firmware/main/ui/ui_store.c#ui_store_save --> |
+| **Apply to pad** | Fuera de un mapa (`Idle`): el daemon guarda el diseño en SQLite y lo envía al teclado, que lo almacena en NVS (`opad_ui`). Durante un mapa o el cooldown: va a la RAM del teclado al momento y se guarda en disco y NVS cuando el teclado vuelve a `Idle`. <!-- src: /desktop/daemon/src/ipc_handlers/pad_config.rs#set_layout, /firmware/main/ui/ui_store.c#ui_store_save --> |
 | **Apply both** | Envía todas las pantallas con cambios, una detrás de otra. Un `•` en **Idle screen** o **Playing screen** marca una pantalla con cambios que el teclado todavía no muestra. |
 | **Undo** (Ctrl+Z) | Retrocede por los cambios de esta pantalla, hasta 100. Un arrastre o una palabra escrita es un paso. También recupera lo que **Revert**, **Import**, **Reload** o **Reset to default** sustituyeron. |
 | **Revert** | Vuelve a lo que muestra el teclado. |
 | **Reset to default** | El teclado olvida el diseño personalizado de esta pantalla y dibuja de nuevo el suyo, al momento. **Undo** recupera tu diseño como un cambio por aplicar. |
 | **Reload** | Vuelve a pedir al daemon los diseños guardados, en lugar de los cambios locales. |
-<!-- src: /desktop/gui/src/designer/mod.rs#handle, /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers.rs#IpcRequest::ResetLayout -->
+<!-- src: /desktop/gui/src/designer/mod.rs#handle, /desktop/gui/src/designer/mod.rs#update, /desktop/daemon/src/ipc_handlers/pad_config.rs#reset_layout -->
 
 ## Exportar e importar un diseño
 
@@ -209,7 +209,7 @@ Sobre el periodo de historial seleccionado.
 |---|---|
 | Línea de estado `Applied: Layout applied to pad RAM; will be saved after gameplay` | Nada: lo aplicaste durante un mapa; se guarda cuando termine. <!-- src: /desktop/gui/src/designer/mod.rs#Message::Applied --> |
 | Línea de estado `Applied: Saved; it will be applied when the pad connects` | Nada: el teclado está desconectado; conéctalo. <!-- src: /desktop/gui/src/designer/mod.rs#Message::Applied --> |
-| `This pad's firmware shows tap rates in KPM only; update the pad's firmware to show them in KPS` | Algún widget usa **Unit** = `KPS (keys per second)` (`FLAG_PER_SECOND`), que el firmware anterior ignora. Vuelve a `KPM (keys per minute)` o sigue [Actualizar el firmware](update-firmware.md). <!-- src: /desktop/daemon/src/ipc_handlers.rs#IpcRequest::SetLayout --> |
+| `This pad's firmware shows tap rates in KPM only; update the pad's firmware to show them in KPS` | Algún widget usa **Unit** = `KPS (keys per second)` (`FLAG_PER_SECOND`), que el firmware anterior ignora. Vuelve a `KPM (keys per minute)` o sigue [Actualizar el firmware](update-firmware.md). <!-- src: /desktop/daemon/src/ipc_handlers/pad_config.rs#set_layout --> |
 | `Daemon unavailable (...)` o `No live data yet (is tosu running?)` | Comprueba que `opad-daemon` y `tosu` estén en ejecución; consulta [Solución de problemas](../troubleshooting.md) y [Usar OPad con tosu](use-with-tosu.md). <!-- src: /desktop/gui/src/designer/mod.rs#update --> |
 | Diseño rechazado al importar o aplicar | Necesita como máximo `32` widgets, `Width` 1–640, `Height` 1–480, `Label` ≤ 31 bytes, `Suffix` ≤ 11 bytes e IDs válidos de `ui_source_t`. <!-- src: /desktop/crates/opad-layout/src/lib.rs#validate --> |
 | El teclado se queda en la pantalla roja de calibración | Un teclado Hall Effect sin calibrar oculta las pantallas normales hasta completar la calibración; consulta [Calibrar interruptores Hall Effect](calibrate-hall-effect.md). <!-- src: /firmware/main/ui/ui_port.c#pad_timer_cb --> |

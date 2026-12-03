@@ -35,7 +35,7 @@ Clients give up after a deadline (`IpcRequest::deadline`): 5 s to connect and co
 ## Handshake
 
 Every connection starts with `Handshake` (`connect_and_handshake`). The daemon serves nothing else until one succeeds: any other first request is answered with `Error("Handshake required: ...")` and the connection is closed. The one exception is [`Shutdown`](#stopping-the-daemon), which a client may send to a daemon of another version.
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers.rs#refuse_before_handshake, /desktop/daemon/src/ipc_handlers.rs#serve_connection -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#connect_and_handshake, /desktop/daemon/src/ipc_handlers/connection.rs#refuse_before_handshake, /desktop/daemon/src/ipc_handlers/connection.rs#serve_connection -->
 
 ```json
 { "Handshake": { "client_version": "1.0.0-rc.6", "client_protocol": 1 } }
@@ -53,15 +53,15 @@ It answers `HandshakeRejected { daemon_protocol, reason, daemon_version }` and c
 - `client_version` differs from the daemon's version. The GUI, daemon and CLI ship together, so this means the app was updated on disk while the old daemon still runs; the reason tells the user to restart `opad-daemon`.
 
 `daemon_version` is the daemon's own version, so a client of another version knows which side is older without reading `reason`; `opad_ipc::connect_and_handshake` turns it into `IpcError::VersionMismatch { client, daemon }`. A daemon from before the field leaves it out, and a client from before it ignores it, so `reason` keeps the wording `Version mismatch: this client is X but the running daemon is Y.` that those clients read.
-<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request, /desktop/crates/opad-ipc/src/lib.rs#handshake_at, /desktop/gui/src/main.rs#version_mismatch -->
+<!-- src: /desktop/daemon/src/ipc_handlers/connection.rs#handshake, /desktop/crates/opad-ipc/src/lib.rs#handshake_at, /desktop/gui/src/main.rs#version_mismatch -->
 
 Every request except `Shutdown` comes after a successful handshake, so a client only ever talks to a daemon of its own version. Requests added after IPC v1 shipped came without a version bump for that reason, and clients have no fallback for a daemon that does not know one: a connection that closes instead of answering is an error.
-<!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request, /desktop/crates/opad-ipc/src/lib.rs#subscribe -->
+<!-- src: /desktop/daemon/src/ipc_handlers/connection.rs#refuse_before_handshake, /desktop/crates/opad-ipc/src/lib.rs#subscribe -->
 
 ## Requests
 
 Every request can also be answered with `Error(String)`. `OperationRejected { reason }` means refused; `OperationDeferred { reason }` means refused for now, usually because a map or its cooldown is running.
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcResponse, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcResponse, /desktop/daemon/src/ipc_handlers/mod.rs#handle_ipc_request -->
 
 ### Status, config and counters
 
@@ -72,7 +72,7 @@ Every request can also be answered with `Error(String)`. `OperationRejected { re
 | `ForceSync` | `SyncCompleted { success, counters }` | |
 | `ResetCounters { confirm }` | `CountersReset { counters }` | Refused without `confirm: true`. |
 | `ResetLatencyStats` | `LatencyStatsReset` | The pad's and the daemon's key-speed measurements are cleared. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers/mod.rs#handle_ipc_request -->
 
 ### Ownership and counter recovery
 
@@ -82,10 +82,10 @@ Every request can also be answered with `Error(String)`. `OperationRejected { re
 | `ResolveReplacement { restore }` | `CountersReset { counters }` | A new pad replaced a known one: restore the old pad's counters onto it, or start fresh. |
 | `RestoreDeviceFromPc { confirm }` | `CountersRestored { counters }` | Writes this PC's counters to the pad. Refused without `confirm: true`. |
 | `ImportPcFromDevice { confirm }` | `CountersRestored { counters }` | Takes the pad's counters into this PC's database. Refused without `confirm: true`. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers/counters.rs -->
 
 Counter resets, restores and replacements are refused during a map or its cooldown. Requests that write to the pad are answered with `Error` while the pad belongs to another install or a takeover or replacement prompt is waiting for an answer.
-<!-- src: /desktop/daemon/src/ipc_handlers.rs#refuse_if_pad_guarded, /desktop/daemon/src/runtime.rs#pad_guard -->
+<!-- src: /desktop/daemon/src/ipc_handlers/mod.rs#refuse_if_pad_guarded, /desktop/daemon/src/runtime.rs#pad_guard -->
 
 ### Backup and restore
 
@@ -105,7 +105,7 @@ Counter resets, restores and replacements are refused during a map or its cooldo
 | `ResetLayout { screen }` | `LayoutApplied { screen, message }` | Forgets the custom layout; the pad returns to its default. |
 | `GetUiValues` | `UiValues(Vec<(u8, SourceValue)>)` | The latest data source values, for the designer's live preview. |
 | `PlayAnimation { animation, grade }` | `AnimationPlayed` | `Error` without a pad, with firmware without animations, or during a map. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/daemon/src/ipc_handlers/pad_config.rs, /desktop/daemon/src/ipc_handlers/pad_tools.rs#play_animation -->
 
 ### Flashing, firmware and restart
 
@@ -118,17 +118,17 @@ Counter resets, restores and replacements are refused during a map or its cooldo
 | `GetFirmwareUpdate` | `FirmwareUpdateOffer(FirmwareOffer)` | Reads only; safe to poll. |
 | `InstallFirmwareUpdate { confirm }` | `FirmwareUpdateFinished { from, to, firmware_version, running_partition, protocol_version, compatible }` | Refused with `confirm: false`. Syncs the counters to this PC before writing. |
 | `RestartPad` | `PadRestarting` | `Error` without a pad, with firmware without restart, or during a map. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/crates/opad-ipc/src/lib.rs#FirmwareOffer, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest, /desktop/crates/opad-ipc/src/lib.rs#FirmwareOffer, /desktop/daemon/src/ipc_handlers/flash.rs, /desktop/daemon/src/ipc_handlers/updates.rs#install_firmware_update, /desktop/daemon/src/ipc_handlers/pad_tools.rs#restart_pad -->
 
 If a connection that paused the pad for a flash closes without handing it back, the daemon resumes the pad itself.
-<!-- src: /desktop/daemon/src/ipc_handlers.rs#serve_connection -->
+<!-- src: /desktop/daemon/src/ipc_handlers/connection.rs#serve_connection -->
 
 ### Stopping the daemon
 
 | Request | Success response | Notes |
 |---|---|---|
 | `Shutdown` | `ShuttingDown` | Taken before a handshake. The daemon answers, saves the tap rate still waiting if it is `Idle`, lets go of the pad's port, stops the tosu it runs and exits. `OperationRejected` while the pad is being flashed. A daemon predating it closes the connection. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Shutdown, /desktop/daemon/src/ipc_handlers.rs#refuse_before_handshake, /desktop/daemon/src/shutdown.rs, /desktop/daemon/src/main.rs#main -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Shutdown, /desktop/daemon/src/ipc_handlers/connection.rs#refuse_before_handshake, /desktop/daemon/src/shutdown.rs, /desktop/daemon/src/main.rs#main -->
 
 SIGTERM and SIGINT (and Ctrl+C or a closed console on Windows) stop the daemon the same way. `opad-gui` restarts the daemon after an app update with `opad_ipc::request_shutdown`: it sends `Shutdown`, waits up to 15 s for the daemon to stop answering, and kills only a daemon that did not take the request (`pkill -U <uid>` on Linux, `taskkill /F` for this user on Windows). Under the Linux user service it restarts the unit, whose stop is a SIGTERM.
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#request_shutdown_at, /desktop/gui/src/main.rs#restart_daemon_process, /desktop/gui/src/platform_linux.rs#restart_daemon, /desktop/gui/src/platform_windows.rs#restart_daemon -->
@@ -164,12 +164,12 @@ SIGTERM and SIGINT (and Ctrl+C or a closed console on Windows) stop the daemon t
 | `SetUpdateChannel { channel }` | `UpdateCheckStarted` | `stable` or `beta`; also starts a check of the new channel. |
 | `SetUpdateEnabled { component, enabled }` | `ConfigUpdated { .. }` | `component` is `app`, `tosu` or `firmware` (automatic firmware updates while the pad is unused). Each switch is separate; there is no global one. |
 | `InstallUpdate { component }` | `UpdateStarted { component }` | Only sent because a person pressed Install. Deferred unless the daemon is `Idle`. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#UpdateComponent, /desktop/crates/opad-ipc/src/lib.rs#ComponentUpdate, /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#UpdateComponent, /desktop/crates/opad-ipc/src/lib.rs#ComponentUpdate, /desktop/daemon/src/ipc_handlers/updates.rs -->
 
 ## Subscriptions
 
 `Subscribe { watches }` keeps the connection open: the daemon answers `Subscribed` and from then on sends the answer to each watched request by itself, once at the start and again whenever it differs from the last one it sent. A client that shows live state uses this in place of asking on a timer.
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Subscribe, /desktop/crates/opad-ipc/src/lib.rs#can_be_watched, /desktop/daemon/src/ipc_handlers.rs#serve_connection, /desktop/daemon/src/ipc_handlers.rs#ActiveWatch -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Subscribe, /desktop/crates/opad-ipc/src/lib.rs#can_be_watched, /desktop/daemon/src/ipc_handlers/connection.rs#serve_connection, /desktop/daemon/src/ipc_handlers/connection.rs#ActiveWatch -->
 
 ```json
 { "Subscribe": { "watches": [ { "request": "GetStatus", "every_ms": 100 }, { "request": "GetHeLive", "every_ms": 20 } ] } }
@@ -184,7 +184,7 @@ SIGTERM and SIGINT (and Ctrl+C or a closed console on Windows) stop the daemon t
 | `GetHeLive` | Keeps the pad streaming for as long as it is watched. |
 | Other requests | A subscribed connection takes only another `Subscribe`, which replaces the watches (an empty list stops them). Anything else is answered with `Error` and not run; send it on a connection of its own. |
 | A closed connection | `opad_ipc::subscribe` returns the error (`IpcError::Io`); the daemon is the client's own version, so this is a broken connection, not a daemon without `Subscribe`. |
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Subscribe, /desktop/crates/opad-ipc/src/lib.rs#can_be_watched, /desktop/daemon/src/ipc_handlers.rs#serve_connection, /desktop/daemon/src/ipc_handlers.rs#ActiveWatch -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Subscribe, /desktop/crates/opad-ipc/src/lib.rs#can_be_watched, /desktop/daemon/src/ipc_handlers/connection.rs#serve_connection, /desktop/daemon/src/ipc_handlers/connection.rs#ActiveWatch -->
 
 `opad-gui` subscribes to what its open page shows ([opad-gui](../develop/desktop/gui.md#update-loop-and-the-feed)); `opadctl` asks request by request.
 <!-- src: /desktop/gui/src/main.rs#watches, /desktop/cli/src/main.rs#run -->

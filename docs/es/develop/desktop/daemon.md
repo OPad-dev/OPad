@@ -38,7 +38,7 @@ flowchart LR
 | [`device_actor.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/device_actor.rs) | Cola ordenada de comandos del host al pad |
 | [`sync.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/sync.rs) | `perform_sync`: conciliación de contadores y `CounterSyncRequest` ([Contadores y propiedad](../../explanation/counters-and-ownership.md)); `DeviceLink`, el pad tal como lo usa el daemon; `await_event`, la única espera de la respuesta de un pad con tiempo límite |
 | [`telemetry.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/telemetry.rs) | `DataSync`: de valores de tosu a fuentes de pantalla que han cambiado |
-| [`ipc_handlers.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs) | Un manejador por cada `IpcRequest` |
+| [`ipc_handlers/`](https://github.com/OPad-dev/OPad/tree/main/desktop/daemon/src/ipc_handlers) | Un manejador por cada `IpcRequest`. `mod.rs` contiene `handle_ipc_request`, que entrega cada petición a su grupo: `connection.rs` (`serve_connection`, el handshake, las suscripciones), `status.rs`, `pad_config.rs` (configuración y layouts), `counters.rs` (sincronización, reinicio, propiedad, copias de seguridad), `flash.rs`, `pad_tools.rs` (prueba de placa, detección de pines, animaciones, calibración) y `updates.rs` |
 | [`backup.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/backup.rs) | Copias de seguridad JSON automáticas; se conservan las `KEEP = 10` más recientes |
 | [`identity.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/identity.rs) | UUIDv4 por instalación en SQLite, que el pad guarda como su propietario |
 | [`osu_window.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/osu_window.rs) | `osu_active` para los deslizamientos de volumen: osu! en primer plano en Windows, osu!lazer en ejecución en Linux |
@@ -65,7 +65,7 @@ Todos los comandos de ejecución hacia el pad pasan por un único actor, para qu
 
 `DataSync` toma los valores v2 de tosu y solo emite los pares `(source_id, SourceValue)` que han cambiado, a `flush_interval_playing(hz)` durante la partida (1–30 Hz, por defecto 10 Hz) y a `FLUSH_INTERVAL_IDLE = 500 ms` el resto del tiempo.
 
-## Manejadores de IPC (`ipc_handlers.rs`)
+## Manejadores de IPC (`ipc_handlers/`)
 
 - **Handshake**: rechaza a un cliente cuyo `IPC_PROTOCOL_VERSION` (1) o versión de paquete sea distinta; la GUI, la CLI y el daemon siempre se distribuyen juntos.
 - **Propiedad**: un pad que pertenece a otra instalación se toma automáticamente (`take_over_if_pad_is_ahead`) cuando está igual o por delante de este PC en las dos teclas; si no, `pad_guard()` bloquea las escrituras hasta que el usuario responde al aviso de toma de control.

@@ -37,7 +37,7 @@ if pc.counter_generation > esp.counter_generation {
 
 El teclado aplica la misma regla: [counter_sync_rules.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/counters/counter_sync_rules.c) (`counters_validate_sync_acceptance`) rechaza una sincronización de una generación más antigua, o una que bajaría un recuento dentro de la misma generación, salvo que el anfitrión la fuerce.
 
-La reconciliación abarca las teclas 1 y 2. La tecla 3 se cuenta y se guarda en el teclado, y el anfitrión solo la reescribe al restaurar una copia de seguridad (`send_counter_sync_key3` en [ipc_handlers.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs)).
+La reconciliación abarca las teclas 1 y 2. La tecla 3 se cuenta y se guarda en el teclado, y el anfitrión solo la reescribe al restaurar una copia de seguridad (`send_counter_sync_key3` en [ipc_handlers/counters.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers/counters.rs)).
 
 ### Las pulsaciones durante una sincronización no se pierden
 
@@ -65,7 +65,7 @@ flowchart TD
 
 - **Sin dueño** (vacío o todo ceros, que es también lo que envía el firmware anterior a la propiedad): el daemon escribe su ID de instalación en el teclado (`ClaimOwnership`, una escritura NVS solo en `IDLE`).
 - **Nuestro:** reconciliación normal.
-- **De otro, y el teclado tiene al menos las pulsaciones de este PC en ambas teclas** (`pc_is_ahead` es falso): [`take_over_if_pad_is_ahead()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs) lo reclama y conserva los recuentos del teclado. Pasar un teclado a un PC nuevo, o reinstalar, no requiere preguntar nada.
+- **De otro, y el teclado tiene al menos las pulsaciones de este PC en ambas teclas** (`pc_is_ahead` es falso): [`take_over_if_pad_is_ahead()`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers/counters.rs) lo reclama y conserva los recuentos del teclado. Pasar un teclado a un PC nuevo, o reinstalar, no requiere preguntar nada.
 - **De otro, y este PC va por delante en alguna tecla:** quedárselo automáticamente tiraría pulsaciones en un sentido u otro, así que el daemon activa `pending_takeover` y `foreign_pad`, deja de sincronizar, y la GUI pregunta (`ResolveTakeover`): quedárselo conservando los recuentos del teclado, quedárselo escribiendo los recuentos de este PC, o dejar el teclado en paz. Un teclado que se deja en paz sigue funcionando como teclado; el daemon simplemente no escribe en él.
 
 El conjunto completo de casos al conectar, la sustitución del dispositivo y la restauración de copias de seguridad están en [Recuperación, reflasheo y desvinculación](../recovery.md); la parte del firmware está en [Contadores (firmware)](../develop/firmware/counters.md).

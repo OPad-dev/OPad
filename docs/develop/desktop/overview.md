@@ -24,7 +24,7 @@ flowchart LR
 2. **`opad-gui`** ([/desktop/gui/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/gui/src/main.rs)): the window and tray applet (`--tray`, `--page <name>`). Starts the daemon if it is not running. Details: [GUI](gui.md).
 3. **`opadctl`** ([/desktop/cli/src/main.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/cli/src/main.rs)): scripting and diagnostics over IPC; `flash`, `recover` and `bootloader` talk to the serial port directly. Details: [opadctl internals](opadctl.md).
 
-The GUI and `opadctl` ship with the daemon and must match its version exactly: the IPC handshake checks `IPC_PROTOCOL_VERSION` and the package version ([/desktop/daemon/src/ipc_handlers.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers.rs)). The pad, by contrast, updates independently, so the serial protocol negotiates instead ([App and Pad Versions](../../explanation/app-and-pad-versions.md)).
+The GUI and `opadctl` ship with the daemon and must match its version exactly: the IPC handshake checks `IPC_PROTOCOL_VERSION` and the package version ([/desktop/daemon/src/ipc_handlers/connection.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/ipc_handlers/connection.rs)). The pad, by contrast, updates independently, so the serial protocol negotiates instead ([App and Pad Versions](../../explanation/app-and-pad-versions.md)).
 
 ## Workspace Crates (`desktop/crates/`)
 

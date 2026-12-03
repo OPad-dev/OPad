@@ -20,7 +20,7 @@ How OPad keeps your lifetime counters safe, and how to reflash, hand over or rec
 | Pad not back as OPad about 15 s after `opadctl flash --full` | [§7.5](#75-confirm): flash again, do not erase again |
 | Update interrupted, or *went back to the previous one* after a flash | [§7.6](#76-when-flashing-is-interrupted) |
 | Pad never shows up as OPad (`dmesg`: `can't set config #1, error -32`), or `opadctl pad bootloader` fails | [§7.7](#77-a-pad-that-does-not-show-up-as-opad-opadctl-recover): `opadctl recover`, then replug |
-<!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request --> <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app --> <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
+<!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/cli/src/main.rs#run --> <!-- src: /desktop/daemon/src/ipc_handlers/mod.rs#handle_ipc_request --> <!-- src: /desktop/crates/opad-device/src/app_flash.rs#install_app --> <!-- src: /desktop/crates/opad-device/src/flash.rs#FlashError -->
 
 ## 1. Where the counters live
 
@@ -34,7 +34,7 @@ The pad and the PC each keep the lifetime press counts:
 Each counter record has:
 
 - `device_id`: `OPAD-` plus the board's Wi-Fi MAC address. Older firmware used `OSUPAD-<MAC>`; the app reads that as the same pad and migrates its records. <!-- src: /firmware/main/protocol/protocol_tx.c#get_device_mac_string --> <!-- src: /desktop/crates/opad-model/src/device.rs#canonical_device_id --> <!-- src: /desktop/crates/opad-storage/src/lib.rs#apply_v19 -->
-- `counter_generation`: a 32-bit number that starts at `1` on a fresh pad and goes up whenever counters are reset, restored from a backup, moved from a replaced pad, reconciled by hand, or taken over from another install. <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+- `counter_generation`: a 32-bit number that starts at `1` on a fresh pad and goes up whenever counters are reset, restored from a backup, moved from a replaced pad, reconciled by hand, or taken over from another install. <!-- src: /firmware/main/counters/counters.c#counters_init --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs -->
 - `lifetime_key1`, `lifetime_key2`, and on a three-key V3 pad `lifetime_key3`, tracked apart from Keys 1 and 2. <!-- src: /desktop/crates/opad-model/src/device.rs#CounterState --> <!-- src: /desktop/crates/opad-model/src/device.rs#Key3Counters -->
 
 ### Rules
@@ -49,7 +49,7 @@ The daemon first checks that the pad speaks the same protocol version (`DEVICE_P
 
 | Situation | What the daemon does |
 |---|---|
-| **The pad belongs to another OPad install** | Syncs nothing until ownership is settled. If the pad has at least as many presses as this PC on both keys, the daemon takes it over silently and keeps the pad's counts. Otherwise sync pauses and the app asks you (see §7). <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#take_over_if_pad_is_ahead --> |
+| **The pad belongs to another OPad install** | Syncs nothing until ownership is settled. If the pad has at least as many presses as this PC on both keys, the daemon takes it over silently and keeps the pad's counts. Otherwise sync pauses and the app asks you (see §7). <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#take_over_if_pad_is_ahead --> |
 | **Known pad, same generation** | Keeps `max(pc, pad)` for Key 1 and Key 2 and writes the result to both. <!-- src: /desktop/crates/opad-storage/src/lib.rs#reconcile_counters --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync --> |
 | **Known pad, the pad's generation is higher** | Updates the PC's database to the pad's generation and counts. <!-- src: /desktop/crates/opad-storage/src/lib.rs#reconcile_counters --> |
 | **Known pad, the PC's generation is higher** | Sends its counts to the pad (`CounterSync`). <!-- src: /desktop/crates/opad-storage/src/lib.rs#reconcile_counters --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync --> |
@@ -67,20 +67,20 @@ The daemon first checks that the pad speaks the same protocol version (`DEVICE_P
 
 **Why:** it matches the replacement case in §3, so sync is held until you answer. <!-- src: /desktop/daemon/src/runtime.rs#RuntimeController --> <!-- src: /desktop/daemon/src/runtime.rs#pad_guard -->
 
-**What to do:** pick one. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+**What to do:** pick one. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#resolve_replacement -->
 
 - **Restore from previous pad:** the old pad's Key 1, Key 2 (and Key 3, if recorded) counts are copied to the new pad's record under a generation one above the higher of the two, and written onto the new pad with a forced `CounterSync`.
 - **Treat as new pad:** the new pad is registered with its current counts; the old pad's record stays as history.
 
 ## 5. Backup, restore and reset
 
-The daemon refuses all of these during `PLAYING` and `COOLDOWN`, when its database is unavailable, and while an ownership or replacement question is open. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+The daemon refuses all of these during `PLAYING` and `COOLDOWN`, when its database is unavailable, and while an ownership or replacement question is open. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs -->
 
 - **Reset:** `opadctl counters reset --yes`, or **Pad** → **Reset lifetime counters**, type `RESET`, **Confirm Reset**. Key 1, Key 2 and Key 3 go to `0`, the generation goes up by one, and the pad gets a forced `CounterSync`. With the pad unplugged, the reset is queued and sent at the next sync. <!-- src: /desktop/cli/src/counters.rs#reset --> <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/sync.rs#perform_sync -->
 - **Export:** `opadctl backup export <file>`, or **Pad** → **Export backup**. The JSON file holds `format_version` (`1`), `exported_at`, the pad's `device_id`, `board_profile` and `counter_generation`, the lifetime counts, and the pad's settings (keys, debounce, brightness, sleep, refresh rate, key pins, swipes, result animations, and on a three-key pad `key3` and `game_keys`). <!-- src: /desktop/cli/src/backup.rs#export --> <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup -->
 - **Import:** `opadctl backup import <file>` (`--yes` skips the question), or **Pad** → **Import backup**. Two steps: <!-- src: /desktop/cli/src/backup.rs#import -->
-  1. **Preview** (`PreviewImport`): the daemon checks the file (`format_version` 1, `board_profile` `waveshare_esp32s3_touch_lcd_2`, key codes, pins, value ranges, and an `exported_at` no more than a day in the future) and shows current against incoming values, with warnings for a different `device_id`, counters going down, or a generation change. Nothing is changed yet. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
-  2. **Apply** (`ImportBackup`), only after you confirm. If any count would go down, the app also asks you to tick **I understand this replaces my counters with lower values** before **Apply Backup**. Your local tosu address is kept, the generation becomes one above the higher of the current and backup generations, and the settings and counts are written to the database and the pad. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+  1. **Preview** (`PreviewImport`): the daemon checks the file (`format_version` 1, `board_profile` `waveshare_esp32s3_touch_lcd_2`, key codes, pins, value ranges, and an `exported_at` no more than a day in the future) and shows current against incoming values, with warnings for a different `device_id`, counters going down, or a generation change. Nothing is changed yet. <!-- src: /desktop/crates/opad-model/src/backup.rs#JsonBackup --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#preview_import -->
+  2. **Apply** (`ImportBackup`), only after you confirm. If any count would go down, the app also asks you to tick **I understand this replaces my counters with lower values** before **Apply Backup**. Your local tosu address is kept, the generation becomes one above the higher of the current and backup generations, and the settings and counts are written to the database and the pad. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#import_backup -->
 
 ### 5.1 Automatic backups
 
@@ -101,8 +101,8 @@ It holds the latest counts the daemon has, but is no replacement for a working s
 During `PLAYING` and `COOLDOWN`:
 
 - Nothing is written to the PC's database or to the pad's flash. <!-- src: /desktop/crates/opad-storage/src/lib.rs#Storage --> <!-- src: /firmware/main/counters/counters.c#checkpoint_locked --> <!-- src: /firmware/main/config/device_config.c#write_to_nvs -->
-- Key, key pin and debounce changes are queued and answered with "deferred" until `IDLE`. Brightness, sleep timeout and refresh rate apply at once and are saved later. Layout changes and resets show on the pad at once and are saved later. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
-- Manual sync, counter reset, backup import, ownership answers and firmware flashing are refused. <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+- Key, key pin and debounce changes are queued and answered with "deferred" until `IDLE`. Brightness, sleep timeout and refresh rate apply at once and are saved later. Layout changes and resets show on the pad at once and are saved later. <!-- src: /desktop/daemon/src/ipc_handlers/pad_config.rs -->
+- Manual sync, counter reset, backup import, ownership answers and firmware flashing are refused. <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs, /desktop/daemon/src/ipc_handlers/flash.rs#prepare_flash -->
 
 When a map ends (or tosu disconnects during one), a 5-second `COOLDOWN` starts on both the PC and the pad. Then the daemon goes through `SYNC` to `IDLE`, syncs the counters and applies what was queued, and the pad saves its counters, settings, layouts and Hall Effect calibration. <!-- src: /desktop/daemon/src/runtime.rs#COOLDOWN_DURATION --> <!-- src: /firmware/main/runtime/runtime.c#COOLDOWN_DURATION_US -->
 
@@ -110,7 +110,7 @@ When a map ends (or tosu disconnects during one), a 5-second `COOLDOWN` starts o
 
 A pad belongs to the OPad install that claimed it (`owner_id`). Erasing the pad's flash and reflashing it is the only way to clear that: there is no unpair button, and the firmware rejects an all-zero claim (`OWNER_CLAIM_REJECT_INVALID`). <!-- src: /firmware/main/config/owner.c --> <!-- src: /firmware/main/config/device_config.c#device_config_claim_owner -->
 
-To keep using a pad the app says is paired with another installation, you do not need to reflash: **Leave it alone** keeps it working as a keyboard without touching its owner or counters, and **Take over, keep the pad's counters** or **Take over, use this PC's counters** makes this install its owner. Use this section to hand a pad to someone else, or to recover one that will not boot. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers.rs#handle_ipc_request -->
+To keep using a pad the app says is paired with another installation, you do not need to reflash: **Leave it alone** keeps it working as a keyboard without touching its owner or counters, and **Take over, keep the pad's counters** or **Take over, use this PC's counters** makes this install its owner. Use this section to hand a pad to someone else, or to recover one that will not boot. <!-- src: /desktop/gui/src/main.rs#App --> <!-- src: /desktop/daemon/src/ipc_handlers/counters.rs#resolve_takeover -->
 
 ### 7.1 What erasing costs
 
