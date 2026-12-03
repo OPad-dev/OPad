@@ -74,4 +74,4 @@ Si algún día un cambio no puede hacerse añadiendo, cambia la versión mayor [
 
 El IPC entre la GUI y el daemon tiene su propia versión, independiente (`IPC_PROTOCOL_VERSION`, consulta el [protocolo IPC de escritorio](../reference/ipc.md)); no interviene en esta comprobación.
 
-<!-- src: /desktop/gui/src/main.rs#incompatible_banner, /desktop/cli/src/args.rs#Cmd, /desktop/crates/opad-protocol/src/lib.rs#DEVICE_PROTOCOL_VERSION, /desktop/daemon/src/firmware_update.rs#target, /desktop/daemon/src/firmware_update.rs#may_install_unasked -->
+<!-- src: /desktop/gui/src/view.rs#incompatible_banner, /desktop/cli/src/args.rs#Cmd, /desktop/crates/opad-protocol/src/lib.rs#DEVICE_PROTOCOL_VERSION, /desktop/daemon/src/firmware_update.rs#target, /desktop/daemon/src/firmware_update.rs#may_install_unasked -->

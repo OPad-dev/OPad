@@ -50,7 +50,7 @@ The pad switches to the new pins as soon as both keys are released, and saves th
 ## Check that it worked
 
 1. Run `opadctl status` and check that **Key Pins** shows your new GPIOs. <!-- src: /desktop/cli/src/status.rs#format_status -->
-2. Press both keys in a text editor, or watch them on **Troubleshooting** → **Key test** in the app. <!-- src: /desktop/gui/src/troubleshooting.rs#view_input_tester -->
+2. Press both keys in a text editor, or watch them on **Troubleshooting** → **Key test** in the app. <!-- src: /desktop/gui/src/troubleshooting/mod.rs#view_input_tester -->
 
 ## If it did not work
 

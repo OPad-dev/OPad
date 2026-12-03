@@ -56,4 +56,4 @@ El firmware lee qué módulo está montado a través de la línea de ID de módu
    ```
 
    Comprueba el ID de módulo, la orientación del cable, las líneas de las teclas y los cortocircuitos del conector y, en un módulo HE V3, el ADC y los sensores. Añade `--magnet` para ver después los sensores HE en vivo mientras sostienes un imán sobre cada tecla, o `--fix-pins` si las teclas de un módulo MX siguen con los valores predeterminados del cableado a mano (GPIO14 / GPIO9): las mueve a GPIO10 / GPIO7 y vuelve a probar.
-4. Para ver cada pulsación y cualquier rebote del interruptor, abre **Troubleshooting** → **Key test** en `opad-gui`. <!-- src: /desktop/gui/src/troubleshooting.rs#view_input_tester -->
+4. Para ver cada pulsación y cualquier rebote del interruptor, abre **Troubleshooting** → **Key test** en `opad-gui`. <!-- src: /desktop/gui/src/troubleshooting/mod.rs#view_input_tester -->

@@ -12,12 +12,12 @@ sidebar:
 |---|---|
 | `--tray` | Arranca oculta en la bandeja. |
 | `--page <nombre>`, `-p <nombre>` | Abre una página o una de sus pestañas (nombres abajo, sin distinguir mayúsculas). Un segundo arranque pasa la página a la instancia que ya está en marcha en vez de abrir otra. |
-<!-- src: /desktop/gui/src/main.rs#parse_page_arg, /desktop/gui/src/main.rs#main, /desktop/gui/src/single_instance.rs -->
+<!-- src: /desktop/gui/src/nav.rs#parse_page_arg, /desktop/gui/src/main.rs#main, /desktop/gui/src/single_instance.rs -->
 
 ## Páginas
 
 La barra lateral tiene ocho páginas en tres grupos, siempre las mismas. Una página que necesita el teclado lo dice en vez de desaparecer.
-<!-- src: /desktop/gui/src/main.rs#Page::GROUPS, /desktop/gui/src/widgets.rs#pad_section -->
+<!-- src: /desktop/gui/src/nav.rs#Page::GROUPS, /desktop/gui/src/widgets.rs#pad_section -->
 
 | Grupo | Página | Nombres para `--page` | Contenido |
 |---|---|---|---|
@@ -29,7 +29,7 @@ La barra lateral tiene ocho páginas en tres grupos, siempre las mismas. Una pá
 | Your pad | **Pad** | `pad`, `device` | Datos del teclado, contadores, copia de seguridad. |
 | App | **Settings** | `settings`; pestañas `general`, `updates`, `osu` / `tosu`, `about` / `license` / `licenses` | La aplicación en este ordenador. |
 | App | **Troubleshooting** | `troubleshooting`, `diagnostics`; pestañas `logs` / `monitor`, `key-test` / `test` / `testing`, `board-test`, `connection`, `report` | Registro, pruebas y un informe para enviar. |
-<!-- src: /desktop/gui/src/main.rs#Target::TOKENS, /desktop/gui/src/main.rs#Page::GROUPS -->
+<!-- src: /desktop/gui/src/nav.rs#Target::TOKENS, /desktop/gui/src/nav.rs#Page::GROUPS -->
 
 Debajo de las páginas, la barra lateral muestra **Pad** `connected` u `offline` (abre **Pad**), **Daemon** `running` u `offline` (abre **Troubleshooting**, **Connection**) y **tosu** `connected` u `offline` (abre **Settings**, **osu! connection**).
 <!-- src: /desktop/gui/src/main.rs#view -->
@@ -41,10 +41,10 @@ Debajo de las páginas, la barra lateral muestra **Pad** `connected` u `offline`
 | **Keys**, **Screen** | Una barra al pie de las dos páginas: `Unsaved changes`, **Revert**, **Save to pad**. Dice `Everything is saved on the pad.` cuando no hay nada pendiente y `Connect your pad to change its settings.` sin teclado. Al salir de estas dos páginas con cambios sin guardar pregunta **Stay**, **Discard** o **Save to pad**. |
 | **Settings** | Cada control se aplica al instante; no hay botón de guardar. |
 | **Designer** | **Apply to pad**, por pantalla. |
-<!-- src: /desktop/gui/src/widgets.rs#save_bar, /desktop/gui/src/main.rs#go, /desktop/gui/src/main.rs#pad_dirty -->
+<!-- src: /desktop/gui/src/widgets.rs#save_bar, /desktop/gui/src/main.rs#go, /desktop/gui/src/pad_form.rs#pad_dirty -->
 
 El resultado de una acción aparece como un aviso en una esquina de la ventana. Se ven hasta tres a la vez; un aviso dura 4 s, un fallo 8 s, y más mientras el puntero está encima. El texto completo de un fallo va además a **Troubleshooting**, **Logs**.
-<!-- src: /desktop/gui/src/main.rs#Tone::stays, /desktop/gui/src/main.rs#MAX_NOTICES, /desktop/gui/src/main.rs#fail -->
+<!-- src: /desktop/gui/src/notices.rs#Tone::stays, /desktop/gui/src/notices.rs#MAX_NOTICES, /desktop/gui/src/notices.rs#fail -->
 
 Una franja se queda arriba en la ventana solo mientras algo necesita respuesta: el servicio de OPad no está en marcha (**Start it**), el almacenamiento falló, el teclado y la aplicación necesitan versiones distintas, un teclado nuevo quiere los contadores del anterior, el teclado se configuró en otro ordenador (**Use it here**, **Not now**) o una actualización espera un reinicio.
 <!-- src: /desktop/gui/src/main.rs#view -->
@@ -77,7 +77,7 @@ El ritmo de pulsación va en **KPM** (teclas por minuto, no los BPM del mapa).
 | **Key feel** | Teclados Hall Effect | La vista en vivo del interruptor y los ajustes de abajo. Dice `The keys are not calibrated` con **Calibrate** hasta que lo estén. |
 | **Wiring** | Teclados cableados a mano (sin módulo), o firmware que no informa del módulo | **KEY 1 PIN**, **KEY 2 PIN** con **Auto-detect**: los pines permitidos del conector, menos el de la otra tecla. |
 | **Advanced** | Siempre, plegada (**Show** / **Hide**) | Teclados Hall Effect: los ajustes finos de abajo. Los demás: **SWITCH BOUNCE FILTER**, `0.5`–`20.0` ms en pasos de `0.5` ms. |
-<!-- src: /desktop/gui/src/keys.rs#view, /desktop/gui/src/keys.rs#bindings, /desktop/gui/src/keys.rs#wiring, /desktop/gui/src/keys.rs#advanced, /desktop/gui/src/main.rs#captured_letter, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
+<!-- src: /desktop/gui/src/keys.rs#view, /desktop/gui/src/keys.rs#bindings, /desktop/gui/src/keys.rs#wiring, /desktop/gui/src/keys.rs#advanced, /desktop/gui/src/pad_form.rs#captured_letter, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
 
 Cada ajuste Hall Effect es un porcentaje del recorrido magnético calibrado de la tecla, en pasos de `0.5` %.
 <!-- src: /desktop/gui/src/keys.rs#setting -->
@@ -98,12 +98,12 @@ Cada ajuste Hall Effect es un porcentaje del recorrido magnético calibrado de l
 <!-- src: /desktop/gui/src/keys.rs#key_controls, /desktop/gui/src/keys.rs#key_advanced, /desktop/gui/src/keys.rs#min_actuation -->
 
 La vista en vivo del interruptor recibe del daemon las muestras del teclado según llegan (mira cada 20 ms), suaviza el dibujo con un filtro One Euro y lo ajusta a la profundidad real cuando el teclado pulsa; el teclado decide con las lecturas en bruto. Durante un mapa muestra `Waiting for the pad (paused during a map)`.
-<!-- src: /desktop/gui/src/main.rs#subscription, /desktop/gui/src/keys.rs -->
+<!-- src: /desktop/gui/src/subscriptions.rs#subscription, /desktop/gui/src/keys.rs -->
 
 ### Calibración
 
 La calibración se abre dentro de **Keys** (**Calibrate**, **Recalibrate** o `--page calibrate`) y **Back to Keys** la cierra. Mide las teclas en reposo y luego pide pulsar a fondo 5 veces Key 1, Key 2 (y Key 3 en teclados de tres teclas). Termina con `Calibration done` o `Calibration did not finish`, una frase que dice qué falló, y **Try again**. Consulta [Calibración de interruptores Hall Effect](../guides/calibrate-hall-effect.md).
-<!-- src: /desktop/gui/src/pages.rs#calibration, /desktop/gui/src/main.rs#Target::CALIBRATION -->
+<!-- src: /desktop/gui/src/pages.rs#calibration, /desktop/gui/src/nav.rs#Target::CALIBRATION -->
 
 ## Screen
 
@@ -171,7 +171,7 @@ Los tres interruptores de actualización automática vienen activados.
 | **Board test** | **Run the board test** (`RunBoardTest`); el arreglo **Set Key 1 = GPIO10, Key 2 = GPIO7** cuando los pines no son los de la placa base; la prueba de imán de Hall Effect; **Restart pad**. |
 | **Connection** | Solo valores medidos: el servicio de OPad, el teclado, osu! (tosu), **Pad ID**, **Board**, **Firmware** y **App to service** con **Measure**. En Linux, un aviso cuando tosu puede no tener permiso para leer la memoria de osu!. |
 | **Report** | **Save report…** y **Copy**: un archivo JSON con los datos de la aplicación, el sistema, el servicio, el teclado, la prueba de placa y los ajustes, y una vista previa de lo que contiene. |
-<!-- src: /desktop/gui/src/troubleshooting.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting.rs#view_input_tester, /desktop/gui/src/troubleshooting.rs#view_he_health, /desktop/gui/src/troubleshooting.rs#view_board_test, /desktop/gui/src/troubleshooting.rs#view_restart, /desktop/gui/src/troubleshooting.rs#view_connection, /desktop/gui/src/troubleshooting.rs#view_export_bundle, /desktop/gui/src/troubleshooting.rs#generate_diagnostic_bundle -->
+<!-- src: /desktop/gui/src/troubleshooting/mod.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting/mod.rs#view_input_tester, /desktop/gui/src/troubleshooting/mod.rs#view_he_health, /desktop/gui/src/troubleshooting/mod.rs#view_board_test, /desktop/gui/src/troubleshooting/mod.rs#view_restart, /desktop/gui/src/troubleshooting/mod.rs#view_connection, /desktop/gui/src/troubleshooting/mod.rs#view_export_bundle, /desktop/gui/src/troubleshooting/report.rs#generate_diagnostic_bundle -->
 
 ## Menú de la bandeja
 

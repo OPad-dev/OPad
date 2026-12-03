@@ -37,7 +37,7 @@ Primero, averigua en qué caso estás:
 opadctl doctor
 ```
 
-Muestra tu `ptrace_scope`, si tosu tiene la capacidad y el comando exacto que debes ejecutar. **Troubleshooting** → **Connection** en `opad-gui` dice lo mismo. <!-- src: /desktop/cli/src/doctor.rs#run_doctor, /desktop/gui/src/troubleshooting.rs#view_connection -->
+Muestra tu `ptrace_scope`, si tosu tiene la capacidad y el comando exacto que debes ejecutar. **Troubleshooting** → **Connection** en `opad-gui` dice lo mismo. <!-- src: /desktop/cli/src/doctor.rs#run_doctor, /desktop/gui/src/troubleshooting/mod.rs#view_connection -->
 
 ### Solución A: dar la capacidad a tosu (paquetes e instalaciones en `~/.local`)
 
@@ -85,7 +85,7 @@ El tosu que incluye OPad está recompilado para funcionar con glibc 2.28 o poste
 
 ### El daemon no encuentra el teclado o informa de `Permission denied`
 
-Tu usuario necesita la regla udev `70-opad.rules` para abrir el puerto serie del teclado (`/dev/ttyACM*`), su dispositivo USB y su dispositivo de entrada (que usa el probador de interruptores de la app). La regla también impide que ModemManager sondee el teclado. <!-- src: /packaging/linux/udev/70-opad.rules --> <!-- src: /desktop/gui/src/troubleshooting.rs#open_opad_evdev -->
+Tu usuario necesita la regla udev `70-opad.rules` para abrir el puerto serie del teclado (`/dev/ttyACM*`), su dispositivo USB y su dispositivo de entrada (que usa el probador de interruptores de la app). La regla también impide que ModemManager sondee el teclado. <!-- src: /packaging/linux/udev/70-opad.rules --> <!-- src: /desktop/gui/src/troubleshooting/key_source.rs#open_opad_evdevs -->
 
 1. Compruébala:
 

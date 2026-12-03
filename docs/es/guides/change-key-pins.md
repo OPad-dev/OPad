@@ -50,7 +50,7 @@ El teclado cambia a los pines nuevos en cuanto se sueltan las dos teclas y los g
 ## Comprueba que ha funcionado
 
 1. Ejecuta `opadctl status` y comprueba que **Key Pins** muestra tus GPIOs nuevos. <!-- src: /desktop/cli/src/status.rs#format_status -->
-2. Pulsa las dos teclas en un editor de texto, u obsérvalas en **Troubleshooting** → **Key test** en la app. <!-- src: /desktop/gui/src/troubleshooting.rs#view_input_tester -->
+2. Pulsa las dos teclas en un editor de texto, u obsérvalas en **Troubleshooting** → **Key test** en la app. <!-- src: /desktop/gui/src/troubleshooting/mod.rs#view_input_tester -->
 
 ## Si no ha funcionado
 

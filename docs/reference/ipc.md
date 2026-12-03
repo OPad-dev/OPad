@@ -53,7 +53,7 @@ It answers `HandshakeRejected { daemon_protocol, reason, daemon_version }` and c
 - `client_version` differs from the daemon's version. The GUI, daemon and CLI ship together, so this means the app was updated on disk while the old daemon still runs; the reason tells the user to restart `opad-daemon`.
 
 `daemon_version` is the daemon's own version, so a client of another version knows which side is older without reading `reason`; `opad_ipc::connect_and_handshake` turns it into `IpcError::VersionMismatch { client, daemon }`. A daemon from before the field leaves it out, and a client from before it ignores it, so `reason` keeps the wording `Version mismatch: this client is X but the running daemon is Y.` that those clients read.
-<!-- src: /desktop/daemon/src/ipc_handlers/connection.rs#handshake, /desktop/crates/opad-ipc/src/lib.rs#handshake_at, /desktop/gui/src/main.rs#version_mismatch -->
+<!-- src: /desktop/daemon/src/ipc_handlers/connection.rs#handshake, /desktop/crates/opad-ipc/src/lib.rs#handshake_at, /desktop/gui/src/daemon.rs#version_mismatch -->
 
 Every request except `Shutdown` comes after a successful handshake, so a client only ever talks to a daemon of its own version. Requests added after IPC v1 shipped came without a version bump for that reason, and clients have no fallback for a daemon that does not know one: a connection that closes instead of answering is an error.
 <!-- src: /desktop/daemon/src/ipc_handlers/connection.rs#refuse_before_handshake, /desktop/crates/opad-ipc/src/lib.rs#subscribe -->
@@ -131,7 +131,7 @@ If a connection that paused the pad for a flash closes without handing it back, 
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Shutdown, /desktop/daemon/src/ipc_handlers/connection.rs#refuse_before_handshake, /desktop/daemon/src/shutdown.rs, /desktop/daemon/src/main.rs#main -->
 
 SIGTERM and SIGINT (and Ctrl+C or a closed console on Windows) stop the daemon the same way. `opad-gui` restarts the daemon after an app update with `opad_ipc::request_shutdown`: it sends `Shutdown`, waits up to 15 s for the daemon to stop answering, and kills only a daemon that did not take the request (`pkill -U <uid>` on Linux, `taskkill /F` for this user on Windows). Under the Linux user service it restarts the unit, whose stop is a SIGTERM.
-<!-- src: /desktop/crates/opad-ipc/src/lib.rs#request_shutdown_at, /desktop/gui/src/main.rs#restart_daemon_process, /desktop/gui/src/platform_linux.rs#restart_daemon, /desktop/gui/src/platform_windows.rs#restart_daemon -->
+<!-- src: /desktop/crates/opad-ipc/src/lib.rs#request_shutdown_at, /desktop/gui/src/daemon.rs#restart_daemon_process, /desktop/gui/src/platform_linux.rs#restart_daemon, /desktop/gui/src/platform_windows.rs#restart_daemon -->
 
 ### Hall Effect
 
@@ -187,4 +187,4 @@ SIGTERM and SIGINT (and Ctrl+C or a closed console on Windows) stop the daemon t
 <!-- src: /desktop/crates/opad-ipc/src/lib.rs#IpcRequest::Subscribe, /desktop/crates/opad-ipc/src/lib.rs#can_be_watched, /desktop/daemon/src/ipc_handlers/connection.rs#serve_connection, /desktop/daemon/src/ipc_handlers/connection.rs#ActiveWatch -->
 
 `opad-gui` subscribes to what its open page shows ([opad-gui](../develop/desktop/gui.md#update-loop-and-the-feed)); `opadctl` asks request by request.
-<!-- src: /desktop/gui/src/main.rs#watches, /desktop/cli/src/main.rs#run -->
+<!-- src: /desktop/gui/src/subscriptions.rs#watches, /desktop/cli/src/main.rs#run -->

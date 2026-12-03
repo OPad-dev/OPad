@@ -37,7 +37,7 @@ First, find out which case you are in:
 opadctl doctor
 ```
 
-It prints your `ptrace_scope`, whether tosu has the capability, and the exact command to run. **Troubleshooting** → **Connection** in `opad-gui` says the same. <!-- src: /desktop/cli/src/doctor.rs#run_doctor, /desktop/gui/src/troubleshooting.rs#view_connection -->
+It prints your `ptrace_scope`, whether tosu has the capability, and the exact command to run. **Troubleshooting** → **Connection** in `opad-gui` says the same. <!-- src: /desktop/cli/src/doctor.rs#run_doctor, /desktop/gui/src/troubleshooting/mod.rs#view_connection -->
 
 ### Fix A: give tosu the capability (packages and `~/.local` installs)
 
@@ -85,7 +85,7 @@ The tosu that OPad bundles is rebuilt to run on glibc 2.28 and newer, so it star
 
 ### The daemon does not find the pad, or reports `Permission denied`
 
-Your user needs the udev rule `70-opad.rules` to open the pad's serial port (`/dev/ttyACM*`), its USB device and its input device (used by the app's switch tester). The rule also stops ModemManager probing the pad. <!-- src: /packaging/linux/udev/70-opad.rules --> <!-- src: /desktop/gui/src/troubleshooting.rs#open_opad_evdev -->
+Your user needs the udev rule `70-opad.rules` to open the pad's serial port (`/dev/ttyACM*`), its USB device and its input device (used by the app's switch tester). The rule also stops ModemManager probing the pad. <!-- src: /packaging/linux/udev/70-opad.rules --> <!-- src: /desktop/gui/src/troubleshooting/key_source.rs#open_opad_evdevs -->
 
 1. Check it:
 

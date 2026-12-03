@@ -56,4 +56,4 @@ The firmware reads which module is fitted from the module ID line. A turned-over
    ```
 
    It checks the module ID, cable direction, key lines and connector shorts, and on an HE V3 module the ADC and sensors. Add `--magnet` to then watch the HE sensors live while you hold a magnet over each key, or `--fix-pins` if an MX module's keys are still set to the hand-wired defaults (GPIO14 / GPIO9): it moves them to GPIO10 / GPIO7 and tests again.
-4. To see each press and any switch bounce, open **Troubleshooting** → **Key test** in `opad-gui`. <!-- src: /desktop/gui/src/troubleshooting.rs#view_input_tester -->
+4. To see each press and any switch bounce, open **Troubleshooting** → **Key test** in `opad-gui`. <!-- src: /desktop/gui/src/troubleshooting/mod.rs#view_input_tester -->

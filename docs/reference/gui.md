@@ -12,12 +12,12 @@ sidebar:
 |---|---|
 | `--tray` | Start hidden in the tray. |
 | `--page <name>`, `-p <name>` | Open on a page or one of its tabs (tokens below, case-insensitive). A second launch hands the page to the running instance instead of starting another. |
-<!-- src: /desktop/gui/src/main.rs#parse_page_arg, /desktop/gui/src/main.rs#main, /desktop/gui/src/single_instance.rs -->
+<!-- src: /desktop/gui/src/nav.rs#parse_page_arg, /desktop/gui/src/main.rs#main, /desktop/gui/src/single_instance.rs -->
 
 ## Pages
 
 The sidebar has eight pages in three groups, always the same ones. A page that needs a pad says so instead of disappearing.
-<!-- src: /desktop/gui/src/main.rs#Page::GROUPS, /desktop/gui/src/widgets.rs#pad_section -->
+<!-- src: /desktop/gui/src/nav.rs#Page::GROUPS, /desktop/gui/src/widgets.rs#pad_section -->
 
 | Group | Page | `--page` tokens | Content |
 |---|---|---|---|
@@ -29,7 +29,7 @@ The sidebar has eight pages in three groups, always the same ones. A page that n
 | Your pad | **Pad** | `pad`, `device` | Pad details, counters, backup. |
 | App | **Settings** | `settings`; tabs `general`, `updates`, `osu` / `tosu`, `about` / `license` / `licenses` | The app on this computer. |
 | App | **Troubleshooting** | `troubleshooting`, `diagnostics`; tabs `logs` / `monitor`, `key-test` / `test` / `testing`, `board-test`, `connection`, `report` | Logs, tests and a report to send. |
-<!-- src: /desktop/gui/src/main.rs#Target::TOKENS, /desktop/gui/src/main.rs#Page::GROUPS -->
+<!-- src: /desktop/gui/src/nav.rs#Target::TOKENS, /desktop/gui/src/nav.rs#Page::GROUPS -->
 
 Below the pages, the sidebar shows **Pad** `connected` or `offline` (opens **Pad**), **Daemon** `running` or `offline` (opens **Troubleshooting**, **Connection**) and **tosu** `connected` or `offline` (opens **Settings**, **osu! connection**).
 <!-- src: /desktop/gui/src/main.rs#view -->
@@ -41,10 +41,10 @@ Below the pages, the sidebar shows **Pad** `connected` or `offline` (opens **Pad
 | **Keys**, **Screen** | One bar at the bottom of both pages: `Unsaved changes`, **Revert**, **Save to pad**. It reads `Everything is saved on the pad.` when nothing is pending and `Connect your pad to change its settings.` without a pad. Leaving these two pages with unsaved changes asks **Stay**, **Discard** or **Save to pad**. |
 | **Settings** | Each control applies at once; there is no save button. |
 | **Designer** | **Apply to pad**, per screen. |
-<!-- src: /desktop/gui/src/widgets.rs#save_bar, /desktop/gui/src/main.rs#go, /desktop/gui/src/main.rs#pad_dirty -->
+<!-- src: /desktop/gui/src/widgets.rs#save_bar, /desktop/gui/src/main.rs#go, /desktop/gui/src/pad_form.rs#pad_dirty -->
 
 The result of an action shows as a notice in a corner of the window. Up to three show at once; a notice stays 4 s, a failure 8 s, and longer while the pointer is over it. The full text of a failure also goes to **Troubleshooting**, **Logs**.
-<!-- src: /desktop/gui/src/main.rs#Tone::stays, /desktop/gui/src/main.rs#MAX_NOTICES, /desktop/gui/src/main.rs#fail -->
+<!-- src: /desktop/gui/src/notices.rs#Tone::stays, /desktop/gui/src/notices.rs#MAX_NOTICES, /desktop/gui/src/notices.rs#fail -->
 
 A banner stays at the top of the window only while something needs an answer: the OPad service is not running (**Start it**), storage failed, the pad and the app need different versions, a new pad wants the counts of the old one, the pad was set up on another computer (**Use it here**, **Not now**), or an update waits for a restart.
 <!-- src: /desktop/gui/src/main.rs#view -->
@@ -77,7 +77,7 @@ Tap rate is in **KPM** (keys per minute, not the map's BPM).
 | **Key feel** | Hall Effect pads | The live switch view and the settings below. Says `The keys are not calibrated` with **Calibrate** until they are. |
 | **Wiring** | Hand-wired pads (no module), or firmware that does not report the module | **KEY 1 PIN**, **KEY 2 PIN** with **Auto-detect**: the allowed header pins, minus the other key's pin. |
 | **Advanced** | Always, folded (**Show** / **Hide**) | Hall Effect pads: the fine settings below. Other pads: **SWITCH BOUNCE FILTER**, `0.5`–`20.0` ms in `0.5` ms steps. |
-<!-- src: /desktop/gui/src/keys.rs#view, /desktop/gui/src/keys.rs#bindings, /desktop/gui/src/keys.rs#wiring, /desktop/gui/src/keys.rs#advanced, /desktop/gui/src/main.rs#captured_letter, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
+<!-- src: /desktop/gui/src/keys.rs#view, /desktop/gui/src/keys.rs#bindings, /desktop/gui/src/keys.rs#wiring, /desktop/gui/src/keys.rs#advanced, /desktop/gui/src/pad_form.rs#captured_letter, /desktop/crates/opad-model/src/device.rs#key_pins_configurable -->
 
 Every Hall Effect setting is a percentage of the key's calibrated magnetic span, in `0.5` % slider steps.
 <!-- src: /desktop/gui/src/keys.rs#setting -->
@@ -98,12 +98,12 @@ Every Hall Effect setting is a percentage of the key's calibrated magnetic span,
 <!-- src: /desktop/gui/src/keys.rs#key_controls, /desktop/gui/src/keys.rs#key_advanced, /desktop/gui/src/keys.rs#min_actuation -->
 
 The live switch view is sent the pad's samples by the daemon as they arrive (it looks every 20 ms), smooths the drawing with a One Euro filter and snaps it to the real depth when the pad presses; the pad itself decides on raw readings. It shows `Waiting for the pad (paused during a map)` during a map.
-<!-- src: /desktop/gui/src/main.rs#subscription, /desktop/gui/src/keys.rs -->
+<!-- src: /desktop/gui/src/subscriptions.rs#subscription, /desktop/gui/src/keys.rs -->
 
 ### Calibration
 
 Calibration opens inside **Keys** (**Calibrate**, **Recalibrate**, or `--page calibrate`) and **Back to Keys** leaves it. It measures the keys at rest, then asks for Key 1, Key 2 (and Key 3 on three-key pads) to be pressed all the way down 5 times each. It ends with `Calibration done` or `Calibration did not finish`, a sentence saying what went wrong, and **Try again**. See [Calibrating Hall Effect](../guides/calibrate-hall-effect.md).
-<!-- src: /desktop/gui/src/pages.rs#calibration, /desktop/gui/src/main.rs#Target::CALIBRATION -->
+<!-- src: /desktop/gui/src/pages.rs#calibration, /desktop/gui/src/nav.rs#Target::CALIBRATION -->
 
 ## Screen
 
@@ -171,7 +171,7 @@ All three automatic-update switches are on by default.
 | **Board test** | **Run the board test** (`RunBoardTest`); a **Set Key 1 = GPIO10, Key 2 = GPIO7** fix when the pins are wrong for the carrier; the Hall Effect magnet test; **Restart pad**. |
 | **Connection** | Measured values only: the OPad service, the pad, osu! (tosu), **Pad ID**, **Board**, **Firmware**, and **App to service** with **Measure**. On Linux, a warning when tosu may not be allowed to read osu!'s memory. |
 | **Report** | **Save report…** and **Copy**: one JSON file with the app, OS, service, pad, board test and settings details, and a preview of what is in it. |
-<!-- src: /desktop/gui/src/troubleshooting.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting.rs#view_input_tester, /desktop/gui/src/troubleshooting.rs#view_he_health, /desktop/gui/src/troubleshooting.rs#view_board_test, /desktop/gui/src/troubleshooting.rs#view_restart, /desktop/gui/src/troubleshooting.rs#view_connection, /desktop/gui/src/troubleshooting.rs#view_export_bundle, /desktop/gui/src/troubleshooting.rs#generate_diagnostic_bundle -->
+<!-- src: /desktop/gui/src/troubleshooting/mod.rs#Tab, /desktop/gui/src/pages.rs#logs, /desktop/gui/src/troubleshooting/mod.rs#view_input_tester, /desktop/gui/src/troubleshooting/mod.rs#view_he_health, /desktop/gui/src/troubleshooting/mod.rs#view_board_test, /desktop/gui/src/troubleshooting/mod.rs#view_restart, /desktop/gui/src/troubleshooting/mod.rs#view_connection, /desktop/gui/src/troubleshooting/mod.rs#view_export_bundle, /desktop/gui/src/troubleshooting/report.rs#generate_diagnostic_bundle -->
 
 ## Tray Menu
 

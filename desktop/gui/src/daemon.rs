@@ -22,7 +22,7 @@ pub(crate) fn find_sibling_executable(stem: &str) -> std::path::PathBuf {
 /// because they differ. The text is this app's own `IpcError::VersionMismatch`
 /// (opad-ipc, from the answer's `daemon_version`), or, from a daemon of the
 /// release before that field, its own `reason` in the same words
-/// (opad-daemon ipc_handlers.rs).
+/// (opad-daemon ipc_handlers/connection.rs).
 pub(crate) fn version_mismatch(error: &str) -> Option<(String, String)> {
     let rest = error.split("Version mismatch: this client is ").nth(1)?;
     let (client, rest) = rest.split_once(" but the running daemon is ")?;
