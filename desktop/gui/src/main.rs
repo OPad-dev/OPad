@@ -689,6 +689,13 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            m @ (Message::StartCalibration
+            | Message::StartCalibrationDone(..)
+            | Message::CancelCalibration
+            | Message::CancelCalibrationDone(..)
+            | Message::PollCalibration
+            | Message::CalibrationProgress(..)
+            | Message::CloseCalibration) => return self.update_calibration(m),
             m @ (Message::CaptureKey(..)
             | Message::CancelCapture
             | Message::CaptureKeyPressed(..)
@@ -871,55 +878,7 @@ impl App {
             Message::TapStats(result) => self.stats.received(result),
             Message::SetTapPeriod(days) => return self.stats.set_period(days),
             Message::TapPeriodSet(result) => self.stats.period_set(result),
-            Message::StartCalibration => {
-                let epoch = self.cal.start();
-                return Task::perform(
-                    ipc::request(IpcRequest::StartHeCalibration),
-                    move |response| Message::StartCalibrationDone(epoch, response),
-                );
-            }
-            Message::StartCalibrationDone(epoch, res) => {
-                let ok = matches!(res, Ok(IpcResponse::HeCalibrationStarted));
-                if self.cal.started(epoch, ok) && !ok {
-                    self.calibration_failed(
-                        "The calibration did not start. Check the pad's USB cable and try again.",
-                        res,
-                    );
-                }
-            }
-            Message::CancelCalibration => {
-                let epoch = self.cal.cancel();
-                return Task::perform(
-                    ipc::request(IpcRequest::CancelHeCalibration),
-                    move |response| Message::CancelCalibrationDone(epoch, response),
-                );
-            }
-            Message::CancelCalibrationDone(epoch, res) => {
-                let ok = matches!(res, Ok(IpcResponse::HeCalibrationCancelled));
-                if self.cal.cancelled(epoch, ok) && !ok {
-                    self.calibration_failed(
-                        "The calibration could not be cancelled. Try again.",
-                        res,
-                    );
-                }
-            }
             Message::Keys(msg) => return keys::update(self, msg),
-            Message::PollCalibration => {
-                if !self.device_connected {
-                    self.cal.pad_missing();
-                    return Task::none();
-                }
-                let epoch = self.cal.epoch();
-                return Task::perform(
-                    ipc::request(IpcRequest::GetHeCalibrationProgress),
-                    move |response| Message::CalibrationProgress(epoch, response),
-                );
-            }
-            Message::CalibrationProgress(epoch, res) => {
-                if let Ok(IpcResponse::HeCalibrationProgress(progress)) = res {
-                    self.cal.progress_arrived(epoch, progress);
-                }
-            }
             Message::StartDaemon => {
                 self.notify(Tone::Info, "Starting the OPad service…");
                 self.log_event(
@@ -1242,10 +1201,6 @@ impl App {
                 Err(e) if e.is_empty() => {}
                 Err(e) => self.fail("The report could not be saved.", e),
             },
-            Message::CloseCalibration => {
-                self.cal.close();
-                return self.poll();
-            }
             Message::TogglePadDetails => self.pad_details = !self.pad_details,
             Message::Sync => {
                 return act(Action::Sync, IpcRequest::ForceSync);
@@ -2048,22 +2003,6 @@ impl App {
         }
     }
 
-    /// A calibration request that did not work: the sentence on the
-    /// calibration page, the answer in Logs
-    fn calibration_failed(&mut self, text: &str, answer: Result<IpcResponse, String>) {
-        let raw = match answer {
-            Ok(IpcResponse::Error(e)) | Err(e) => e,
-            Ok(other) => format!("Unexpected answer: {other:?}"),
-        };
-        self.log_event(
-            LogSource::Program,
-            LogLevel::Error,
-            "gui",
-            format!("{text} ({raw})"),
-        );
-        self.cal.failed(text, &raw);
-    }
-
     /// Show the page and tab `target` names
     fn show(&mut self, target: Target) {
         self.page = target.page;
@@ -2286,7 +2225,7 @@ mod tests {
         // dialogs (dialogs.rs, from `modal_box` on)
         let source = include_str!("main.rs");
         let start = source.find("fn view(&self, _window").unwrap();
-        let end = start + source[start..].find("fn calibration_failed(").unwrap();
+        let end = start + source[start..].find("fn show(&mut self").unwrap();
         let dialogs = include_str!("dialogs.rs");
         let dialogs_start = dialogs.find("fn modal_box(").unwrap();
         let dialogs_end = dialogs.find("#[cfg(test)]").unwrap();

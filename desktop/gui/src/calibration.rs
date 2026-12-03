@@ -1,6 +1,7 @@
 //! The Hall Effect calibration panel on Keys: whether it is open, and where
 //! the calibration it shows is (D4-31)
 
+use crate::*;
 use opad_model::HeCalibrationProgress;
 
 #[derive(Debug, Default)]
@@ -205,6 +206,87 @@ impl Calibration {
             CalView::Open(panel) => panel,
             CalView::Closed => unreachable!("opened above"),
         }
+    }
+}
+
+impl App {
+    /// A calibration request that did not work: the sentence on the
+    /// calibration page, the answer in Logs
+    pub(crate) fn calibration_failed(&mut self, text: &str, answer: Result<IpcResponse, String>) {
+        let raw = match answer {
+            Ok(IpcResponse::Error(e)) | Err(e) => e,
+            Ok(other) => format!("Unexpected answer: {other:?}"),
+        };
+        self.log_event(
+            LogSource::Program,
+            LogLevel::Error,
+            "gui",
+            format!("{text} ({raw})"),
+        );
+        self.cal.failed(text, &raw);
+    }
+}
+
+impl App {
+    /// The Hall Effect calibration panel: start, cancel, progress, close
+    pub(crate) fn update_calibration(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::StartCalibration => {
+                let epoch = self.cal.start();
+                return Task::perform(
+                    ipc::request(IpcRequest::StartHeCalibration),
+                    move |response| Message::StartCalibrationDone(epoch, response),
+                );
+            }
+            Message::StartCalibrationDone(epoch, res) => {
+                let ok = matches!(res, Ok(IpcResponse::HeCalibrationStarted));
+                if self.cal.started(epoch, ok) && !ok {
+                    self.calibration_failed(
+                        "The calibration did not start. Check the pad's USB cable and try again.",
+                        res,
+                    );
+                }
+            }
+            Message::CancelCalibration => {
+                let epoch = self.cal.cancel();
+                return Task::perform(
+                    ipc::request(IpcRequest::CancelHeCalibration),
+                    move |response| Message::CancelCalibrationDone(epoch, response),
+                );
+            }
+            Message::CancelCalibrationDone(epoch, res) => {
+                let ok = matches!(res, Ok(IpcResponse::HeCalibrationCancelled));
+                if self.cal.cancelled(epoch, ok) && !ok {
+                    self.calibration_failed(
+                        "The calibration could not be cancelled. Try again.",
+                        res,
+                    );
+                }
+            }
+            Message::PollCalibration => {
+                if !self.device_connected {
+                    self.cal.pad_missing();
+                    return Task::none();
+                }
+                let epoch = self.cal.epoch();
+                return Task::perform(
+                    ipc::request(IpcRequest::GetHeCalibrationProgress),
+                    move |response| Message::CalibrationProgress(epoch, response),
+                );
+            }
+            Message::CalibrationProgress(
+                epoch,
+                Ok(IpcResponse::HeCalibrationProgress(progress)),
+            ) => {
+                self.cal.progress_arrived(epoch, progress);
+            }
+            Message::CloseCalibration => {
+                self.cal.close();
+                return self.poll();
+            }
+            _ => {}
+        }
+        Task::none()
     }
 }
 
