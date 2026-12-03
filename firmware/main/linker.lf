@@ -11,6 +11,9 @@ entries:
     # key's engine and reports key changes itself (he_backend.c on_spi_frame,
     # publish, process_frame: IRAM_ATTR)
     he_rt (noflash)
+    # The decisions between readings and reported keys (input/key_engine.h),
+    # stepped by process_frame
+    key_engine (noflash)
     he_spi_source:sampler_task (noflash)
     he_spi_frame (noflash)
 

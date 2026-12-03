@@ -38,7 +38,7 @@ For HE and unsupported modules the keypad is disabled before its ISR is armed (`
 
 ## Hall Effect Input (`he_backend.c`)
 
-[/firmware/main/input/he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) feeds every frame through one step, `process_frame()`: each key's reading (mirrored for a reversed magnet, below), health bookkeeping, `he_rt_step()` per key, and `key_event_press_accepted()` on a down event. Design record: [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md); concepts: [Hall Effect and Rapid Trigger](../../explanation/hall-effect.md).
+[/firmware/main/input/he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) feeds every frame through one step, `process_frame()`: each key's reading (mirrored for a reversed magnet, below), frame statistics, then the key engine (`key_engine_he_frame()` in [/firmware/main/input/key_engine.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_engine.c), pure C, host-tested by `test_key_engine`: health gate, `he_rt_step()` per key, logical state and edge time), then `key_event_press_accepted()` for each down event it returns. Design record: [/docs/specs/v2-hall-effect-decisions.md](../../specs/v2-hall-effect-decisions.md); concepts: [Hall Effect and Rapid Trigger](../../explanation/hall-effect.md).
 
 | | The ADS7028 module (`he_spi_source.c`) |
 |---|---|---|

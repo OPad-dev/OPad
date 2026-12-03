@@ -25,16 +25,16 @@ No compila el firmware, no regenera el protobuf ni ejecuta las comprobaciones de
 
 ## Pruebas de anfitrión del firmware
 
-La lógica del firmware que no depende del hardware es C puro, compilado con el `gcc -Wall -Wextra -Werror` del anfitrión y ejecutado directamente, así que se puede probar sin teclado ni ESP-IDF. `run_tests.sh` compila y ejecuta **36** programas de prueba (`test_config` dos veces, una con `-DCONFIG_OPAD_BENCH_DEBUG_GPIO=1`):
+La lógica del firmware que no depende del hardware es C puro, compilado con el `gcc -Wall -Wextra -Werror` del anfitrión y ejecutado directamente, así que se puede probar sin teclado ni ESP-IDF. `run_tests.sh` compila y ejecuta **37** programas de prueba (`test_config` dos veces, una con `-DCONFIG_OPAD_BENCH_DEBUG_GPIO=1`):
 
 | Área | Pruebas |
 |---|---|
-| Teclas y módulos | `test_debounce`, `test_press_log`, `test_keypad_staged`, `test_game_keys`, `test_module_id`, `test_module_watch` |
+| Teclas y módulos | `test_debounce`, `test_key_engine`, `test_press_log`, `test_keypad_staged`, `test_game_keys`, `test_module_id`, `test_module_watch` |
 | Hall Effect y ADS7028 | `test_he_rt`, `test_he_health`, `test_he_cal`, `test_he_cal_capture`, `test_he_cal_button`, `test_he_cal_runner`, `test_he_cal_sampling`, `test_he_cal_storage`, `test_he_cal_engine`, `test_he_cal_touch_guard`, `test_he_cal_barrier`, `test_ads7028`, `test_he_spi_frame` |
 | Tacto y USB | `test_gesture`, `test_swipe_labels`, `test_touch_fsm`, `test_usb_hid`, `test_usb_report_barrier` |
 | Almacenamiento, configuración, protocolo, diagnósticos | `test_counters`, `test_counters_store`, `test_config`, `test_config_merge`, `test_owner`, `test_nvs_ns`, `test_frame_parser`, `test_ota_usb`, `test_ota_trial`, `test_asset_pack`, `test_diag` |
 
-Algunas pruebas enlazan pequeños stubs de las API de ESP-IDF (`cal_stubs/`, `barrier_stubs/`, `nvs_stubs/` en [firmware/test/host](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host)). La lógica nueva del firmware que se pueda escribir sin llamadas al hardware va en un archivo de C puro con su prueba aquí; una prueba nueva se añade a `run_tests.sh` y a sus contadores `[n/36]`.
+Algunas pruebas enlazan pequeños stubs de las API de ESP-IDF (`cal_stubs/`, `barrier_stubs/`, `nvs_stubs/` en [firmware/test/host](https://github.com/OPad-dev/OPad/tree/main/firmware/test/host)). La lógica nueva del firmware que se pueda escribir sin llamadas al hardware va en un archivo de C puro con su prueba aquí; una prueba nueva se añade a `run_tests.sh` y a sus contadores `[n/37]`.
 
 ## Trabajos de CI
 

@@ -39,6 +39,7 @@
 #include "input/he_health.h"
 #include "input/he_debug.h"
 #include "input/key_event.h"
+#include "input/key_engine.h"
 #include "usb/usb_report_barrier.h"
 #include "esp_attr.h"
 #include "esp_cpu.h"
@@ -99,11 +100,10 @@ static TaskHandle_t s_task;
 static volatile bool s_running;
 
 // Shared by the sampler task and he_task (and set_params). Only
-// copies and he_rt calls happen under it.
+// copies and key engine calls happen under it.
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-static he_rt_key_t s_keys[HE_KEYS_MAX];
-static bool s_down[HE_KEYS_MAX];
-static int64_t s_edge_us[HE_KEYS_MAX];  // frame time of the last change
+// Each key's thresholds, logical state and edge time (input/key_engine.h)
+static key_engine_he_t s_keys;
 static he_health_t s_health;
 static he_backend_stats_t s_stats = {.raw = {-1, -1, -1}};
 // Keys whose readings are mirrored (he_params.h, magnet polarity)
@@ -132,7 +132,6 @@ static void publish(void);
 // when a key changed (the caller publishes).
 static bool IRAM_ATTR process_frame(const he_frame_t *f, int64_t now)
 {
-    bool changed = false;
     int32_t seen[HE_KEYS_MAX];  // as the engine sees them: mirrored where the magnet is
     portENTER_CRITICAL_SAFE(&s_lock);
     if (s_stats.frames > 0) {
@@ -165,32 +164,34 @@ static bool IRAM_ATTR process_frame(const he_frame_t *f, int64_t now)
     }
     he_debug_isr_frame(seen);  // no-op outside the debug build
     for (int k = 0; k < HE_KEYS_MAX; k++) {
-        if (seen[k] < 0) {
-            continue;
+        if (seen[k] >= 0) {
+            s_stats.raw[k] = seen[k];
         }
-        he_health_record_valid(&s_health, k, now);
-        s_stats.raw[k] = seen[k];
-        if (he_health_is_key_faulted(&s_health, k)) {
+    }
+#ifdef CONFIG_OPAD_HE_DEBUG
+    he_rt_state_t from[HE_KEYS_MAX];
+    for (int k = 0; k < HE_KEYS_MAX; k++) {
+        from[k] = s_keys.rt[k].state;
+    }
+#endif
+    // Health gate, decision, logical state and edge time (input/key_engine.h)
+    key_step_t step;
+    key_engine_he_frame(&s_keys, &s_health, seen, HE_KEYS_MAX, now, &step);
+    for (int k = 0; k < HE_KEYS_MAX; k++) {
+        if (!(step.changed & (1u << k))) {
             continue;
         }
 #ifdef CONFIG_OPAD_HE_DEBUG
-        he_rt_state_t from = s_keys[k].state;
+        he_debug_isr_edge((uint8_t)k, s_keys.down[k] ? HE_RT_DOWN : HE_RT_UP, from[k], s_keys.rt[k].state,
+                          s_keys.rt[k].extreme, seen[k], now);
 #endif
-        he_rt_event_t ev = he_rt_step(&s_keys[k], seen[k]);
-        if (ev != HE_RT_NONE) {
-#ifdef CONFIG_OPAD_HE_DEBUG
-            he_debug_isr_edge((uint8_t)k, ev, from, s_keys[k].state, s_keys[k].extreme, seen[k], now);
-#endif
-            s_down[k] = ev == HE_RT_DOWN;
-            s_edge_us[k] = now;
-            changed = true;
-            if (ev == HE_RT_DOWN) {
-                key_event_press_accepted((uint8_t)k, now);
-            }
+        // Counting rule: only accepted key-downs are counted, at the frame time
+        if (step.pressed & (1u << k)) {
+            key_event_press_accepted((uint8_t)k, now);
         }
     }
     portEXIT_CRITICAL_SAFE(&s_lock);
-    return changed;
+    return step.changed != 0;
 }
 
 // From the sampler task, every HE_SPI_FRAME_US. A key change is reported
@@ -230,10 +231,7 @@ static void resync_health(int64_t now)
 
 static void fault_key_locked(int k, int64_t now)
 {
-    if (he_rt_fault(&s_keys[k]) == HE_RT_UP) {
-        s_down[k] = false;
-        s_edge_us[k] = now;
-    }
+    key_engine_he_fault(&s_keys, (uint8_t)k, now);
 }
 
 // What key_event_report was last told, per key. Two tasks publish: the
@@ -252,8 +250,8 @@ static void IRAM_ATTR publish(void)
     xSemaphoreTake(s_publish_mutex, portMAX_DELAY);
     for (int k = 0; k < HE_KEYS_MAX; k++) {
         portENTER_CRITICAL(&s_lock);
-        bool down = s_down[k];
-        int64_t edge_us = s_edge_us[k];
+        bool down = s_keys.down[k];
+        int64_t edge_us = s_keys.edge_us[k];
         portEXIT_CRITICAL(&s_lock);
         if (down != s_reported[k]) {
             s_reported[k] = down;
@@ -421,7 +419,7 @@ esp_err_t he_backend_start(void)
     for (int k = 0; k < HE_KEYS_MAX; k++) {
         he_rt_params_t p;
         build_params(k, &cal[k], locked, &p, &s_mirror[k]);
-        he_rt_init(&s_keys[k], &p);
+        he_rt_init(&s_keys.rt[k], &p);
     }
     s_probe_ack = xSemaphoreCreateBinaryStatic(&s_probe_ack_buf);
     s_running = true;
@@ -518,7 +516,7 @@ esp_err_t he_backend_start_calibration(void)
     int64_t now = esp_timer_get_time();
     portENTER_CRITICAL(&s_lock);
     for (int k = 0; k < HE_KEYS_MAX; k++) {
-        he_rt_set_params(&s_keys[k], &HE_PARAMS_NEVER, INT32_MAX);
+        he_rt_set_params(&s_keys.rt[k], &HE_PARAMS_NEVER, INT32_MAX);
         fault_key_locked(k, now);
     }
     portEXIT_CRITICAL(&s_lock);
@@ -610,7 +608,7 @@ static void set_params(uint8_t key_index, const he_rt_params_t *p)
     // No reading yet: treat the key as deep. This reading can predate a fault;
     // he_rt_set_params preserves need_release until a fresh he_rt_step.
     int32_t raw = s_stats.raw[key_index] >= 0 ? s_stats.raw[key_index] : INT32_MAX;
-    he_rt_set_params(&s_keys[key_index], p, raw);
+    he_rt_set_params(&s_keys.rt[key_index], p, raw);
     portEXIT_CRITICAL(&s_lock);
     he_debug_params(key_index, p);
 }
@@ -619,7 +617,7 @@ static void set_params(uint8_t key_index, const he_rt_params_t *p)
 void he_backend_debug_params(uint8_t key_index, he_rt_params_t *out)
 {
     portENTER_CRITICAL(&s_lock);
-    *out = s_keys[key_index < HE_KEYS_MAX ? key_index : 0].p;
+    *out = s_keys.rt[key_index < HE_KEYS_MAX ? key_index : 0].p;
     portEXIT_CRITICAL(&s_lock);
 }
 #endif

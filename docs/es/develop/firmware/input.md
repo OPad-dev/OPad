@@ -38,7 +38,7 @@ En los módulos HE y en los no soportados, el teclado se desactiva antes de arma
 
 ## Entrada Hall Effect (`he_backend.c`)
 
-[/firmware/main/input/he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) pasa cada trama por un único paso, `process_frame()`: la lectura de cada tecla (reflejada si el imán está al revés, más abajo), el control de salud, `he_rt_step()` por tecla y `key_event_press_accepted()` en un evento de bajada. Registro de decisiones de diseño: [/docs/specs/v2-hall-effect-decisions.md](../../../specs/v2-hall-effect-decisions.md); conceptos: [Hall Effect y Rapid Trigger](../../explanation/hall-effect.md).
+[/firmware/main/input/he_backend.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/he_backend.c) pasa cada trama por un único paso, `process_frame()`: la lectura de cada tecla (reflejada si el imán está al revés, más abajo), estadísticas de la trama, luego el motor de teclas (`key_engine_he_frame()` en [/firmware/main/input/key_engine.c](https://github.com/OPad-dev/OPad/blob/main/firmware/main/input/key_engine.c), C puro, probado en el host con `test_key_engine`: filtro de salud, `he_rt_step()` por tecla, estado lógico y hora del flanco) y después `key_event_press_accepted()` por cada bajada que devuelve. Registro de decisiones de diseño: [/docs/specs/v2-hall-effect-decisions.md](../../../specs/v2-hall-effect-decisions.md); conceptos: [Hall Effect y Rapid Trigger](../../explanation/hall-effect.md).
 
 | | El módulo con ADS7028 (`he_spi_source.c`) |
 |---|---|---|
