@@ -858,26 +858,22 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 /// What a key sends, as it is shown on its tile
-fn binding(app: &App, key: u8) -> &str {
-    match key {
-        1 => &app.k1_input,
-        2 => &app.k2_input,
-        _ => &app.k3_input,
-    }
+fn binding(app: &App, key: u8) -> String {
+    app.form.letter(key)
 }
 
 /// Each key's letter, changed by clicking the tile and pressing the letter
 fn bindings(app: &App) -> Element<'_, Message> {
     let three = key_count(app) >= 3;
     let tile = |key: u8| {
-        let capturing = app.capturing_key == Some(key);
+        let capturing = app.form.capturing == Some(key);
         let letter = binding(app, key);
         let face = if capturing {
             text("Press a letter").size(13)
         } else if letter.is_empty() {
             text("-").size(30).font(theme::FONT_BOLD)
         } else {
-            text(letter).size(30).font(theme::FONT_BOLD)
+            text(letter.clone()).size(30).font(theme::FONT_BOLD)
         };
         let mut col = column![
             caption(TITLES[key as usize - 1].to_uppercase()),
@@ -920,18 +916,18 @@ fn bindings(app: &App) -> Element<'_, Message> {
     }
     let mut col = column![
         tiles,
-        match app.capture_hint {
+        match app.form.capture_hint {
             Some(hint) => Element::from(text(hint).size(13).color(theme::YELLOW)),
-            None if app.capturing_key.is_some() =>
+            None if app.form.capturing.is_some() =>
                 help("Press the letter on your keyboard. Esc keeps the one it has."),
             None => help("Click a key, then press the letter it should send."),
         },
     ]
     .spacing(12);
     if three {
-        let game = |key: u8| app.game_keys & (1 << (key - 1)) != 0;
+        let game = |key: u8| app.form.draft.game_keys & (1 << (key - 1)) != 0;
         // osu!standard plays with two keys: with two ticked, the third is off
-        let full = app.game_keys.count_ones() >= 2;
+        let full = app.form.draft.game_keys.count_ones() >= 2;
         let game_box = |key: u8| {
             let b = checkbox(game(key)).label(TITLES[key as usize - 1]);
             if full && !game(key) {
@@ -1042,7 +1038,7 @@ fn wiring(app: &App) -> Element<'_, Message> {
             .copied()
             .filter(|p| p.gpio != other)
             .collect();
-        let detect = if app.detecting_pin == Some(key_id) {
+        let detect = if app.form.detecting_pin == Some(key_id) {
             button(text("Press the switch… (cancel)").size(13))
                 .style(theme::primary)
                 .on_press(Message::CancelDetectPin)
@@ -1050,7 +1046,8 @@ fn wiring(app: &App) -> Element<'_, Message> {
             button(text("Auto-detect").size(13))
                 .style(theme::secondary)
                 .on_press_maybe(
-                    app.detecting_pin
+                    app.form
+                        .detecting_pin
                         .is_none()
                         .then_some(Message::StartDetectPin(key_id)),
                 )
@@ -1068,8 +1065,20 @@ fn wiring(app: &App) -> Element<'_, Message> {
     };
     column![
         row![
-            pin_select("KEY 1 PIN", 1, app.k1_gpio, app.k2_gpio, Message::Key1Pin),
-            pin_select("KEY 2 PIN", 2, app.k2_gpio, app.k1_gpio, Message::Key2Pin),
+            pin_select(
+                "KEY 1 PIN",
+                1,
+                app.form.draft.key1_gpio,
+                app.form.draft.key2_gpio,
+                Message::Key1Pin
+            ),
+            pin_select(
+                "KEY 2 PIN",
+                2,
+                app.form.draft.key2_gpio,
+                app.form.draft.key1_gpio,
+                Message::Key2Pin
+            ),
         ]
         .spacing(24),
         help(
@@ -1124,9 +1133,9 @@ fn advanced(app: &App) -> Element<'_, Message> {
                     row![
                         caption("SWITCH BOUNCE FILTER"),
                         Space::new().width(Length::Fill),
-                        text(format!("{:.1} ms", app.debounce as f32 / 1000.0)).size(14)
+                        text(format!("{:.1} ms", app.form.draft.debounce_us as f32 / 1000.0)).size(14)
                     ],
-                    slider(opad_model::DEBOUNCE_US_RANGE, app.debounce, Message::Debounce).step(500u32),
+                    slider(opad_model::DEBOUNCE_US_RANGE, app.form.draft.debounce_us, Message::Debounce).step(500u32),
                     help("A switch's contacts bounce as they close: changes this soon after one are ignored."),
                 ]
                 .spacing(8),

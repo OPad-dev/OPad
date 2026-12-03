@@ -70,8 +70,8 @@ pub fn help<'a>(sentence: &'a str) -> Element<'a, Message> {
 /// settings object, so one Save sends everything.
 pub fn save_bar(app: &App) -> Element<'_, Message> {
     let dirty = app.pad_dirty();
-    let saving = app.pad_sent.is_some();
-    let detecting = app.detecting_pin.is_some();
+    let saving = app.form.sent.is_some();
+    let detecting = app.form.detecting_pin.is_some();
     let state = if !app.device_connected {
         text("Connect your pad to change its settings.").color(theme::MUTED)
     } else if saving {

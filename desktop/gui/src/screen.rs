@@ -74,16 +74,22 @@ pub fn sleep_label(seconds: u32) -> String {
 }
 
 fn display(app: &App) -> Element<'_, Message> {
-    let never = app.sleep_seconds == opad_model::DISPLAY_SLEEP_NEVER;
+    let never = app.form.draft.display_sleep_seconds == opad_model::DISPLAY_SLEEP_NEVER;
     let mut sleep = column![row![
         caption("SLEEP AFTER"),
         Space::new().width(Length::Fill),
-        text(sleep_label(app.sleep_seconds)).size(14)
+        text(sleep_label(app.form.draft.display_sleep_seconds)).size(14)
     ]]
     .spacing(8);
     if !never {
-        sleep =
-            sleep.push(slider(SLEEP_SLIDER, app.sleep_seconds, Message::SleepSeconds).step(60u32));
+        sleep = sleep.push(
+            slider(
+                SLEEP_SLIDER,
+                app.form.draft.display_sleep_seconds,
+                Message::SleepSeconds,
+            )
+            .step(60u32),
+        );
     }
     sleep = sleep.push(
         checkbox(never)
@@ -98,9 +104,13 @@ fn display(app: &App) -> Element<'_, Message> {
             row![
                 caption("BRIGHTNESS"),
                 Space::new().width(Length::Fill),
-                text(format!("{}%", app.brightness)).size(14)
+                text(format!("{}%", app.form.draft.brightness)).size(14)
             ],
-            slider(BRIGHTNESS_SLIDER, app.brightness, Message::Brightness),
+            slider(
+                BRIGHTNESS_SLIDER,
+                app.form.draft.brightness,
+                Message::Brightness
+            ),
         ]
         .spacing(8),
         sleep,
@@ -108,11 +118,11 @@ fn display(app: &App) -> Element<'_, Message> {
             row![
                 caption("SCREEN UPDATES DURING A MAP"),
                 Space::new().width(Length::Fill),
-                text(format!("{} per second", app.gameplay_display_hz)).size(14)
+                text(format!("{} per second", app.form.draft.gameplay_display_hz)).size(14)
             ],
             slider(
                 HZ_SLIDER,
-                app.gameplay_display_hz,
+                app.form.draft.gameplay_display_hz,
                 Message::GameplayDisplayHz
             ),
             help("How often pp, progress and hit counts are refreshed while you play."),
@@ -126,7 +136,7 @@ fn display(app: &App) -> Element<'_, Message> {
 fn touchscreen(app: &App) -> Element<'_, Message> {
     // One direction's action, and the key when that action is "Other key"
     let swipe_select = |label: &'static str, dir: SwipeDir| {
-        let setting = app.swipes[dir.index()];
+        let setting = app.form.draft.swipe(dir);
         let choice = setting.choice();
         let mut col = column![
             caption(label),
@@ -190,7 +200,7 @@ fn touchscreen(app: &App) -> Element<'_, Message> {
 fn result_animations(app: &App) -> Element<'_, Message> {
     // One grade's animation, and a button that plays it on the pad now
     let anim_cell = |trigger: Trigger| {
-        let id = app.result_animations.get(trigger);
+        let id = app.form.draft.result_animations.get(trigger);
         let play = button(text("Play").size(13))
             .style(theme::secondary)
             .padding(10)

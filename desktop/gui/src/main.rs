@@ -13,6 +13,7 @@ mod he_monitor;
 mod ipc;
 mod keys;
 mod link;
+mod pad_form;
 mod pages;
 #[cfg(target_os = "linux")]
 mod platform_linux;
@@ -41,12 +42,12 @@ use iced::widget::{
 };
 use iced::{window, Alignment, Element, Length, Size, Subscription, Task};
 use opad_ipc::{IpcRequest, IpcResponse};
-use opad_model::result_anim::{ResultAnimations, Trigger};
-use opad_model::swipe::{FreeKey, SwipeChoice, SwipeDir, SwipeSetting};
+use opad_model::result_anim::Trigger;
+use opad_model::swipe::{FreeKey, SwipeChoice, SwipeDir};
 use opad_model::ui_source::SourceValue;
 use opad_model::{
-    char_to_hid_usage, CounterSource, CounterState, DeviceConfig, DeviceInfo, IncompatibleDevice,
-    JsonBackup, KeyPin, LatencyStats, LogEntry, LogLevel, LogSource, RuntimeMode,
+    CounterSource, CounterState, DeviceConfig, DeviceInfo, IncompatibleDevice, JsonBackup, KeyPin,
+    LatencyStats, LogEntry, LogLevel, LogSource, RuntimeMode,
 };
 use std::collections::HashMap;
 use std::time::Duration;
@@ -346,37 +347,11 @@ pub struct App {
     pub firmware_offer: Option<opad_ipc::FirmwareOffer>,
     pub ui_values: HashMap<u8, SourceValue>,
 
-    // Settings form
-    pub k1_input: String,
-    pub k2_input: String,
-    /// Key 3 (Hall Effect V3); empty sends nothing
-    pub k3_input: String,
-    /// Settings form: the game keys (bit k = key k+1)
-    pub game_keys: u32,
-    pub k1_gpio: u32,
-    pub k2_gpio: u32,
-    /// Each swipe direction, in SwipeDir::ALL order
-    pub swipes: [SwipeSetting; 4],
-    /// Kept on this PC, so editable without a pad
-    pub result_animations: ResultAnimations,
-    pub debounce: u32,
-    pub brightness: u32,
-    pub sleep_seconds: u32,
-    pub gameplay_display_hz: u32,
+    /// The pad's settings as Keys and Screen edit them (D4-32)
+    pub form: pad_form::PadForm,
     pub autostart_tray: bool,
-    pub detecting_pin: Option<u32>,
-    config_loaded: bool,
-    /// What Save to pad sent, until the pad answers
-    pub pad_sent: Option<DeviceConfig>,
-    /// The key (1-3) whose binding waits for a letter to be pressed
-    pub capturing_key: Option<u8>,
-    /// What the last key pressed while capturing was refused for
-    pub capture_hint: Option<&'static str>,
     /// "Save to pad" was answered to quitting: quit once the pad has them
     quit_after_save: bool,
-    /// The pad whose settings the Keys and Screen pages hold. The same pad
-    /// coming back (a replug, a daemon restart) keeps edits not saved yet.
-    config_pad: Option<String>,
 
     pub logs: Vec<LogEntry>,
     /// The daemon fetch cursor: the seq of the last daemon entry received.
@@ -678,26 +653,9 @@ impl App {
             pc_counters: None,
             esp_counters: None,
             ui_values: HashMap::new(),
-            k1_input: "Z".into(),
-            k2_input: "X".into(),
-            k3_input: "C".into(),
-            game_keys: opad_model::DEFAULT_GAME_KEYS,
-            k1_gpio: opad_model::DEFAULT_KEY1_GPIO,
-            k2_gpio: opad_model::DEFAULT_KEY2_GPIO,
-            swipes: SwipeDir::ALL.map(|d| DeviceConfig::default().swipe(d)),
-            result_animations: ResultAnimations::default(),
-            debounce: 5000,
-            brightness: 100,
-            sleep_seconds: 600,
-            gameplay_display_hz: 10,
+            form: pad_form::PadForm::default(),
             autostart_tray: platform::is_gui_autostart_enabled(),
-            detecting_pin: None,
-            config_loaded: false,
-            pad_sent: None,
-            capturing_key: None,
-            capture_hint: None,
             quit_after_save: false,
-            config_pad: None,
             logs: Vec::new(),
             latest_log_seq: 0,
             log_keys: Default::default(),
@@ -969,7 +927,7 @@ impl App {
                     // Quits once the pad has them; a refused save stays open
                     (Some(true), Leave::Quit) => {
                         let save = self.update(Message::SavePad);
-                        self.quit_after_save = self.pad_sent.is_some();
+                        self.quit_after_save = self.form.sent.is_some();
                         if self.quit_after_save {
                             save
                         } else {
@@ -1225,7 +1183,7 @@ impl App {
                     config,
                 }) => {
                     self.counters = counters.clone();
-                    self.adopt_config(&config);
+                    self.form.adopt(&config);
                     self.config = config;
                     self.notify(Tone::Good, "Backup imported.");
                 }
@@ -1524,133 +1482,105 @@ impl App {
             },
             Message::CaptureKey(key) => {
                 if self.device_connected && (1..=3).contains(&key) {
-                    self.capturing_key = Some(key);
-                    self.capture_hint = None;
+                    self.form.capturing = Some(key);
+                    self.form.capture_hint = None;
                 }
             }
-            Message::CancelCapture => {
-                self.capturing_key = None;
-                self.capture_hint = None;
-            }
+            Message::CancelCapture => self.form.stop_capture(),
             Message::CaptureKeyPressed(key) => {
-                let Some(which) = self.capturing_key else {
+                let Some(which) = self.form.capturing else {
                     return Task::none();
                 };
                 match captured_letter(&key) {
                     Captured::Letter(letter) => {
-                        match which {
-                            1 => self.k1_input = letter,
-                            2 => self.k2_input = letter,
-                            _ => self.k3_input = letter,
-                        }
-                        self.capturing_key = None;
-                        self.capture_hint = None;
+                        self.form.set_letter(which, &letter);
+                        self.form.stop_capture();
                     }
-                    Captured::Cancel => {
-                        self.capturing_key = None;
-                        self.capture_hint = None;
-                    }
+                    Captured::Cancel => self.form.stop_capture(),
                     Captured::Refused => {
-                        self.capture_hint = Some("Pick a letter key (A to Z).");
+                        self.form.capture_hint = Some("Pick a letter key (A to Z).");
                     }
                 }
             }
             Message::ClearKey3 => {
                 if self.device_connected {
-                    self.k3_input.clear();
+                    self.form.draft.key3_hid_usage = 0;
                 }
             }
             Message::GameKey(key, on) => {
-                if self.device_connected && (1..=3).contains(&key) {
-                    let bit = 1u32 << (key - 1);
-                    let next = if on {
-                        self.game_keys | bit
-                    } else {
-                        self.game_keys & !bit
-                    };
-                    // One or two keys count: osu!standard plays with two, never three
-                    if next != 0 && next.count_ones() <= 2 {
-                        self.game_keys = next;
-                    }
+                if self.device_connected {
+                    self.form.set_game_key(key, on);
                 }
             }
             Message::Key1Pin(pin) => {
                 if self.device_connected {
-                    self.k1_gpio = pin.gpio;
+                    self.form.draft.key1_gpio = pin.gpio;
                 }
             }
             Message::Key2Pin(pin) => {
                 if self.device_connected {
-                    self.k2_gpio = pin.gpio;
+                    self.form.draft.key2_gpio = pin.gpio;
                 }
             }
             Message::Swipe(dir, choice) => {
                 if self.device_connected {
-                    let s = &mut self.swipes[dir.index()];
-                    *s = s.chosen(choice);
+                    let draft = &mut self.form.draft;
+                    draft.set_swipe(dir, draft.swipe(dir).chosen(choice));
                 }
             }
             Message::SwipeKey(dir, key) => {
                 if self.device_connected {
-                    let s = &mut self.swipes[dir.index()];
+                    let draft = &mut self.form.draft;
+                    let mut s = draft.swipe(dir);
                     s.key = key.0;
                     s.modifiers = 0;
+                    draft.set_swipe(dir, s);
                 }
             }
             Message::ResultAnimation(trigger, choice) => {
-                self.result_animations.set(trigger, choice.0);
+                self.form.draft.result_animations.set(trigger, choice.0);
             }
             Message::PreviewAnimation(trigger) => {
                 let request = IpcRequest::PlayAnimation {
-                    animation: self.result_animations.get(trigger),
+                    animation: self.form.draft.result_animations.get(trigger),
                     grade: trigger.label().to_string(),
                 };
                 return act(Action::PreviewAnimation, request);
             }
             Message::Debounce(v) => {
                 if self.device_connected {
-                    self.debounce = v;
+                    self.form.draft.debounce_us = v;
                 }
             }
             Message::Brightness(v) => {
                 if self.device_connected {
-                    self.brightness = v;
+                    self.form.draft.brightness = v;
                 }
             }
             Message::SleepSeconds(v) => {
                 if self.device_connected {
-                    self.sleep_seconds = v;
+                    self.form.draft.display_sleep_seconds = v;
                 }
             }
             Message::SleepNever(never) => {
                 if self.device_connected {
-                    self.sleep_seconds = if never {
-                        opad_model::DISPLAY_SLEEP_NEVER
-                    } else {
-                        // What the pad had, when the slider can show it
-                        let saved = self.config.display_sleep_seconds;
-                        if screen::SLEEP_SLIDER.contains(&saved) {
-                            saved
-                        } else {
-                            DeviceConfig::default().display_sleep_seconds
-                        }
-                    };
+                    self.form.set_sleep_never(never, &self.config);
                 }
             }
             Message::GameplayDisplayHz(v) => {
                 if self.device_connected {
-                    self.gameplay_display_hz = v;
+                    self.form.draft.gameplay_display_hz = v;
                 }
             }
             Message::StartDetectPin(key_id) => {
                 if !self.device_connected {
                     return Task::none();
                 }
-                self.detecting_pin = Some(key_id);
+                self.form.detecting_pin = Some(key_id);
                 let exclude = if key_id == 1 {
-                    self.k2_gpio
+                    self.form.draft.key2_gpio
                 } else {
-                    self.k1_gpio
+                    self.form.draft.key1_gpio
                 };
                 return Task::perform(
                     ipc::request(IpcRequest::DetectPin {
@@ -1662,7 +1592,7 @@ impl App {
                 );
             }
             Message::PinDetected(res) => {
-                self.detecting_pin = None;
+                self.form.detecting_pin = None;
                 match res {
                     Ok(IpcResponse::PinDetected {
                         key_id,
@@ -1670,9 +1600,9 @@ impl App {
                         success: true,
                     }) => {
                         if key_id == 1 {
-                            self.k1_gpio = gpio;
+                            self.form.draft.key1_gpio = gpio;
                         } else if key_id == 2 {
-                            self.k2_gpio = gpio;
+                            self.form.draft.key2_gpio = gpio;
                         }
                         self.notify(
                             Tone::Good,
@@ -1692,7 +1622,7 @@ impl App {
                 }
             }
             Message::CancelDetectPin => {
-                self.detecting_pin = None;
+                self.form.detecting_pin = None;
             }
             Message::ToggleAutostartTray(enabled) => {
                 self.autostart_tray = enabled;
@@ -1887,12 +1817,12 @@ impl App {
                 Err(e) => self.fail("The report could not be saved.", e),
             },
             Message::SavePad => {
-                if !self.device_connected || self.pad_sent.is_some() || !self.pad_dirty() {
+                if !self.device_connected || self.form.sent.is_some() || !self.pad_dirty() {
                     return Task::none();
                 }
                 keys::begin_save(self);
                 let config = self.form_config();
-                self.pad_sent = Some(config.clone());
+                self.form.sent = Some(config.clone());
                 return act(Action::SavePad, IpcRequest::UpdateConfig(config));
             }
             Message::RevertPad => self.revert_pad_form(),
@@ -2100,7 +2030,7 @@ impl App {
                     && std::mem::take(&mut self.quit_after_save)
                     && matches!(result, Ok(IpcResponse::ConfigUpdated { .. }));
                 if action == Action::SavePad {
-                    let sent = self.pad_sent.take();
+                    let sent = self.form.sent.take();
                     if let Ok(IpcResponse::ConfigUpdated { config, .. }) = &result {
                         // Edited again while the save was on its way: those
                         // edits stay, unsaved. Otherwise the pages show what
@@ -2108,11 +2038,13 @@ impl App {
                         // pad adjusted a value.
                         let untouched = sent.as_ref() == Some(&self.form_config());
                         self.keys.save_finished(true);
-                        self.config = config.clone();
                         if untouched {
-                            self.adopt_config(config);
+                            self.form.adopt(config);
                             self.keys.adopt(config, keys::key_count(self));
+                        } else {
+                            self.form.rebase(&self.config, config);
                         }
+                        self.config = config.clone();
                     } else {
                         self.keys.save_finished(false);
                     }
@@ -2317,7 +2249,7 @@ impl App {
         if !self.notices.is_empty() {
             subscriptions.push(iced::time::every(NOTICE_TICK).map(|_| Message::NoticeTick));
         }
-        if self.window.is_some() && self.capturing_key.is_some() {
+        if self.window.is_some() && self.form.capturing.is_some() {
             subscriptions.push(iced::event::listen().filter_map(|event| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) => {
                     Some(Message::CaptureKeyPressed(key))
@@ -3455,8 +3387,7 @@ impl App {
             self.cal.close();
         }
         self.show(target);
-        self.capturing_key = None;
-        self.capture_hint = None;
+        self.form.stop_capture();
         if page != Page::Keys || self.cal.is_open() {
             self.keys.stop_live();
         }
@@ -3476,44 +3407,27 @@ impl App {
     /// The pad's settings as the Keys and Screen pages have them now: what
     /// Save to pad sends, and what "unsaved changes" is measured against
     pub fn form_config(&self) -> DeviceConfig {
+        // The Hall Effect settings are the Keys page's own draft
         let mut config = DeviceConfig {
-            key1_hid_usage: char_to_hid_usage(&self.k1_input).unwrap_or(self.config.key1_hid_usage),
-            key2_hid_usage: char_to_hid_usage(&self.k2_input).unwrap_or(self.config.key2_hid_usage),
-            // Empty: key 3 sends nothing
-            key3_hid_usage: if self.k3_input.trim().is_empty() {
-                0
-            } else {
-                char_to_hid_usage(&self.k3_input).unwrap_or(self.config.key3_hid_usage)
-            },
-            game_keys: self.game_keys,
-            debounce_us: self.debounce,
-            key1_gpio: self.k1_gpio,
-            key2_gpio: self.k2_gpio,
-            brightness: self.brightness,
-            display_sleep_seconds: self.sleep_seconds,
-            gameplay_display_hz: self.gameplay_display_hz,
-            result_animations: self.result_animations,
-            ..self.config.clone()
+            key1_he: self.config.key1_he,
+            key2_he: self.config.key2_he,
+            key3_he: self.config.key3_he,
+            ..self.form.draft.clone()
         };
-        for dir in SwipeDir::ALL {
-            config.set_swipe(dir, self.swipes[dir.index()]);
-        }
         keys::apply_edit(self, &mut config);
         config
     }
 
     /// Keys or Screen hold a pad setting that Save to pad has not sent yet
     pub fn pad_dirty(&self) -> bool {
-        self.device_connected && self.config_loaded && self.form_config() != self.config
+        self.device_connected && self.form.loaded && self.form_config() != self.config
     }
 
     /// Back to what the pad has
     fn revert_pad_form(&mut self) {
-        let config = self.config.clone();
-        self.adopt_config(&config);
+        self.form.adopt(&self.config);
         let _ = keys::update(self, keys::KeysMessage::Revert);
-        self.capturing_key = None;
-        self.capture_hint = None;
+        self.form.stop_capture();
     }
 
     /// The pad's settings from a status poll. The pages follow them when the
@@ -3525,22 +3439,25 @@ impl App {
         if !connected {
             self.keys.stop_live();
             // What the edits are measured against stays until a pad answers
-            if !self.config_loaded {
+            if !self.form.loaded {
                 self.config = config;
             }
             return;
         }
-        if self.config_loaded && pad != self.config_pad {
+        if self.form.loaded && pad != self.form.pad {
             self.config = config.clone();
-            self.config_pad = pad.clone();
+            self.form.pad = pad.clone();
             self.revert_pad_form();
         }
         // Against the settings the pad had until now
         let unsaved = self.pad_dirty();
-        if !self.config_loaded || (self.config != config && !unsaved) {
-            self.config_loaded = true;
-            self.config_pad = pad;
-            self.adopt_config(&config);
+        if !self.form.loaded || (self.config != config && !unsaved) {
+            self.form.loaded = true;
+            self.form.pad = pad;
+            self.form.adopt(&config);
+        } else if self.config != config {
+            // The edits stay; every setting not edited follows the pad
+            self.form.rebase(&self.config, &config);
         }
         self.keys.adopt(&config, keys::key_count(self));
         self.config = config;
@@ -3566,28 +3483,6 @@ impl App {
         self.firmware_offer = None;
         self.ui_values.clear();
         self.keys.stop_live();
-    }
-
-    /// Loads every Keys and Screen field from `config`. The one place that
-    /// does, so an import and a pad (re)connect cannot disagree on which
-    /// fields exist (an import once left gameplay_display_hz behind).
-    fn adopt_config(&mut self, config: &DeviceConfig) {
-        self.k1_input = config.key1_char();
-        self.k2_input = config.key2_char();
-        self.k3_input = if config.key3_hid_usage == 0 {
-            String::new()
-        } else {
-            config.key3_char()
-        };
-        self.game_keys = config.game_keys;
-        self.k1_gpio = config.key1_gpio;
-        self.k2_gpio = config.key2_gpio;
-        self.swipes = SwipeDir::ALL.map(|d| config.swipe(d));
-        self.result_animations = config.result_animations;
-        self.debounce = config.debounce_us;
-        self.brightness = config.brightness;
-        self.sleep_seconds = config.display_sleep_seconds;
-        self.gameplay_display_hz = config.gameplay_display_hz;
     }
 
     /// Whether Clear left this entry visible
@@ -4612,11 +4507,14 @@ mod tests {
     async fn the_screen_sleep_can_be_never() {
         let (mut app, _) = App::new(true, None);
         app.device_connected = true;
-        app.sleep_seconds = 300;
+        app.form.draft.display_sleep_seconds = 300;
         let _ = app.update(Message::SleepNever(true));
-        assert_eq!(app.sleep_seconds, opad_model::DISPLAY_SLEEP_NEVER);
+        assert_eq!(
+            app.form.draft.display_sleep_seconds,
+            opad_model::DISPLAY_SLEEP_NEVER
+        );
         let _ = app.update(Message::SleepNever(false));
-        assert!(screen::SLEEP_SLIDER.contains(&app.sleep_seconds));
+        assert!(screen::SLEEP_SLIDER.contains(&app.form.draft.display_sleep_seconds));
     }
 
     /// The key test listens for what the pad sends (the saved bindings), not
@@ -4625,8 +4523,8 @@ mod tests {
     #[tokio::test]
     async fn the_key_test_follows_the_saved_bindings() {
         let (mut app, _) = App::new(true, None);
-        app.config.key1_hid_usage = char_to_hid_usage("Z").unwrap();
-        app.k1_input = "Q".into();
+        app.config.key1_hid_usage = opad_model::char_to_hid_usage("Z").unwrap();
+        app.form.set_letter(1, "Q");
         let press = |c: &str| Message::DiagnosticsKeyEvent {
             key: iced::keyboard::Key::Character(c.into()),
             is_down: true,
@@ -4636,11 +4534,14 @@ mod tests {
         let _ = app.update(press("z"));
         assert!(app.diagnostics.k1.is_down);
 
-        let (k1, k2) = (app.k1_gpio, app.k2_gpio);
+        let (k1, k2) = (app.form.draft.key1_gpio, app.form.draft.key2_gpio);
         let _ = app.update(Message::Diagnostics(
             diagnostics::DiagnosticsMessage::UseCarrierKeyPins,
         ));
-        assert_eq!((app.k1_gpio, app.k2_gpio), (k1, k2));
+        assert_eq!(
+            (app.form.draft.key1_gpio, app.form.draft.key2_gpio),
+            (k1, k2)
+        );
     }
 
     /// The 2 s fallback opens the window but leaves the tray probing: closing
@@ -4847,9 +4748,9 @@ mod tests {
     fn app_with_pad() -> App {
         let (mut app, _) = App::new(true, None);
         app.device_connected = true;
-        app.config_loaded = true;
+        app.form.loaded = true;
         let config = DeviceConfig::default();
-        app.adopt_config(&config);
+        app.form.adopt(&config);
         app.config = config;
         app
     }
@@ -4897,7 +4798,8 @@ mod tests {
         assert!(app.pad_dirty());
         let _ = app.update(Message::SavePad);
         let sent = app
-            .pad_sent
+            .form
+            .sent
             .clone()
             .expect("Save to pad sends the settings");
         assert_eq!(sent.brightness, 40);
@@ -4908,7 +4810,7 @@ mod tests {
             Action::SavePad,
             Ok(IpcResponse::Error("the pad did not answer".into())),
         ));
-        assert!(app.pad_sent.is_none());
+        assert!(app.form.sent.is_none());
         assert!(app.pad_dirty());
 
         let _ = app.update(Message::SavePad);
@@ -4931,29 +4833,29 @@ mod tests {
         let _ = app.update(Message::CaptureKeyPressed(iced::keyboard::Key::Character(
             "q".into(),
         )));
-        assert_eq!(app.k1_input, "Q");
+        assert_eq!(app.form.letter(1), "Q");
         assert!(app.pad_dirty());
         let _ = app.update(Message::RevertPad);
         assert!(!app.pad_dirty());
-        assert_eq!(app.brightness, app.config.brightness);
-        assert_eq!(app.k1_input, app.config.key1_char());
+        assert_eq!(app.form.draft.brightness, app.config.brightness);
+        assert_eq!(app.form.letter(1), app.config.key1_char());
     }
 
     #[tokio::test]
     async fn a_binding_takes_letters_only() {
         use iced::keyboard::{key::Named, Key};
         let mut app = app_with_pad();
-        let before = app.k2_input.clone();
+        let before = app.form.letter(2);
         let _ = app.update(Message::CaptureKey(2));
         let _ = app.update(Message::CaptureKeyPressed(Key::Character("5".into())));
-        assert_eq!(app.capturing_key, Some(2), "still waiting for a letter");
-        assert_eq!(app.capture_hint, Some("Pick a letter key (A to Z)."));
-        assert_eq!(app.k2_input, before);
+        assert_eq!(app.form.capturing, Some(2), "still waiting for a letter");
+        assert_eq!(app.form.capture_hint, Some("Pick a letter key (A to Z)."));
+        assert_eq!(app.form.letter(2), before);
         let _ = app.update(Message::CaptureKeyPressed(Key::Named(Named::Enter)));
-        assert_eq!(app.k2_input, before);
+        assert_eq!(app.form.letter(2), before);
         let _ = app.update(Message::CaptureKeyPressed(Key::Named(Named::Escape)));
-        assert_eq!(app.capturing_key, None, "Escape keeps the binding");
-        assert_eq!(app.k2_input, before);
+        assert_eq!(app.form.capturing, None, "Escape keeps the binding");
+        assert_eq!(app.form.letter(2), before);
     }
 
     #[tokio::test]
@@ -4989,10 +4891,13 @@ mod tests {
             ..app.config.clone()
         };
         app.adopt_status_config(true, None, elsewhere.clone());
-        assert_eq!(app.brightness, 40, "the edit stays");
+        assert_eq!(app.form.draft.brightness, 40, "the edit stays");
         assert!(app.pad_dirty());
         let _ = app.update(Message::RevertPad);
-        assert_eq!(app.sleep_seconds, 120, "Revert shows what the pad has now");
+        assert_eq!(
+            app.form.draft.display_sleep_seconds, 120,
+            "Revert shows what the pad has now"
+        );
 
         // Nothing unsaved: the pages follow the pad
         let again = DeviceConfig {
@@ -5000,7 +4905,7 @@ mod tests {
             ..elsewhere
         };
         app.adopt_status_config(true, None, again);
-        assert_eq!(app.brightness, 70);
+        assert_eq!(app.form.draft.brightness, 70);
         assert!(!app.pad_dirty());
     }
 
@@ -5145,13 +5050,13 @@ mod tests {
         // One failed status (a busy or restarting daemon), then the same pad
         let _ = app.update(Message::Status(Err("daemon unreachable".into())));
         let _ = app.update(status(Some("A"), pad.clone()));
-        assert_eq!(app.brightness, 40, "the edit stays");
+        assert_eq!(app.form.draft.brightness, 40, "the edit stays");
         assert!(app.pad_dirty());
 
         // Unplugged and plugged back in
         let _ = app.update(status(None, pad.clone()));
         let _ = app.update(status(Some("A"), pad.clone()));
-        assert_eq!(app.brightness, 40, "the edit stays");
+        assert_eq!(app.form.draft.brightness, 40, "the edit stays");
         assert!(app.pad_dirty());
 
         // Another pad: its own settings
@@ -5161,8 +5066,30 @@ mod tests {
             ..pad
         };
         let _ = app.update(status(Some("B"), other));
-        assert_eq!(app.brightness, 70);
+        assert_eq!(app.form.draft.brightness, 70);
         assert!(!app.pad_dirty());
+    }
+
+    /// The pad's settings change elsewhere (opadctl) while Screen has an
+    /// edit: the edit stays, and what was not edited shows the pad's new
+    /// value instead of being sent back over it (C6 grilling 1)
+    #[tokio::test]
+    async fn a_change_on_the_pad_reaches_the_settings_not_edited() {
+        let (mut app, _) = App::new(true, None);
+        app.link.set_start_tried();
+        let pad = DeviceConfig::default();
+        let _ = app.update(status(Some("A"), pad.clone()));
+        let _ = app.update(Message::Brightness(40));
+        let changed = DeviceConfig {
+            debounce_us: pad.debounce_us + 1000,
+            ..pad.clone()
+        };
+        let _ = app.update(status(Some("A"), changed.clone()));
+        assert_eq!(app.form.draft.brightness, 40, "the edit stays");
+        assert_eq!(app.form.draft.debounce_us, changed.debounce_us);
+        let sent = app.form_config();
+        assert_eq!(sent.debounce_us, changed.debounce_us);
+        assert_eq!(sent.brightness, 40);
     }
 
     #[tokio::test]
@@ -5215,7 +5142,7 @@ mod tests {
         // Save and quit: quits once the pad has them, not before
         let _ = app.update(quit());
         let _ = app.update(Message::LeaveAnswer(Some(true)));
-        assert!(app.pad_sent.is_some());
+        assert!(app.form.sent.is_some());
         assert!(app.quit_after_save);
         let _ = app.update(Message::ActionDone(
             Action::SavePad,
