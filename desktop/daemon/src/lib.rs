@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod connect;
 pub mod device_actor;
 pub mod firmware_update;
 pub mod he_debug_log;
@@ -9,6 +10,7 @@ pub mod osu_window;
 pub mod runtime;
 pub mod shutdown;
 pub mod sync;
+pub mod tap_attempts;
 pub mod telemetry;
 pub mod tosu_choice;
 pub mod updater;

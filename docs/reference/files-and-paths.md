@@ -72,7 +72,7 @@ Migration v19 renamed pads stored as `OSUPAD-<MAC>` (firmware up to `1.0.0-rc`) 
 ### Write guard
 
 The daemon turns storage writes off for a map and its cooldown: every write then returns `StorageError::WritesBlocked`. Data that must survive, such as finished tap attempts and a new history period, is kept in memory and saved once writes are allowed again.
-<!-- src: /desktop/crates/opad-storage/src/lib.rs#check_writes_allowed, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-ipc/src/lib.rs#TapStatsSnapshot, /desktop/crates/opad-ipc/src/lib.rs#IpcRequest -->
+<!-- src: /desktop/crates/opad-storage/src/lib.rs#check_writes_allowed, /desktop/daemon/src/runtime.rs#requeue_tap_attempts, /desktop/daemon/src/tap_attempts.rs#MAX_UNSAVED_ATTEMPTS, /desktop/crates/opad-ipc/src/lib.rs#TapStatsSnapshot, /desktop/crates/opad-ipc/src/lib.rs#IpcRequest -->
 
 ## Install identity
 

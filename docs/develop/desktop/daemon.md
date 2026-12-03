@@ -34,7 +34,9 @@ flowchart LR
 
 | Module | Role |
 |---|---|
-| [`runtime.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) | `RuntimeController`: mode (`RuntimeMode::Idle` / `Playing` / `Cooldown` / `Sync`), heartbeats, write guard, tap attempts, ownership decisions; `refresh_tap_history` keeps the tap-rate history in `DaemonState` in step with SQLite |
+| [`runtime.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs) | `RuntimeController`: mode (`RuntimeMode::Idle` / `Playing` / `Cooldown` / `Sync`), heartbeats, write guard, and what is done about the pad `connect.rs` classified; `refresh_tap_history` keeps the tap-rate history in `DaemonState` in step with SQLite |
+| [`connect.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/connect.rs) | `classify_connect`: what a connecting pad is to this install (`Ownership`, `PadRecord`, an erased flash), decided from its `HelloAck` and what this PC has stored, changing nothing |
+| [`tap_attempts.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/tap_attempts.rs) | `TapAttempts`: the tap-rate attempt being played, whether the pad or tosu times its presses, and the ended attempts that wait to be saved |
 | [`device_actor.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/device_actor.rs) | Ordered queue of host-to-pad commands |
 | [`sync.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/sync.rs) | `perform_sync`: counter reconciliation and `CounterSyncRequest` ([Counters and Ownership](../../explanation/counters-and-ownership.md)); `DeviceLink`, the pad as the daemon uses it; `await_event`, the one wait for a pad's answer with a timeout |
 | [`telemetry.rs`](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/telemetry.rs) | `DataSync`: tosu values to changed screen sources |
@@ -59,7 +61,7 @@ Every runtime command to the pad goes through one actor, so they arrive in order
 - **Heartbeats**: `STATUS_POLL_INTERVAL = 1 s`; `HOST_STATUS_INTERVAL = 1 s` sends `tosu_connected`, `is_playing`, `play_id`, `osu_active`. The pad leaves `PLAYING` on its own after 3 s without one and falls back to every touch being Quick Retry ([firmware touch](../firmware/touch.md#touch-modes)).
 - **Cooldown and write guard**: mirrors the firmware's 5 s cooldown (`COOLDOWN_DURATION`); SQLite writes are refused (`Storage::set_writes_allowed(false)`) in `Playing` and `Cooldown`.
 - **Automatic backups**: `AUTO_BACKUP_DELAY = 20 s` after the post-play sync settles in `Idle`, `opad-backup-<timestamp>.json` is written to `<data_dir>/backups/`.
-- **Tap rate**: live attempts prefer the pad's own key-down timestamps over tosu's; `TOSU_ONLY_PRESSES = 8` presses that tosu saw but the pad did not mean a replay or another keyboard, which is not measured. Map time jumping back more than `RETRY_REWIND_MS = 2000` ms while playing is a retry and starts a new attempt. Up to `MAX_UNSAVED_ATTEMPTS = 500` attempts are held while writes are paused; history is refreshed every `TAP_HISTORY_REFRESH = 3600 s`.
+- **Tap rate** (`TapAttempts` in `tap_attempts.rs`): live attempts prefer the pad's own key-down timestamps over tosu's; `TOSU_ONLY_PRESSES = 8` presses that tosu saw but the pad did not mean a replay or another keyboard, which is not measured. Map time jumping back more than `RETRY_REWIND_MS = 2000` ms while playing is a retry and starts a new attempt. Up to `MAX_UNSAVED_ATTEMPTS = 500` attempts are held while writes are paused; history is refreshed every `TAP_HISTORY_REFRESH = 3600 s`.
 
 ## Telemetry Diffing (`telemetry.rs`)
 

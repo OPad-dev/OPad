@@ -72,7 +72,7 @@ La migración v19 renombró los teclados guardados como `OSUPAD-<MAC>` (firmware
 ### Bloqueo de escritura
 
 El daemon desactiva las escrituras en el almacenamiento durante un mapa y su enfriamiento: entonces toda escritura devuelve `StorageError::WritesBlocked`. Los datos que deben sobrevivir, como los intentos de pulsación terminados y un nuevo periodo de historial, se mantienen en memoria y se guardan en cuanto vuelven a permitirse las escrituras.
-<!-- src: /desktop/crates/opad-storage/src/lib.rs#check_writes_allowed, /desktop/daemon/src/runtime.rs, /desktop/crates/opad-ipc/src/lib.rs#TapStatsSnapshot, /desktop/crates/opad-ipc/src/lib.rs#IpcRequest -->
+<!-- src: /desktop/crates/opad-storage/src/lib.rs#check_writes_allowed, /desktop/daemon/src/runtime.rs#requeue_tap_attempts, /desktop/daemon/src/tap_attempts.rs#MAX_UNSAVED_ATTEMPTS, /desktop/crates/opad-ipc/src/lib.rs#TapStatsSnapshot, /desktop/crates/opad-ipc/src/lib.rs#IpcRequest -->
 
 ## Identidad de instalación
 

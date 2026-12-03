@@ -50,7 +50,7 @@ The merge assumes both copies describe the same history. That breaks when a pad 
 - **Install ID.** A random UUIDv4 generated on the daemon's first run and stored in SQLite (`app_state`, key `install.id`). It identifies the *install*, not the machine: uninstalling removes `opad.db`, and a reinstall gets a new identity.
 - **The pad's owner.** 16 bytes (`OWNER_ID_LEN`), written by `ClaimOwnership` and kept in the pad's NVS config. It is sent back in every `HelloAck.owner_id`. Nothing about it is cryptographic: it protects counter integrity, not exclusivity.
 
-Ownership is decided in the same `HelloAck` that brings the counts, before anything is reconciled ([runtime.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs), `ownership_of`):
+Ownership is decided in the same `HelloAck` that brings the counts, before anything is reconciled ([connect.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/connect.rs), `ownership_of`):
 
 ```mermaid
 flowchart TD

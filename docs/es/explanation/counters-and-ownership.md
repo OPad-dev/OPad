@@ -50,7 +50,7 @@ La fusión supone que ambas copias describen la misma historia. Eso falla cuando
 - **ID de instalación.** Un UUIDv4 aleatorio generado en la primera ejecución del daemon y guardado en SQLite (`app_state`, clave `install.id`). Identifica la *instalación*, no la máquina: desinstalar elimina `opad.db`, y una reinstalación recibe una identidad nueva.
 - **El dueño del teclado.** 16 bytes (`OWNER_ID_LEN`), escritos por `ClaimOwnership` y guardados en la configuración NVS del teclado. Se devuelve en cada `HelloAck.owner_id`. No tiene nada de criptográfico: protege la integridad de los contadores, no la exclusividad.
 
-La propiedad se decide en el mismo `HelloAck` que trae los recuentos, antes de reconciliar nada ([runtime.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/runtime.rs), `ownership_of`):
+La propiedad se decide en el mismo `HelloAck` que trae los recuentos, antes de reconciliar nada ([connect.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/daemon/src/connect.rs), `ownership_of`):
 
 ```mermaid
 flowchart TD
