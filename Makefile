@@ -38,6 +38,10 @@ TOSU_VERSION ?= v4.26.2
 # The commit TOSU_VERSION names upstream, checked after every clone: a tag
 # can be moved, a commit cannot (D3-14). Change both together.
 TOSU_COMMIT ?= b21b4526d8db9ce124f5a8bf475ef5421837f5b7
+# The Node release tosu's lockfile makes pkg embed in the standalone binary.
+# The build checks the binary against it and tosu-notices takes Node's LICENSE
+# from this tag, so the notices name the runtime that ships (X1-37).
+TOSU_NODE_VERSION ?= v24.18.1
 TOSU_SRC_DIR ?= build/tosu-src
 TOSU_BUILD_DIR ?= build/tosu
 # 1: standalone tosu binary via @yao-pkg/pkg (downloads a Node 24 base binary
@@ -155,6 +159,8 @@ endif
 	# recipe): tosu needs Node >=24.14 <25, which Debian/Ubuntu/Fedora do not ship
 	cd $(TOSU_SRC_DIR) && $(PNPM) --filter tosu run compile:linux
 	install -m 755 $(TOSU_SRC_DIR)/packages/tosu/dist/tosu $(TOSU_BUILD_DIR)/tosu
+	@grep -a -q "node-$(TOSU_NODE_VERSION)\." $(TOSU_BUILD_DIR)/tosu || \
+		{ echo "$(TOSU_BUILD_DIR)/tosu does not embed Node $(TOSU_NODE_VERSION): set TOSU_NODE_VERSION to the one it does and run 'make tosu-notices'" >&2; exit 1; }
 else
 	cd $(TOSU_SRC_DIR) && $(PNPM) --filter tosu run genver && $(PNPM) --filter tosu run ts:compile
 	mkdir -p $(TOSU_BUILD_DIR)/dist
@@ -188,13 +194,14 @@ tosu-source:
 		-o "$(abspath $(TOSU_SOURCE_TARBALL))" $(TOSU_VERSION)
 	@echo "✓ $(TOSU_SOURCE_TARBALL)"
 
-# Regenerate licenses/tosu/THIRD_PARTY_NOTICES.txt after a TOSU_VERSION bump:
-# tosu's npm production dependencies plus the Node 24 runtime's LICENSE (which
-# covers the OpenSSL, ICU, libuv and V8 it embeds). Needs the network.
+# Regenerate licenses/tosu/THIRD_PARTY_NOTICES.txt after a TOSU_VERSION bump
+# or a TOSU_NODE_VERSION change: tosu's npm production dependencies plus the
+# embedded Node runtime's LICENSE (which covers the OpenSSL, ICU, libuv and V8
+# it embeds), from that release's tag. Needs the network.
 tosu-notices:
 	cd $(TOSU_SRC_DIR) && $(PNPM) install --frozen-lockfile
-	curl -fsSL -o build/node24-LICENSE https://raw.githubusercontent.com/nodejs/node/v24.x/LICENSE
-	python3 scripts/release/tosu_notices.py --src $(TOSU_SRC_DIR) --node-license build/node24-LICENSE \
+	curl -fsSL -o build/node-LICENSE https://raw.githubusercontent.com/nodejs/node/$(TOSU_NODE_VERSION)/LICENSE
+	python3 scripts/release/tosu_notices.py --src $(TOSU_SRC_DIR) --node-license build/node-LICENSE \
 		--version $(TOSU_VERSION:v%=%) --out licenses/tosu/THIRD_PARTY_NOTICES.txt
 
 # B-2: Build firmware with ESP-IDF, cleanly skipped if absent
