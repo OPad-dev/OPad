@@ -27,7 +27,7 @@ Your lifetime counters, settings, layouts, Hall Effect calibration and owner rec
 
 ### Automatic updates
 
-**Install firmware updates automatically** is on by default. With it on, the daemon installs a new firmware version by itself once the pad has gone 30 minutes unused: no key press for 30 minutes and, unless you set the screen never to sleep, the screen asleep. It never updates during a map. If an automatic update of a version fails, it does not try that version again for a day. Untick the box to only update when you click **Update now**. <!-- src: /desktop/daemon/src/firmware_update.rs#AUTO_IDLE --> <!-- src: /desktop/daemon/src/firmware_update.rs#auto_wait --> <!-- src: /desktop/daemon/src/main.rs --> <!-- src: /desktop/daemon/src/updater.rs#read_flag -->
+**Install firmware updates automatically** is on by default. With it on, the daemon installs a new firmware version by itself once the pad has gone 30 minutes unused: no key press for 30 minutes and, unless you set the screen never to sleep, the screen asleep. It never updates during a map. If an automatic update of a version fails, it does not try that version again for a day. Untick the box to only update when you click **Update now**. <!-- src: /desktop/daemon/src/firmware_update.rs#AUTO_IDLE --> <!-- src: /desktop/daemon/src/firmware_update.rs#auto_wait --> <!-- src: /desktop/daemon/src/main.rs#spawn_firmware_auto_updates --> <!-- src: /desktop/daemon/src/updater.rs#read_flag -->
 
 ## Update from a terminal (`opadctl update install firmware`)
 

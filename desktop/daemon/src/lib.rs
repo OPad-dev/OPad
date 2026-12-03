@@ -1,6 +1,8 @@
+pub mod actions;
 pub mod backup;
 pub mod connect;
 pub mod device_actor;
+pub mod device_events;
 pub mod firmware_update;
 pub mod he_debug_log;
 pub mod identity;

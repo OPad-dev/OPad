@@ -27,7 +27,7 @@ Se conservan tus contadores de por vida, ajustes, diseños, calibración Hall Ef
 
 ### Actualizaciones automáticas
 
-**Install firmware updates automatically** está activado de forma predeterminada. Con él activado, el daemon instala por su cuenta una nueva versión del firmware cuando el teclado lleva 30 minutos sin usarse: ninguna pulsación en 30 minutos y, salvo que hayas configurado la pantalla para no suspenderse nunca, la pantalla suspendida. Nunca actualiza durante un mapa. Si falla una actualización automática de una versión, no vuelve a intentar esa versión durante un día. Desmarca la casilla para actualizar solo cuando hagas clic en **Update now**. <!-- src: /desktop/daemon/src/firmware_update.rs#AUTO_IDLE --> <!-- src: /desktop/daemon/src/firmware_update.rs#auto_wait --> <!-- src: /desktop/daemon/src/main.rs --> <!-- src: /desktop/daemon/src/updater.rs#read_flag -->
+**Install firmware updates automatically** está activado de forma predeterminada. Con él activado, el daemon instala por su cuenta una nueva versión del firmware cuando el teclado lleva 30 minutos sin usarse: ninguna pulsación en 30 minutos y, salvo que hayas configurado la pantalla para no suspenderse nunca, la pantalla suspendida. Nunca actualiza durante un mapa. Si falla una actualización automática de una versión, no vuelve a intentar esa versión durante un día. Desmarca la casilla para actualizar solo cuando hagas clic en **Update now**. <!-- src: /desktop/daemon/src/firmware_update.rs#AUTO_IDLE --> <!-- src: /desktop/daemon/src/firmware_update.rs#auto_wait --> <!-- src: /desktop/daemon/src/main.rs#spawn_firmware_auto_updates --> <!-- src: /desktop/daemon/src/updater.rs#read_flag -->
 
 ## Actualizar desde un terminal (`opadctl update install firmware`)
 

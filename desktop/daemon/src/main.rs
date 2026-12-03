@@ -10,7 +10,7 @@ use tracing::{debug, error, info, warn};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use opad_device::{DeviceEvent, DeviceManager};
+use opad_device::DeviceManager;
 use opad_ipc::{create_listener, get_socket_path};
 use opad_layout::{Layout, Screen};
 use opad_model::{CounterState, DeviceConfig, LogSource, RuntimeMode};
@@ -20,14 +20,17 @@ use opad_tosu::{spawn_tosu_supervisor, TosuManager};
 // The modules live in the library (src/lib.rs), built once: the binary and
 // tests/ run the same code
 use opad_daemon::{
-    backup, device_actor, firmware_update, he_debug_log, identity, ipc_handlers, log_hub,
-    osu_window, runtime, shutdown, sync, tosu_choice, updater,
+    actions, backup, device_actor, device_events, firmware_update, he_debug_log, identity,
+    ipc_handlers, log_hub, osu_window, runtime, shutdown, sync, tosu_choice, updater,
 };
 
+use actions::{execute_action, save_tap_stats, ActionContext};
 use device_actor::DeviceCommand;
 use log_hub::{LogHub, LogHubLayer};
-use runtime::{apply_event, PendingOperations, RuntimeAction, RuntimeController, RuntimeEvent};
-use sync::perform_sync;
+use runtime::{
+    apply_event, DaemonState, PendingOperations, RuntimeAction, RuntimeController, RuntimeEvent,
+};
+use updater::UpdateService;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -80,62 +83,7 @@ async fn main() -> Result<()> {
         initial_counters,
         initial_layouts,
         existing_ids,
-    ) = match Storage::open(&db_path) {
-        Ok(s) => {
-            let cfg = s.load_config().unwrap_or_default();
-            let latest = s.load_latest_device_state().unwrap_or(None);
-            let mut layouts = HashMap::new();
-            for screen in Screen::ALL {
-                if let Ok(Some(json)) = s.load_layout(screen.to_wire()) {
-                    match Layout::from_json(&json) {
-                        Ok(layout) => {
-                            layouts.insert(*screen, layout);
-                        }
-                        // A layout from a newer app, say: kept in the
-                        // database, and said so rather than dropped silently
-                        // (D8-04)
-                        Err(e) => warn!("Custom layout for {screen:?} could not be read: {e}"),
-                    }
-                }
-            }
-            // The last pad's counters, until a pad connects. Not its
-            // DeviceInfo: what it reports on connect (key count, protocol,
-            // module) is not stored, so none is made up for it.
-            let init_cnt = latest.map(|(_, counters)| counters).unwrap_or_default();
-            let existing = s
-                .list_device_states()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(stored, _)| stored.device_id)
-                .collect();
-            info!("opad-daemon initialized, storage loaded successfully");
-            (
-                Arc::new(Mutex::new(Some(s))),
-                None,
-                cfg,
-                None,
-                init_cnt,
-                layouts,
-                existing,
-            )
-        }
-        Err(e) => {
-            let err_msg = format!("Database error ({}): {}", db_path.display(), e);
-            error!(
-                "Failed to open/migrate SQLite database: {}. Starting in degraded mode (§P2-12)",
-                err_msg
-            );
-            (
-                Arc::new(Mutex::new(None)),
-                Some(err_msg),
-                DeviceConfig::default(),
-                None,
-                CounterState::default(),
-                HashMap::new(),
-                Vec::new(),
-            )
-        }
-    };
+    ) = open_storage(&db_path);
 
     // This install's identity (§W3-1), needed before the first pad connects
     // so an unclaimed pad can be claimed silently on that first HelloAck.
@@ -146,7 +94,7 @@ async fn main() -> Result<()> {
 
     let start_now = Instant::now();
     // The HE debug firmware's log lines, kept in a file (he_debug_log.rs)
-    let mut he_debug_log = he_debug_log::HeDebugLog::new();
+    let he_debug_log = he_debug_log::HeDebugLog::new();
     let mut controller = RuntimeController::new(
         initial_config.clone(),
         initial_device,
@@ -194,24 +142,7 @@ async fn main() -> Result<()> {
     let tosu_log_path =
         opad_model::paths::tosu_log_path().context("Cannot resolve where to keep the tosu log")?;
 
-    if tosu_log_path.is_file() {
-        if let Ok(content) = read_tail(&tosu_log_path, 64 * 1024) {
-            let lines: Vec<&str> = content.lines().collect();
-            let start = lines.len().saturating_sub(150);
-            for line in &lines[start..] {
-                let clean = opad_tosu::strip_ansi(line);
-                let trimmed = clean.trim();
-                if !trimmed.is_empty() {
-                    log_hub.push(
-                        LogSource::Tosu,
-                        classify_tosu_line(trimmed),
-                        "tosu",
-                        trimmed,
-                    );
-                }
-            }
-        }
-    }
+    replay_tosu_log(&tosu_log_path, &log_hub);
 
     let lh = log_hub.clone();
     let tosu_cb = Arc::new(move |line: &str| {
@@ -252,127 +183,24 @@ async fn main() -> Result<()> {
     // gone unused for firmware_update::AUTO_IDLE. The same install a person's
     // Update now runs, consent given by the setting. A failed version is not
     // tried again for a day.
-    {
-        let daemon_state = daemon_state.clone();
-        let storage = storage.clone();
-        let device_manager = device_manager.clone();
-        let pending_ops = pending_ops.clone();
-        let update_service = update_service.clone();
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(60));
-            loop {
-                ticker.tick().await;
-                if !updater::read_flag(&storage, updater::FIRMWARE_AUTO_KEY) {
-                    continue;
-                }
-                let Some(manifest) = update_service.manifest() else {
-                    continue;
-                };
-                let offer = firmware_update::offer(Some(&manifest), &daemon_state, true, true);
-                let (Some(available), true) = (offer.available.clone(), offer.blockers.is_empty())
-                else {
-                    continue;
-                };
-                // Kept in storage: a restart does not retry a flash that
-                // just failed (D3-06)
-                if !updater::auto_install_due(
-                    updater::firmware_auto_failure(&storage).as_ref(),
-                    &available,
-                    updater::unix_now(),
-                ) {
-                    continue;
-                }
-                // Someone is flashing the pad: not a failure to remember
-                if daemon_state.lock().flash.is_some() {
-                    continue;
-                }
-                if !firmware_update::may_install_unasked(&daemon_state.lock()) {
-                    continue;
-                }
-                if let Some(reason) = firmware_update::auto_wait(&daemon_state.lock()) {
-                    debug!("Firmware {} waits: {}", available, reason);
-                    continue;
-                }
-                let from = offer.installed.clone().unwrap_or_default();
-                info!(
-                    "The pad has gone unused: updating its firmware from {} to {}",
-                    from, available
-                );
-                let outcome = firmware_update::install(
-                    Some(&manifest),
-                    true,
-                    &daemon_state,
-                    &storage,
-                    &*device_manager,
-                    &pending_ops,
-                )
-                .await;
-                let error = match outcome {
-                    Ok(firmware_update::FirmwareUpdateOutcome::Installed { .. }) => None,
-                    Ok(firmware_update::FirmwareUpdateOutcome::Refused { reasons }) => {
-                        Some(reasons.join(" "))
-                    }
-                    Err(e) => Some(e.to_string()),
-                };
-                match &error {
-                    None => info!("Firmware {} installed", available),
-                    Some(e) => {
-                        warn!("Automatic firmware update to {} failed: {}", available, e);
-                        updater::remember_firmware_auto_failure(&storage, &available);
-                    }
-                }
-                updater::record_result(
-                    &storage,
-                    &update_service,
-                    "firmware",
-                    &from,
-                    &available,
-                    error,
-                );
-            }
-        });
-    }
+    spawn_firmware_auto_updates(
+        daemon_state.clone(),
+        storage.clone(),
+        device_manager.clone(),
+        pending_ops.clone(),
+        update_service.clone(),
+    );
 
     // Spawn IPC request handling task
-    {
-        let daemon_state = daemon_state.clone();
-        let storage = storage.clone();
-        let device_manager = device_manager.clone();
-        let log_hub = log_hub.clone();
-        let pending_ops = pending_ops.clone();
-        let update_service = update_service.clone();
-
-        tokio::spawn(async move {
-            loop {
-                match ipc_listener.accept().await {
-                    Ok(mut stream) => {
-                        let daemon_state = daemon_state.clone();
-                        let storage = storage.clone();
-                        let device_manager = device_manager.clone();
-                        let log_hub = log_hub.clone();
-                        let pending_ops = pending_ops.clone();
-                        let update_service = update_service.clone();
-
-                        tokio::spawn(async move {
-                            ipc_handlers::serve_connection(
-                                &mut stream,
-                                &daemon_state,
-                                &storage,
-                                &*device_manager,
-                                &log_hub,
-                                &pending_ops,
-                                Some(&update_service),
-                            )
-                            .await;
-                        });
-                    }
-                    Err(e) => {
-                        warn!("IPC accept error: {}", e);
-                    }
-                }
-            }
-        });
-    }
+    spawn_ipc_server(
+        ipc_listener,
+        daemon_state.clone(),
+        storage.clone(),
+        device_manager.clone(),
+        log_hub.clone(),
+        pending_ops.clone(),
+        update_service.clone(),
+    );
 
     // Main Runtime Coordinator loop (§11: IDLE <-> PLAYING <-> COOLDOWN <-> SYNC)
     let mut tick = tokio::time::interval(Duration::from_millis(50));
@@ -383,9 +211,20 @@ async fn main() -> Result<()> {
     let mut last_instant = Instant::now();
     let mut last_system_time = std::time::SystemTime::now();
     // Syncs run in their own task (they can take ~10 s) and report back here
-    let sync_gate = Arc::new(sync::SyncGate::default());
     let (sync_done_tx, mut sync_done_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<CounterState, String>>();
+    let mut action_ctx = ActionContext {
+        device_cmd: device_cmd.clone(),
+        install_id,
+        storage: storage.clone(),
+        daemon_state: daemon_state.clone(),
+        device_manager: device_manager.clone(),
+        log_hub: log_hub.clone(),
+        pending_ops: pending_ops.clone(),
+        sync_gate: Arc::new(sync::SyncGate::default()),
+        sync_done_tx,
+        he_debug_log,
+    };
     // SIGTERM, Ctrl+C or a closed console, or IpcRequest::Shutdown
     let stop = shutdown::requested();
     tokio::pin!(stop);
@@ -415,130 +254,7 @@ async fn main() -> Result<()> {
                         anyhow::bail!("The device event channel closed");
                     }
                 };
-                match dev_event {
-                    DeviceEvent::Connected(info, dev_cfg) => {
-                        info!(
-                            "ESP32 Device Connected: ID={}, Board={}, Firmware={}, Slot={}",
-                            info.device_id,
-                            info.board_profile,
-                            info.firmware_version,
-                            info.running_partition.as_deref().unwrap_or("unknown"),
-                        );
-                        event_opt = Some(RuntimeEvent::DeviceConnected(info, dev_cfg));
-                    }
-                    DeviceEvent::Ownership { owner_id } => {
-                        event_opt = Some(RuntimeEvent::DeviceOwnership(owner_id));
-                    }
-                    DeviceEvent::Disconnected => {
-                        warn!("ESP32 Device Disconnected");
-                        event_opt = Some(RuntimeEvent::DeviceDisconnected);
-                    }
-                    DeviceEvent::Counters(c) => {
-                        event_opt = Some(RuntimeEvent::DeviceCounters(c));
-                    }
-                    DeviceEvent::StatusUpdate(status) => {
-                        let cal = status.he_calibration.map(|c| opad_model::HeCalibrationStatus {
-                            key3_calibrated: c.key3_calibrated,
-                            key3_full: c.key3_full,
-                            key3_rest: c.key3_rest,
-                            key1_calibrated: c.key1_calibrated,
-                            key2_calibrated: c.key2_calibrated,
-                            key1_rest: c.key1_rest,
-                            key1_full: c.key1_full,
-                            key2_rest: c.key2_rest,
-                            key2_full: c.key2_full,
-                            is_locked: c.is_locked,
-                            is_calibrating: c.is_calibrating,
-                            noise_floor_rest: c.noise_floor_rest,
-                            noise_floor_movement: c.noise_floor_movement,
-                            actuation_kept: c.actuation_kept,
-                            health: c.health.map(|h| opad_model::HeHealth {
-                                frames: h.frames,
-                                late_frames: h.late_frames,
-                                long_gaps: h.long_gaps,
-                                max_gap_us: h.max_gap_us,
-                                crc_errors: h.crc_errors,
-                                spi_errors: h.spi_errors,
-                                foreign_words: h.foreign_words,
-                                railed_samples: h.railed_samples,
-                                key_faults: h.key_faults,
-                                stalls: h.stalls,
-                                restarts: h.restarts,
-                                max_read_us: h.max_read_us,
-                                faulted_keys: h.faulted_keys,
-                                mirrored_keys: h.mirrored_keys,
-                            }),
-                        });
-                        event_opt = Some(RuntimeEvent::DeviceStatus {
-                            latency: opad_model::LatencyStats {
-                                samples: status.latency_samples,
-                                p50_us: status.latency_p50_us,
-                                p99_us: status.latency_p99_us,
-                                p999_us: status.latency_p999_us,
-                                max_us: status.latency_max_us,
-                                deferred_reports: status.hid_deferred_reports,
-                            },
-                            he_calibration: cal,
-                            display_asleep: status.display_asleep,
-                            key3: opad_model::Key3Counters {
-                                lifetime: status.lifetime_key3,
-                                map: status.map_key3,
-                            },
-                        });
-                    }
-                    DeviceEvent::CounterSyncResult { .. } => {}
-                    DeviceEvent::ConfigAck { .. } => {}
-                    DeviceEvent::LayoutAck { screen, success, message } => {
-                        let note = if message.is_empty() { String::new() } else { format!(" ({})", message) };
-                        info!(
-                            "Layout {} {}{}",
-                            Screen::from_wire(screen).map_or("?", |s| s.label()),
-                            if success { "applied" } else { "rejected" },
-                            note
-                        );
-                    }
-                    DeviceEvent::LogBatch(batch) => {
-                        event_opt = Some(RuntimeEvent::DeviceLogBatch(batch));
-                    }
-                    DeviceEvent::PinDetected { .. } | DeviceEvent::BoardTest(_) => {}
-                    DeviceEvent::KeyPressTimes(on) => {
-                        event_opt = Some(RuntimeEvent::PadPressTimes(on));
-                    }
-                    DeviceEvent::KeyPresses { now_us, presses, dropped, received } => {
-                        event_opt = Some(RuntimeEvent::PadPresses { now_us, presses, dropped, received });
-                    }
-                    // Read by the update that asked for it (opad_device::ota)
-                    DeviceEvent::OtaStatus(_) => {}
-                    // A refused claim leaves the previous owner on the pad;
-                    // the next HelloAck's owner_id decides again (§W3-2)
-                    DeviceEvent::ClaimOwnershipAck { success, message, .. } => {
-                        if success {
-                            info!("Pad ownership recorded");
-                        } else {
-                            warn!("Pad ownership claim not applied: {}", message);
-                        }
-                    }
-                    DeviceEvent::HeCalibrationProgress(prog) => {
-                        let stage = opad_model::HeCalStage::from_wire(prog.stage as u32);
-                        let error = opad_model::HeCalError::from_wire(prog.error as u32);
-                        event_opt = Some(RuntimeEvent::DeviceHeCalibrationProgress(
-                            opad_model::HeCalibrationProgress {
-                                stage,
-                                key_index: prog.key_index,
-                                presses_done: prog.presses_done,
-                                error,
-                                error_message: prog.error_message,
-                                raw_value: prog.raw_value,
-                                key1_rest: prog.key1_rest,
-                                key1_full: prog.key1_full,
-                                key2_rest: prog.key2_rest,
-                                key2_full: prog.key2_full,
-                                key3_rest: prog.key3_rest,
-                                key3_full: prog.key3_full,
-                            },
-                        ));
-                    }
-                }
+                event_opt = device_events::runtime_event(dev_event);
             }
 
             // 2. Telemetry events from tosu
@@ -622,37 +338,7 @@ async fn main() -> Result<()> {
                 // Retry opening SQLite every 60s if unavailable (§P2-12)
                 if storage.lock().is_none() && last_db_retry.elapsed() >= Duration::from_secs(60) {
                     last_db_retry = Instant::now();
-                    info!("Retrying SQLite database connection at {}", db_path.display());
-                    match Storage::open(&db_path) {
-                        Ok(s) => {
-                            info!("Successfully reconnected to SQLite database at {}", db_path.display());
-                            let cfg = s.load_config().ok();
-                            let mut layouts = Vec::new();
-                            for screen in Screen::ALL {
-                                if let Ok(Some(json)) = s.load_layout(screen.to_wire()) {
-                                    if let Ok(l) = Layout::from_json(&json) {
-                                        layouts.push((*screen, l));
-                                    }
-                                }
-                            }
-                            let device_id = daemon_state.lock().device_info.as_ref().map(|i| i.device_id.clone());
-                            let stored_dev = if let Some(device_id) = &device_id {
-                                s.load_device_state(device_id).unwrap_or(None)
-                            } else {
-                                None
-                            };
-                            *storage.lock() = Some(s);
-                            let _ = apply_event(&mut controller, &daemon_state, &pending_ops, RuntimeEvent::SqliteReconnected {
-                                config: cfg,
-                                layouts,
-                                stored_device: stored_dev,
-                            }, now);
-                        }
-                        Err(e) => {
-                            warn!("SQLite database reconnection attempt failed: {}", e);
-                            let _ = apply_event(&mut controller, &daemon_state, &pending_ops, RuntimeEvent::SqliteError(format!("Database error ({}): {}", db_path.display(), e)), now);
-                        }
-                    }
+                    reopen_storage(&db_path, &storage, &daemon_state, &pending_ops, &mut controller, now);
                 }
 
                 event_opt = Some(RuntimeEvent::Tick(now));
@@ -664,175 +350,7 @@ async fn main() -> Result<()> {
             let actions = apply_event(&mut controller, &daemon_state, &pending_ops, event, now);
 
             for action in actions {
-                match action {
-                    RuntimeAction::SendTimeSync => {
-                        let _ = device_cmd.send(DeviceCommand::TimeSync).await;
-                    }
-                    RuntimeAction::ClaimOwnership => {
-                        // §W3-2: an NVS write, which the firmware honours only
-                        // in IDLE. Connect time already is one.
-                        if let Some(owner) =
-                            install_id.as_deref().and_then(identity::parse_owner_id)
-                        {
-                            let _ = device_cmd
-                                .send(DeviceCommand::ClaimOwnership(owner.to_vec()))
-                                .await;
-                        }
-                    }
-                    RuntimeAction::SendConfig(cfg) => {
-                        let _ = device_cmd.send(DeviceCommand::Config(Box::new(cfg))).await;
-                    }
-                    RuntimeAction::SaveDeviceConfig(cfg) => {
-                        let s_guard = storage.lock();
-                        if let Some(s) = s_guard.as_ref() {
-                            if let Err(e) = s.save_config(&cfg) {
-                                warn!("Failed to persist device configuration from pad: {}", e);
-                            } else {
-                                info!("Saved pad configuration to SQLite database");
-                            }
-                        }
-                    }
-                    RuntimeAction::SendHostStatus {
-                        tosu_connected,
-                        is_playing,
-                        play_id,
-                        osu_active,
-                    } => {
-                        let _ = device_cmd
-                            .send(DeviceCommand::HostStatus {
-                                tosu_connected,
-                                is_playing,
-                                play_id,
-                                osu_active,
-                            })
-                            .await;
-                    }
-                    RuntimeAction::SendDataUpdate(changes) => {
-                        let _ = device_cmd.send(DeviceCommand::DataUpdate(changes)).await;
-                    }
-                    RuntimeAction::PlayAnimation { animation, grade } => {
-                        let _ = device_cmd
-                            .send(DeviceCommand::PlayAnimation { animation, grade })
-                            .await;
-                    }
-                    RuntimeAction::SendLayout(screen, layout) => {
-                        let _ = device_cmd.send(DeviceCommand::Layout(screen, layout)).await;
-                    }
-                    RuntimeAction::TakeOverIfPadIsAhead => {
-                        let ds = daemon_state.clone();
-                        let stg = storage.clone();
-                        let dm = device_manager.clone();
-                        let hub = log_hub.clone();
-                        let po = pending_ops.clone();
-                        tokio::spawn(async move {
-                            ipc_handlers::take_over_if_pad_is_ahead(&ds, &stg, &*dm, &hub, &po)
-                                .await;
-                        });
-                    }
-                    RuntimeAction::TriggerSync => {
-                        let ds = daemon_state.clone();
-                        let stg = storage.clone();
-                        let dm = device_manager.clone();
-                        let po = pending_ops.clone();
-                        let done = sync_done_tx.clone();
-                        // One sync at a time; triggers meanwhile run it once
-                        // more instead of queueing one each (D2-06)
-                        if sync_gate.request() {
-                            let gate = sync_gate.clone();
-                            tokio::spawn(async move {
-                                loop {
-                                    let res = perform_sync(&ds, &stg, &*dm, &po).await;
-                                    let _ = done.send(res);
-                                    if !gate.finished() {
-                                        break;
-                                    }
-                                }
-                            });
-                        }
-                    }
-                    RuntimeAction::RequestDeviceStatus => {
-                        let _ = device_cmd.send(DeviceCommand::RequestStatus).await;
-                    }
-                    RuntimeAction::SetStorageWritesAllowed(allowed) => {
-                        if let Some(s) = storage.lock().as_mut() {
-                            s.set_writes_allowed(allowed);
-                        }
-                    }
-                    RuntimeAction::SaveInitialDeviceState(info, counters) => {
-                        if let Some(s) = storage.lock().as_ref() {
-                            let _ = s.save_device_state(&info, &counters);
-                        }
-                    }
-                    RuntimeAction::TouchDeviceLastSeen(device_id) => {
-                        if let Some(s) = storage.lock().as_ref() {
-                            let _ = s.touch_device_last_seen(&device_id);
-                        }
-                    }
-                    RuntimeAction::PushEspLog {
-                        level,
-                        tag,
-                        message,
-                    } => {
-                        if he_debug_log::HeDebugLog::is_debug_tag(&tag) {
-                            he_debug_log.write(&level.to_string(), &tag, &message);
-                        }
-                        log_hub.push(LogSource::Esp, level, &tag, message);
-                    }
-                    RuntimeAction::SaveTapStats {
-                        attempts,
-                        period_days,
-                    } => {
-                        save_tap_stats(
-                            &storage,
-                            &daemon_state,
-                            &mut controller,
-                            attempts,
-                            period_days,
-                        );
-                    }
-                    RuntimeAction::RefreshTapHistory => {
-                        runtime::refresh_tap_history(&storage, &daemon_state);
-                    }
-                    RuntimeAction::WriteAutoBackup => {
-                        // Synchronous and cheap (one small JSON file), and we
-                        // are in IDLE by construction. Every failure inside is
-                        // logged and swallowed: a backup must never be able to
-                        // take the daemon down or hold up anything else.
-                        if let Some(backup) = backup::current(&daemon_state, &storage) {
-                            if let Some(at) = backup::write_and_log(&backup) {
-                                daemon_state.lock().last_backup = Some(backup::format_stamp(at));
-                            }
-                        }
-                    }
-                    RuntimeAction::LaunchGuiCalibration => {
-                        info!("Pad is uncalibrated; launching GUI on calibration page");
-                        let exe = std::env::current_exe()
-                            .ok()
-                            .and_then(|p| {
-                                p.parent().map(|d| {
-                                    d.join(if cfg!(windows) {
-                                        "opad-gui.exe"
-                                    } else {
-                                        "opad-gui"
-                                    })
-                                })
-                            })
-                            .filter(|p| p.exists())
-                            .unwrap_or_else(|| std::path::PathBuf::from("opad-gui"));
-                        let mut cmd = tokio::process::Command::new(exe);
-                        cmd.arg("--page").arg("calibrate");
-                        match cmd.spawn() {
-                            // Reaped when it exits (a hand-off to a running
-                            // app exits at once), not left a zombie (D2-13)
-                            Ok(mut child) => {
-                                tokio::spawn(async move {
-                                    let _ = child.wait().await;
-                                });
-                            }
-                            Err(e) => warn!("Failed to launch opad-gui on calibration page: {e}"),
-                        }
-                    }
-                }
+                execute_action(action, &mut action_ctx, &mut controller).await;
             }
         }
     }
@@ -856,50 +374,284 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Saves the tap rate of ended attempts and the history period. IDLE by
-/// construction. A failure keeps the attempts queued for the next IDLE tick
-/// rather than losing them.
-fn save_tap_stats(
-    storage: &Arc<Mutex<Option<Storage>>>,
-    daemon_state: &Arc<Mutex<runtime::DaemonState>>,
-    controller: &mut RuntimeController,
-    attempts: Vec<opad_model::tap_rate::AttemptStats>,
-    period_days: Option<u32>,
-) {
-    let (unsaved, period_saved) = match storage.lock().as_ref() {
-        None => (Some(attempts), period_days.is_none()),
-        Some(s) => {
-            let unsaved = match s.save_tap_attempts(&attempts) {
-                Ok(n) => {
-                    if n > 0 {
-                        info!("Saved the tap rate of {} attempts", n);
+/// What the database held when the daemon started, or the defaults of degraded
+/// mode with the error that caused it
+type StoredState = (
+    Arc<Mutex<Option<Storage>>>,
+    Option<String>,
+    DeviceConfig,
+    Option<opad_model::DeviceInfo>,
+    CounterState,
+    HashMap<Screen, Layout>,
+    Vec<String>,
+);
+
+fn open_storage(db_path: &std::path::Path) -> StoredState {
+    match Storage::open(db_path) {
+        Ok(s) => {
+            let cfg = s.load_config().unwrap_or_default();
+            let latest = s.load_latest_device_state().unwrap_or(None);
+            let mut layouts = HashMap::new();
+            for screen in Screen::ALL {
+                if let Ok(Some(json)) = s.load_layout(screen.to_wire()) {
+                    match Layout::from_json(&json) {
+                        Ok(layout) => {
+                            layouts.insert(*screen, layout);
+                        }
+                        // A layout from a newer app, say: kept in the
+                        // database, and said so rather than dropped silently
+                        // (D8-04)
+                        Err(e) => warn!("Custom layout for {screen:?} could not be read: {e}"),
                     }
-                    None
+                }
+            }
+            // The last pad's counters, until a pad connects. Not its
+            // DeviceInfo: what it reports on connect (key count, protocol,
+            // module) is not stored, so none is made up for it.
+            let init_cnt = latest.map(|(_, counters)| counters).unwrap_or_default();
+            let existing = s
+                .list_device_states()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(stored, _)| stored.device_id)
+                .collect();
+            info!("opad-daemon initialized, storage loaded successfully");
+            (
+                Arc::new(Mutex::new(Some(s))),
+                None,
+                cfg,
+                None,
+                init_cnt,
+                layouts,
+                existing,
+            )
+        }
+        Err(e) => {
+            let err_msg = format!("Database error ({}): {}", db_path.display(), e);
+            error!(
+                "Failed to open/migrate SQLite database: {}. Starting in degraded mode (§P2-12)",
+                err_msg
+            );
+            (
+                Arc::new(Mutex::new(None)),
+                Some(err_msg),
+                DeviceConfig::default(),
+                None,
+                CounterState::default(),
+                HashMap::new(),
+                Vec::new(),
+            )
+        }
+    }
+}
+
+/// The end of the tosu log a previous run left, shown as log lines
+fn replay_tosu_log(path: &std::path::Path, log_hub: &LogHub) {
+    if path.is_file() {
+        if let Ok(content) = read_tail(path, 64 * 1024) {
+            let lines: Vec<&str> = content.lines().collect();
+            let start = lines.len().saturating_sub(150);
+            for line in &lines[start..] {
+                let clean = opad_tosu::strip_ansi(line);
+                let trimmed = clean.trim();
+                if !trimmed.is_empty() {
+                    log_hub.push(
+                        LogSource::Tosu,
+                        classify_tosu_line(trimmed),
+                        "tosu",
+                        trimmed,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn spawn_firmware_auto_updates(
+    daemon_state: Arc<Mutex<DaemonState>>,
+    storage: Arc<Mutex<Option<Storage>>>,
+    device_manager: Arc<DeviceManager>,
+    pending_ops: Arc<Mutex<PendingOperations>>,
+    update_service: UpdateService,
+) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            ticker.tick().await;
+            if !updater::read_flag(&storage, updater::FIRMWARE_AUTO_KEY) {
+                continue;
+            }
+            let Some(manifest) = update_service.manifest() else {
+                continue;
+            };
+            let offer = firmware_update::offer(Some(&manifest), &daemon_state, true, true);
+            let (Some(available), true) = (offer.available.clone(), offer.blockers.is_empty())
+            else {
+                continue;
+            };
+            // Kept in storage: a restart does not retry a flash that
+            // just failed (D3-06)
+            if !updater::auto_install_due(
+                updater::firmware_auto_failure(&storage).as_ref(),
+                &available,
+                updater::unix_now(),
+            ) {
+                continue;
+            }
+            // Someone is flashing the pad: not a failure to remember
+            if daemon_state.lock().flash.is_some() {
+                continue;
+            }
+            if !firmware_update::may_install_unasked(&daemon_state.lock()) {
+                continue;
+            }
+            if let Some(reason) = firmware_update::auto_wait(&daemon_state.lock()) {
+                debug!("Firmware {} waits: {}", available, reason);
+                continue;
+            }
+            let from = offer.installed.clone().unwrap_or_default();
+            info!(
+                "The pad has gone unused: updating its firmware from {} to {}",
+                from, available
+            );
+            let outcome = firmware_update::install(
+                Some(&manifest),
+                true,
+                &daemon_state,
+                &storage,
+                &*device_manager,
+                &pending_ops,
+            )
+            .await;
+            let error = match outcome {
+                Ok(firmware_update::FirmwareUpdateOutcome::Installed { .. }) => None,
+                Ok(firmware_update::FirmwareUpdateOutcome::Refused { reasons }) => {
+                    Some(reasons.join(" "))
+                }
+                Err(e) => Some(e.to_string()),
+            };
+            match &error {
+                None => info!("Firmware {} installed", available),
+                Some(e) => {
+                    warn!("Automatic firmware update to {} failed: {}", available, e);
+                    updater::remember_firmware_auto_failure(&storage, &available);
+                }
+            }
+            updater::record_result(
+                &storage,
+                &update_service,
+                "firmware",
+                &from,
+                &available,
+                error,
+            );
+        }
+    });
+}
+
+fn spawn_ipc_server(
+    ipc_listener: opad_ipc::IpcListener,
+    daemon_state: Arc<Mutex<DaemonState>>,
+    storage: Arc<Mutex<Option<Storage>>>,
+    device_manager: Arc<DeviceManager>,
+    log_hub: LogHub,
+    pending_ops: Arc<Mutex<PendingOperations>>,
+    update_service: UpdateService,
+) {
+    tokio::spawn(async move {
+        loop {
+            match ipc_listener.accept().await {
+                Ok(mut stream) => {
+                    let daemon_state = daemon_state.clone();
+                    let storage = storage.clone();
+                    let device_manager = device_manager.clone();
+                    let log_hub = log_hub.clone();
+                    let pending_ops = pending_ops.clone();
+                    let update_service = update_service.clone();
+
+                    tokio::spawn(async move {
+                        ipc_handlers::serve_connection(
+                            &mut stream,
+                            &daemon_state,
+                            &storage,
+                            &*device_manager,
+                            &log_hub,
+                            &pending_ops,
+                            Some(&update_service),
+                        )
+                        .await;
+                    });
                 }
                 Err(e) => {
-                    warn!(
-                        "Cannot save the tap rate of {} attempts yet: {}",
-                        attempts.len(),
-                        e
-                    );
-                    Some(attempts)
+                    warn!("IPC accept error: {}", e);
                 }
-            };
-            let period_saved = period_days.is_none_or(|days| {
-                s.set_tap_history_days(days)
-                    .map_err(|e| warn!("Cannot save the tap rate history period yet: {}", e))
-                    .is_ok()
-            });
-            (unsaved, period_saved)
+            }
         }
-    };
-    if let Some(attempts) = unsaved {
-        controller.requeue_tap_attempts(attempts);
+    });
+}
+
+/// One attempt to open the database the daemon is running without (§P2-12)
+fn reopen_storage(
+    db_path: &std::path::Path,
+    storage: &Arc<Mutex<Option<Storage>>>,
+    daemon_state: &Arc<Mutex<DaemonState>>,
+    pending_ops: &Arc<Mutex<PendingOperations>>,
+    controller: &mut RuntimeController,
+    now: Instant,
+) {
+    info!(
+        "Retrying SQLite database connection at {}",
+        db_path.display()
+    );
+    match Storage::open(db_path) {
+        Ok(s) => {
+            info!(
+                "Successfully reconnected to SQLite database at {}",
+                db_path.display()
+            );
+            let cfg = s.load_config().ok();
+            let mut layouts = Vec::new();
+            for screen in Screen::ALL {
+                if let Ok(Some(json)) = s.load_layout(screen.to_wire()) {
+                    if let Ok(l) = Layout::from_json(&json) {
+                        layouts.push((*screen, l));
+                    }
+                }
+            }
+            let device_id = daemon_state
+                .lock()
+                .device_info
+                .as_ref()
+                .map(|i| i.device_id.clone());
+            let stored_dev = if let Some(device_id) = &device_id {
+                s.load_device_state(device_id).unwrap_or(None)
+            } else {
+                None
+            };
+            *storage.lock() = Some(s);
+            let _ = apply_event(
+                controller,
+                daemon_state,
+                pending_ops,
+                RuntimeEvent::SqliteReconnected {
+                    config: cfg,
+                    layouts,
+                    stored_device: stored_dev,
+                },
+                now,
+            );
+        }
+        Err(e) => {
+            warn!("SQLite database reconnection attempt failed: {}", e);
+            let _ = apply_event(
+                controller,
+                daemon_state,
+                pending_ops,
+                RuntimeEvent::SqliteError(format!("Database error ({}): {}", db_path.display(), e)),
+                now,
+            );
+        }
     }
-    if !period_saved {
-        daemon_state.lock().tap.period_unsaved = true;
-    }
-    runtime::refresh_tap_history(storage, daemon_state);
 }
 
 /// Level of a tosu output line (ANSI already stripped), from its wording
