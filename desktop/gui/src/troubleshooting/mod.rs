@@ -10,6 +10,18 @@
 //!    permission tosu needs
 //! 5. Report: everything above in one file to send with a bug report
 
+mod beep;
+mod key_source;
+mod key_tester;
+mod report;
+mod update;
+
+use beep::*;
+pub use key_source::{iced_key_usage, switch_input_stream, watched_keys};
+use key_tester::{push_line, CHATTER_MS, FLUTTER_MS};
+pub use key_tester::{KeyTrackerState, Severity};
+pub use report::generate_diagnostic_bundle;
+
 use crate::he_monitor::{HeFinding, HeMonitorEvent};
 use crate::theme::{self, caption, heading, muted};
 use crate::widgets::{line, scrolling, tab_bar};
@@ -21,398 +33,6 @@ use opad_model::board_test::{
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-
-#[cfg(windows)]
-#[link(name = "user32")]
-extern "system" {
-    fn GetAsyncKeyState(vKey: i32) -> i16;
-}
-
-#[cfg(windows)]
-#[link(name = "kernel32")]
-extern "system" {
-    fn Beep(dwFreq: u32, dwDuration: u32) -> i32;
-}
-
-#[cfg(windows)]
-fn is_key_down(vk: i32) -> bool {
-    unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
-}
-
-/// A beep is playing: one more during it is dropped, so a chatter storm
-/// does not start a thread and a player per bounce (D5-06)
-static BEEPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Claims `playing` for a new beep; false while one still plays
-fn start_beep(playing: &std::sync::atomic::AtomicBool) -> bool {
-    !playing.swap(true, std::sync::atomic::Ordering::AcqRel)
-}
-
-#[cfg(windows)]
-pub fn play_chatter_beep() {
-    if !start_beep(&BEEPING) {
-        return;
-    }
-    std::thread::spawn(|| {
-        unsafe {
-            Beep(1760, 40);
-        }
-        BEEPING.store(false, std::sync::atomic::Ordering::Release);
-    });
-}
-
-/// 40 ms of a 1760 Hz sine as a 16-bit mono WAV, the same tone as Windows' Beep
-#[cfg(target_os = "linux")]
-fn chatter_beep_wav() -> Vec<u8> {
-    const RATE: u32 = 44_100;
-    let samples: Vec<i16> = (0..RATE * 40 / 1000)
-        .map(|n| {
-            let t = n as f32 / RATE as f32;
-            (0.2 * i16::MAX as f32 * (2.0 * std::f32::consts::PI * 1760.0 * t).sin()) as i16
-        })
-        .collect();
-    let data_len = (samples.len() * 2) as u32;
-    let mut wav = Vec::with_capacity(44 + data_len as usize);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes()); // fmt chunk size
-    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-    wav.extend_from_slice(&RATE.to_le_bytes());
-    wav.extend_from_slice(&(RATE * 2).to_le_bytes()); // byte rate
-    wav.extend_from_slice(&2u16.to_le_bytes()); // block align
-    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
-    for s in samples {
-        wav.extend_from_slice(&s.to_le_bytes());
-    }
-    wav
-}
-
-#[cfg(target_os = "linux")]
-const BEEP_WAV_NAME: &str = "chatter-beep.wav";
-
-/// Writes the beep's WAV into `dir` (the app's state directory) and returns
-/// its path. Written to a new file and renamed over the name, so a symlink
-/// planted there is replaced rather than written through (D5-06).
-#[cfg(target_os = "linux")]
-fn write_beep_wav(dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    use std::io::Write;
-    std::fs::create_dir_all(dir)?;
-    let path = dir.join(BEEP_WAV_NAME);
-    let temp = dir.join(format!("{BEEP_WAV_NAME}.{}.tmp", std::process::id()));
-    let _ = std::fs::remove_file(&temp);
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .and_then(|mut f| f.write_all(&chatter_beep_wav()))
-        .and_then(|()| std::fs::rename(&temp, &path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    written.map(|()| path)
-}
-
-/// Plays the beep through the desktop's own player (PipeWire, PulseAudio or
-/// ALSA's aplay, whichever exists) rather than linking an audio library: a
-/// linked libasound made opad-gui refuse to start on systems without it, the
-/// AppImage included, for the sake of a diagnostic beep.
-#[cfg(target_os = "linux")]
-pub fn play_chatter_beep() {
-    if !start_beep(&BEEPING) {
-        return;
-    }
-    std::thread::spawn(|| {
-        play_beep_now();
-        BEEPING.store(false, std::sync::atomic::Ordering::Release);
-    });
-}
-
-#[cfg(target_os = "linux")]
-fn play_beep_now() {
-    static WAV: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let wav = WAV.get_or_init(|| {
-        let dir = opad_model::paths::state_dir().ok()?;
-        write_beep_wav(&dir)
-            .map_err(|e| tracing::warn!("Could not write the chatter beep: {e}"))
-            .ok()
-    });
-    if let Some(path) = wav {
-        for player in ["pw-play", "paplay", "aplay"] {
-            let mut cmd = std::process::Command::new(player);
-            if player == "aplay" {
-                cmd.arg("-q");
-            }
-            let spawned = cmd
-                .arg(path)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-            if let Ok(mut child) = spawned {
-                let _ = child.wait();
-                return;
-            }
-        }
-    }
-    // No player: the terminal bell, if there is a terminal
-    print!("\x07");
-    let _ = std::io::Write::flush(&mut std::io::stdout());
-}
-
-#[cfg(target_os = "linux")]
-const EVDEV_RESCAN_INTERVAL: Duration = Duration::from_secs(2);
-
-/// The keys a binding can name (HID usage page 7) that the key test knows,
-/// as (HID usage, evdev code, Windows virtual-key): letters, digits, Enter
-/// to `/`, the arrows and the modifiers. Others are not tested.
-#[rustfmt::skip]
-const KEY_TABLE: &[(u32, u16, i32)] = &[
-    (0x04, 30, 0x41), (0x05, 48, 0x42), (0x06, 46, 0x43), (0x07, 32, 0x44),
-    (0x08, 18, 0x45), (0x09, 33, 0x46), (0x0A, 34, 0x47), (0x0B, 35, 0x48),
-    (0x0C, 23, 0x49), (0x0D, 36, 0x4A), (0x0E, 37, 0x4B), (0x0F, 38, 0x4C),
-    (0x10, 50, 0x4D), (0x11, 49, 0x4E), (0x12, 24, 0x4F), (0x13, 25, 0x50),
-    (0x14, 16, 0x51), (0x15, 19, 0x52), (0x16, 31, 0x53), (0x17, 20, 0x54),
-    (0x18, 22, 0x55), (0x19, 47, 0x56), (0x1A, 17, 0x57), (0x1B, 45, 0x58),
-    (0x1C, 21, 0x59), (0x1D, 44, 0x5A),
-    // 1-9, then 0
-    (0x1E, 2, 0x31), (0x1F, 3, 0x32), (0x20, 4, 0x33), (0x21, 5, 0x34),
-    (0x22, 6, 0x35), (0x23, 7, 0x36), (0x24, 8, 0x37), (0x25, 9, 0x38),
-    (0x26, 10, 0x39), (0x27, 11, 0x30),
-    // Enter, Esc, Backspace, Tab, Space, - = [ ] \ ; ' ` , . /
-    (0x28, 28, 0x0D), (0x29, 1, 0x1B), (0x2A, 14, 0x08), (0x2B, 15, 0x09),
-    (0x2C, 57, 0x20), (0x2D, 12, 0xBD), (0x2E, 13, 0xBB), (0x2F, 26, 0xDB),
-    (0x30, 27, 0xDD), (0x31, 43, 0xDC), (0x33, 39, 0xBA), (0x34, 40, 0xDE),
-    (0x35, 41, 0xC0), (0x36, 51, 0xBC), (0x37, 52, 0xBE), (0x38, 53, 0xBF),
-    // Right, Left, Down, Up
-    (0x4F, 106, 0x27), (0x50, 105, 0x25), (0x51, 108, 0x28), (0x52, 103, 0x26),
-    // Left and right Ctrl, Shift, Alt
-    (0xE0, 29, 0xA2), (0xE1, 42, 0xA0), (0xE2, 56, 0xA4), (0xE4, 97, 0xA3),
-    (0xE5, 54, 0xA1), (0xE6, 100, 0xA5),
-];
-
-fn key_entry(usage: u32) -> Option<&'static (u32, u16, i32)> {
-    KEY_TABLE.iter().find(|(u, ..)| *u == usage)
-}
-
-/// The evdev key code of a HID usage the pad sends
-#[cfg(target_os = "linux")]
-fn hid_usage_to_evdev(usage: u32) -> Option<evdev::KeyCode> {
-    key_entry(usage).map(|&(_, code, _)| evdev::KeyCode::new(code))
-}
-
-/// The Windows virtual-key code of a HID usage the pad sends
-#[cfg(any(windows, test))]
-fn hid_usage_to_vk(usage: u32) -> Option<i32> {
-    key_entry(usage).map(|&(.., vk)| vk)
-}
-
-/// The HID usage of a key the app's window was told about: a character, or
-/// a named key the table knows. Left and right modifiers look the same
-/// here, so they are left to the pad's own input device.
-pub fn iced_key_usage(key: &iced::keyboard::Key) -> Option<u32> {
-    use iced::keyboard::{key::Named, Key};
-    match key {
-        Key::Character(c) => opad_model::char_to_hid_usage(c),
-        Key::Named(named) => match named {
-            Named::Enter => Some(0x28),
-            Named::Escape => Some(0x29),
-            Named::Backspace => Some(0x2A),
-            Named::Tab => Some(0x2B),
-            Named::Space => Some(0x2C),
-            Named::ArrowRight => Some(0x4F),
-            Named::ArrowLeft => Some(0x50),
-            Named::ArrowDown => Some(0x51),
-            Named::ArrowUp => Some(0x52),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The HID usages the key test watches (0: none): key 3 only on a pad that
-/// has it
-pub fn watched_keys(usages: [u32; 3], key_count: usize) -> [u32; 3] {
-    let [k1, k2, k3] = usages;
-    [k1, k2, if key_count >= 3 { k3 } else { 0 }]
-}
-
-/// Every input device of the pad that reports one of the bound keys. Linux
-/// makes one per HID interface, and the pad sends key 1 on its keyboard
-/// interface and key 2 on the second one, so reading only one misses a key.
-#[cfg(target_os = "linux")]
-fn open_opad_evdevs(codes: &[Option<evdev::KeyCode>]) -> Vec<evdev::Device> {
-    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let found: Vec<evdev::Device> = evdev::enumerate()
-        .map(|(_, dev)| dev)
-        .filter(|dev| {
-            let id = dev.input_id();
-            let keys = dev.supported_keys();
-            reads_pad_keys(
-                id.vendor(),
-                id.product(),
-                |code| keys.is_some_and(|k| k.contains(code)),
-                codes,
-            )
-        })
-        .collect();
-    if found.is_empty() && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        tracing::warn!(
-            "Cannot open the OPad's input device, so switch diagnostics see no presses. \
-             Is the pad plugged in and 70-opad.rules installed (it grants access to it)?"
-        );
-    }
-    found
-}
-
-/// Whether an input device is one of the pad's (its USB IDs; 0x4001 is
-/// release-candidate firmware before it had OPad's own PID) and reports one
-/// of the bound keys: its mouse and media collections do not
-#[cfg(target_os = "linux")]
-fn reads_pad_keys(
-    vendor: u16,
-    product: u16,
-    reports: impl Fn(evdev::KeyCode) -> bool,
-    codes: &[Option<evdev::KeyCode>],
-) -> bool {
-    vendor == 0x303a
-        && matches!(product, 0x8415 | 0x4001)
-        && codes.iter().flatten().any(|c| reports(*c))
-}
-
-/// Every press and release of the keys on the pad's input devices, in
-/// order and stamped with the kernel's own event time. Reading the key state
-/// every few ms instead lost a 5 ms ghost tap and its 5 ms gap between two
-/// reads, so the chatter check never saw it.
-#[cfg(target_os = "linux")]
-fn linux_key_events(keys: &[u32; 3], tx: &tokio::sync::mpsc::UnboundedSender<DiagnosticsMessage>) {
-    use std::time::SystemTime;
-    let codes = keys.map(hid_usage_to_evdev);
-    let mut devs: Vec<evdev::Device> = Vec::new();
-    let mut last_scan: Option<Instant> = None;
-    let mut last: [Option<bool>; 3] = [None; 3];
-    let send = |i: usize, is_down: bool, at: Instant, last: &mut [Option<bool>; 3]| {
-        if last[i] != Some(is_down) {
-            last[i] = Some(is_down);
-            let _ = tx.send(DiagnosticsMessage::KeyEvent {
-                key_idx: i as u8 + 1,
-                is_down,
-                at,
-            });
-        }
-    };
-    while !tx.is_closed() {
-        if devs.is_empty() && !last_scan.is_some_and(|t| t.elapsed() < EVDEV_RESCAN_INTERVAL) {
-            last_scan = Some(Instant::now());
-            devs = open_opad_evdevs(&codes);
-            devs.retain(|d| d.set_nonblocking(true).is_ok());
-            // The first reading of each key is always sent: down on any device
-            if !devs.is_empty() {
-                let states: Vec<_> = devs.iter().filter_map(|d| d.get_key_state().ok()).collect();
-                for (i, code) in codes.iter().enumerate() {
-                    if let Some(code) = code {
-                        let down = states.iter().any(|k| k.contains(*code));
-                        send(i, down, Instant::now(), &mut last);
-                    }
-                }
-            }
-        }
-        // Each device's events since the last look, merged in kernel time
-        let (now, wall) = (Instant::now(), SystemTime::now());
-        let mut changes: Vec<(Instant, usize, bool)> = Vec::new();
-        let mut lost = false;
-        for dev in &mut devs {
-            match dev.fetch_events() {
-                Ok(events) => {
-                    for ev in events {
-                        let evdev::EventSummary::Key(_, code, value) = ev.destructure() else {
-                            continue;
-                        };
-                        if value == 2 {
-                            continue; // autorepeat
-                        }
-                        let age = wall.duration_since(ev.timestamp()).unwrap_or_default();
-                        let at = now.checked_sub(age).unwrap_or(now);
-                        for (i, c) in codes.iter().enumerate() {
-                            if *c == Some(code) {
-                                changes.push((at, i, value == 1));
-                            }
-                        }
-                    }
-                }
-                Err(e) => lost |= e.kind() != std::io::ErrorKind::WouldBlock,
-            }
-        }
-        changes.sort_by_key(|(at, ..)| *at);
-        for (at, i, is_down) in changes {
-            send(i, is_down, at, &mut last);
-        }
-        if lost {
-            devs.clear(); // unplugged: look for it again
-        }
-        std::thread::sleep(SWITCH_POLL_INTERVAL);
-    }
-}
-
-/// Whether each key is down, from the global async key state
-#[cfg(windows)]
-fn switch_states(keys: &[u32; 3]) -> [Option<bool>; 3] {
-    keys.map(|k| hid_usage_to_vk(k).map(is_key_down))
-}
-
-/// How often the switch tester samples the keys (Windows), or collects the
-/// pad's queued key events (Linux, each stamped with its own time)
-const SWITCH_POLL_INTERVAL: Duration = Duration::from_millis(4);
-
-/// Watches the two keys on a thread of its own and yields a `KeyEvent` only
-/// when one changes, so the UI is not woken 250 times a second for nothing.
-/// Linux reads every transition from the pad's input device
-/// ([`linux_key_events`]); Windows samples the async key state every
-/// [`SWITCH_POLL_INTERVAL`] and can miss a change shorter than that. The first
-/// reading of each key is always sent. The thread stops once the subscription
-/// is dropped.
-pub fn switch_input_stream(
-    keys: &[u32; 3],
-) -> impl futures_util::Stream<Item = DiagnosticsMessage> {
-    let keys = *keys;
-    iced::stream::channel(
-        64,
-        move |mut output: iced::futures::channel::mpsc::Sender<DiagnosticsMessage>| async move {
-            use iced::futures::SinkExt;
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-            #[cfg(target_os = "linux")]
-            std::thread::spawn(move || linux_key_events(&keys, &tx));
-            #[cfg(windows)]
-            std::thread::spawn(move || {
-                let mut last: [Option<bool>; 3] = [None; 3];
-                while !tx.is_closed() {
-                    let now = switch_states(&keys);
-                    for (i, state) in now.into_iter().enumerate() {
-                        if let Some(is_down) = state {
-                            if last[i] != Some(is_down) {
-                                last[i] = Some(is_down);
-                                let _ = tx.send(DiagnosticsMessage::KeyEvent {
-                                    key_idx: i as u8 + 1,
-                                    is_down,
-                                    at: Instant::now(),
-                                });
-                            }
-                        }
-                    }
-                    std::thread::sleep(SWITCH_POLL_INTERVAL);
-                }
-            });
-            while let Some(event) = rx.recv().await {
-                if output.send(event).await.is_err() {
-                    break;
-                }
-            }
-        },
-    )
-}
 
 /// opad_tosu::ptrace_access() runs `getcap`, and view() runs every frame
 fn cached_ptrace_access() -> opad_tosu::PtraceAccess {
@@ -526,40 +146,6 @@ pub struct HeKeyCounts {
     pub missed: u32,
     pub late: u32,
     pub stuck: u32,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct KeyTrackerState {
-    pub is_down: bool,
-    pub press_count: u32,
-    pub last_hold_ms: Option<f64>,
-    pub shortest_repress_ms: Option<f64>,
-    pub definite_chatter_count: u32,
-    pub fast_flutter_count: u32,
-    pub last_press_time: Option<Instant>,
-    pub last_release_time: Option<Instant>,
-}
-
-/// How a key test log line is coloured, set where the line is made (D5-05)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    /// Chatter, phantoms, missed or stuck presses, keys off
-    Bad,
-    /// Flutter, double presses, late presses, keys back on
-    Warn,
-    /// A key let go
-    Released,
-    Normal,
-}
-
-/// Lines the key test log keeps
-const EVENT_LOG_LINES: usize = 25;
-
-fn push_line(log: &mut VecDeque<(Severity, String)>, severity: Severity, entry: String) {
-    if log.len() >= EVENT_LOG_LINES {
-        log.pop_front();
-    }
-    log.push_back((severity, entry));
 }
 
 pub struct DiagnosticsState {
@@ -718,89 +304,6 @@ impl DiagnosticsState {
         push_line(&mut self.event_log, severity, entry);
     }
 
-    pub fn handle_key_event(&mut self, key_idx: u8, is_down: bool) {
-        self.handle_key_event_at(key_idx, is_down, Instant::now());
-    }
-
-    /// Edge-triggered: a repeat of the key's current state changes nothing
-    pub fn handle_key_event_at(&mut self, key_idx: u8, is_down: bool, now: Instant) {
-        let key_name = match key_idx {
-            1 => "Key 1",
-            3 => "Key 3",
-            _ => "Key 2",
-        };
-
-        // The key itself, and the press times of the others that are down
-        let (target, others) = match key_idx {
-            1 => (&mut self.k1, [&self.k2, &self.k3]),
-            3 => (&mut self.k3, [&self.k1, &self.k2]),
-            _ => (&mut self.k2, [&self.k1, &self.k3]),
-        };
-        let other_presses: Vec<Instant> = others
-            .iter()
-            .filter(|o| o.is_down)
-            .filter_map(|o| o.last_press_time)
-            .collect();
-
-        if is_down && !target.is_down {
-            target.is_down = true;
-            target.press_count += 1;
-
-            if let Some(rel) = target.last_release_time {
-                let delta_ms = (now - rel).as_secs_f64() * 1000.0;
-                match target.shortest_repress_ms {
-                    Some(curr) if delta_ms < curr => target.shortest_repress_ms = Some(delta_ms),
-                    None => target.shortest_repress_ms = Some(delta_ms),
-                    _ => {}
-                }
-
-                if delta_ms < 15.0 {
-                    target.definite_chatter_count += 1;
-                    if self.sound_enabled {
-                        play_chatter_beep();
-                    }
-                    let entry = format!(
-                        "🔴 CHATTER: {} bounced after only {:.2} ms!",
-                        key_name, delta_ms
-                    );
-                    push_line(&mut self.event_log, Severity::Bad, entry);
-                } else if delta_ms <= 35.0 {
-                    target.fast_flutter_count += 1;
-                    let entry = format!(
-                        "🟡 FLUTTER: {} re-pressed in {:.2} ms (rapid twitch / wobble)",
-                        key_name, delta_ms
-                    );
-                    push_line(&mut self.event_log, Severity::Warn, entry);
-                } else {
-                    let entry = format!("{} pressed (interval: {:.1} ms)", key_name, delta_ms);
-                    push_line(&mut self.event_log, Severity::Normal, entry);
-                }
-            } else {
-                let entry = format!("{} pressed", key_name);
-                push_line(&mut self.event_log, Severity::Normal, entry);
-            }
-
-            // Check simultaneous press with another key (within 10ms)
-            if other_presses
-                .iter()
-                .any(|&p| (now - p).as_secs_f64() * 1000.0 <= 10.0)
-            {
-                self.simultaneous_press_count += 1;
-            }
-
-            target.last_press_time = Some(now);
-        } else if !is_down && target.is_down {
-            target.is_down = false;
-            if let Some(press) = target.last_press_time {
-                let hold_ms = (now - press).as_secs_f64() * 1000.0;
-                target.last_hold_ms = Some(hold_ms);
-                let entry = format!("{} released (held {:.1} ms)", key_name, hold_ms);
-                push_line(&mut self.event_log, Severity::Released, entry);
-            }
-            target.last_release_time = Some(now);
-        }
-    }
-
     pub fn view<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
         let content: Element<'_, Message> = match self.active_tab {
             Tab::Logs => crate::pages::logs(app),
@@ -843,7 +346,7 @@ impl DiagnosticsState {
 
                 let chatter_info = if k.definite_chatter_count > 0 {
                     text(format!(
-                        "⚠ {} chatter events (<15ms)",
+                        "⚠ {} chatter events (<{CHATTER_MS:.0}ms)",
                         k.definite_chatter_count
                     ))
                     .size(12)
@@ -976,7 +479,7 @@ impl DiagnosticsState {
                     ]
                     .width(Length::FillPortion(1)),
                     column![
-                        caption("CHATTER BOUNCES (<15ms)"),
+                        caption(format!("CHATTER BOUNCES (<{CHATTER_MS:.0}ms)")),
                         text(total_chatter.to_string())
                             .size(18)
                             .font(theme::FONT_BOLD)
@@ -988,7 +491,7 @@ impl DiagnosticsState {
                     ]
                     .width(Length::FillPortion(1)),
                     column![
-                        caption("RAPID FLUTTER (15-35ms)"),
+                        caption(format!("RAPID FLUTTER ({CHATTER_MS:.0}-{FLUTTER_MS:.0}ms)")),
                         text(total_flutter.to_string())
                             .size(18)
                             .font(theme::FONT_BOLD)
@@ -1010,7 +513,9 @@ impl DiagnosticsState {
                 .spacing(14),
                 row![
                     checkbox(self.sound_enabled)
-                        .label("Audio beep alert on switch chatter (<15ms)")
+                        .label(format!(
+                            "Audio beep alert on switch chatter (<{CHATTER_MS:.0}ms)"
+                        ))
                         .on_toggle(|v| Message::Diagnostics(DiagnosticsMessage::ToggleSound(v))),
                     Space::new().width(Length::Fill),
                     muted("Global detection: Works in-game while playing osu! or any song.")
@@ -1853,176 +1358,9 @@ fn sensor_bar<'a>(i: usize, now: f64, start: f64, state: MagnetKey) -> Element<'
     .into()
 }
 
-pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String {
-    let now = chrono::Local::now().to_rfc3339();
-    let info = app.device_info.as_ref();
-
-    let logs: Vec<serde_json::Value> = app
-        .logs
-        .iter()
-        .rev()
-        .take(50)
-        .rev()
-        .map(|l| {
-            serde_json::json!({
-                "time": l.ts.to_rfc3339(),
-                "level": format!("{:?}", l.level),
-                "source": format!("{:?}", l.source),
-                "target": l.target,
-                "message": l.message,
-            })
-        })
-        .collect();
-
-    let bundle = serde_json::json!({
-        "timestamp": now,
-        "opad_version": env!("CARGO_PKG_VERSION"),
-        "os": std::env::consts::OS,
-        "arch": std::env::consts::ARCH,
-        "daemon": {
-            "online": app.link.online(),
-            "tosu_connected": app.tosu_connected,
-            "mode": format!("{:?}", app.mode),
-            "counters_source": format!("{:?}", app.counters_source),
-            "last_sync_time": app.last_sync_time,
-            "last_sync_error": app.last_sync_error,
-            "storage_error": app.storage_error,
-        },
-        "device": {
-            "connected": app.device_connected,
-            "device_id": info.map(|i| i.device_id.clone()).unwrap_or_default(),
-            "board_profile": info.map(|i| i.board_profile.clone()).unwrap_or_default(),
-            "firmware_version": info.map(|i| i.firmware_version.clone()).unwrap_or_default(),
-            "running_partition": info.and_then(|i| i.running_partition.clone()).or_else(|| {
-                app.firmware_offer.as_ref().and_then(|o| o.running_partition.clone())
-            }),
-        },
-        "he_calibration": app.he_calibration,
-        "board_test": diag.board_test.as_ref().map(|r| match r {
-            Ok(report) => serde_json::json!({
-                "report": report,
-                "checks": board_test::evaluate(report),
-            }),
-            Err(e) => serde_json::json!({ "error": e }),
-        }),
-        "config": {
-            "key1": app.form.letter(1),
-            "key2": app.form.letter(2),
-            "key1_gpio": app.form.draft.key1_gpio,
-            "key2_gpio": app.form.draft.key2_gpio,
-            "debounce_us": app.form.draft.debounce_us,
-            "brightness": app.form.draft.brightness,
-            "sleep_seconds": app.form.draft.display_sleep_seconds,
-            "gameplay_display_hz": app.form.draft.gameplay_display_hz,
-            "autostart_tray": app.autostart_tray,
-        },
-        "counters": {
-            "active_k1": app.counters.lifetime_key1,
-            "active_k2": app.counters.lifetime_key2,
-            "k3": app.key3,
-            "game_keys": app.config.game_keys,
-            "active_generation": app.counters.counter_generation,
-            "pc_k1": app.pc_counters.as_ref().map(|c| c.lifetime_key1),
-            "pc_k2": app.pc_counters.as_ref().map(|c| c.lifetime_key2),
-            "pc_generation": app.pc_counters.as_ref().map(|c| c.counter_generation),
-            "esp_k1": app.esp_counters.as_ref().map(|c| c.lifetime_key1),
-            "esp_k2": app.esp_counters.as_ref().map(|c| c.lifetime_key2),
-            "esp_generation": app.esp_counters.as_ref().map(|c| c.counter_generation),
-        },
-        "latency_stats": app.latency.as_ref().map(|l| serde_json::json!({
-            "samples": l.samples,
-            "p50_us": l.p50_us,
-            "p99_us": l.p99_us,
-            "p999_us": l.p999_us,
-            "max_us": l.max_us,
-            "deferred_reports": l.deferred_reports,
-        })),
-        "input_tester_session": {
-            "key1": {
-                "press_count": diag.k1.press_count,
-                "definite_chatter_count": diag.k1.definite_chatter_count,
-                "fast_flutter_count": diag.k1.fast_flutter_count,
-                "shortest_repress_ms": diag.k1.shortest_repress_ms,
-                "last_hold_ms": diag.k1.last_hold_ms,
-            },
-            "key2": {
-                "press_count": diag.k2.press_count,
-                "definite_chatter_count": diag.k2.definite_chatter_count,
-                "fast_flutter_count": diag.k2.fast_flutter_count,
-                "shortest_repress_ms": diag.k2.shortest_repress_ms,
-                "last_hold_ms": diag.k2.last_hold_ms,
-            },
-            "key3": {
-                "press_count": diag.k3.press_count,
-                "definite_chatter_count": diag.k3.definite_chatter_count,
-                "fast_flutter_count": diag.k3.fast_flutter_count,
-                "shortest_repress_ms": diag.k3.shortest_repress_ms,
-                "last_hold_ms": diag.k3.last_hold_ms,
-            },
-            "simultaneous_presses": diag.simultaneous_press_count,
-        },
-        "recent_logs": logs,
-    });
-
-    serde_json::to_string_pretty(&bundle).unwrap_or_else(|e| format!("{{\"error\": \"{}\"}}", e))
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod beep_tests {
-    #[test]
-    fn the_chatter_beep_is_a_well_formed_40ms_wav() {
-        let wav = super::chatter_beep_wav();
-        let u32_at = |i: usize| u32::from_le_bytes(wav[i..i + 4].try_into().unwrap());
-        assert_eq!(&wav[0..4], b"RIFF");
-        assert_eq!(&wav[8..16], b"WAVEfmt ");
-        assert_eq!(u32_at(4) as usize, wav.len() - 8);
-        assert_eq!(u32_at(24), 44_100);
-        assert_eq!(&wav[36..40], b"data");
-        // 40 ms of 16-bit mono at 44.1 kHz
-        assert_eq!(u32_at(40), 1764 * 2);
-        assert_eq!(wav.len(), 44 + 1764 * 2);
-    }
-}
-
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use evdev::KeyCode;
-
-    /// The beep's WAV goes into the app's own directory, and a symlink left
-    /// at its name is replaced, not written through (D5-06)
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_beep_never_writes_through_a_planted_symlink() {
-        let dir = tempfile::tempdir().unwrap();
-        let victim = dir.path().join("victim");
-        std::fs::write(&victim, b"keep").unwrap();
-        let state = dir.path().join("state");
-        std::fs::create_dir(&state).unwrap();
-        std::os::unix::fs::symlink(&victim, state.join(BEEP_WAV_NAME)).unwrap();
-
-        let path = write_beep_wav(&state).unwrap();
-        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
-        assert!(!std::fs::symlink_metadata(&path).unwrap().is_symlink());
-        assert!(std::fs::read(&path).unwrap().starts_with(b"RIFF"));
-        // A second write (the next run) replaces it again
-        assert_eq!(write_beep_wav(&state).unwrap(), path);
-        assert_eq!(
-            std::fs::read_dir(&state).unwrap().count(),
-            1,
-            "no temp left"
-        );
-    }
-
-    /// One beep at a time: a chatter storm does not start a player per bounce
-    #[test]
-    fn a_beep_is_dropped_while_one_plays() {
-        let playing = std::sync::atomic::AtomicBool::new(false);
-        assert!(start_beep(&playing));
-        assert!(!start_beep(&playing));
-        playing.store(false, std::sync::atomic::Ordering::Release);
-        assert!(start_beep(&playing));
-    }
 
     /// Each log line carries its severity from where it is made: the MX
     /// monitor's findings are coloured like chatter, not like a press (D5-05)
@@ -2065,30 +1403,6 @@ mod tests {
     }
 
     #[test]
-    fn every_pad_interface_with_a_bound_key_is_read() {
-        let codes = [Some(KeyCode::KEY_Z), Some(KeyCode::KEY_X), None];
-        // Interface 0's keyboard (key 1) and interface 3's (key 2): both
-        let kbd = |c: KeyCode| (KeyCode::KEY_A.code()..=KeyCode::KEY_Z.code()).contains(&c.code());
-        assert!(reads_pad_keys(0x303a, 0x8415, kbd, &codes));
-        // The release-candidate PID too
-        assert!(reads_pad_keys(0x303a, 0x4001, kbd, &codes));
-        // The same interface's mouse or consumer collection reports no letter
-        assert!(!reads_pad_keys(0x303a, 0x8415, |_| false, &codes));
-        // Another device, even with the same keys
-        assert!(!reads_pad_keys(0x303a, 0x1001, kbd, &codes));
-        assert!(!reads_pad_keys(0x046d, 0x8415, kbd, &codes));
-        // Key 3 alone is enough
-        let only_c = |c: KeyCode| c == KeyCode::KEY_C;
-        assert!(!reads_pad_keys(0x303a, 0x8415, only_c, &codes));
-        let with_k3 = [
-            Some(KeyCode::KEY_Z),
-            Some(KeyCode::KEY_X),
-            Some(KeyCode::KEY_C),
-        ];
-        assert!(reads_pad_keys(0x303a, 0x8415, only_c, &with_k3));
-    }
-
-    #[test]
     fn the_he_monitor_counts_key_three_apart() {
         let mut d = DiagnosticsState::default();
         d.handle_he_event(HeMonitorEvent::Press { key: 3 });
@@ -2099,34 +1413,5 @@ mod tests {
         });
         assert_eq!((d.he[2].presses, d.he[2].short), (1, 1));
         assert_eq!((d.he[1].presses, d.he[1].short), (0, 0));
-    }
-
-    #[test]
-    fn key_three_is_watched_only_on_a_three_key_pad() {
-        assert_eq!(watched_keys([0x1D, 0x1B, 0x06], 2), [0x1D, 0x1B, 0]);
-        assert_eq!(watched_keys([0x1D, 0x1B, 0x06], 3), [0x1D, 0x1B, 0x06]);
-    }
-
-    /// The tester goes by the HID usage the pad sends, so a binding set by
-    /// opadctl outside the letters (Space, an arrow) is tested too
-    #[test]
-    fn bindings_are_watched_by_their_hid_usage() {
-        use iced::keyboard::{key::Named, Key};
-        assert_eq!(hid_usage_to_evdev(0x1D), Some(KeyCode::KEY_Z));
-        assert_eq!(hid_usage_to_evdev(0x04), Some(KeyCode::KEY_A));
-        assert_eq!(hid_usage_to_evdev(0x1E), Some(KeyCode::KEY_1));
-        assert_eq!(hid_usage_to_evdev(0x27), Some(KeyCode::KEY_0));
-        assert_eq!(hid_usage_to_evdev(0x2C), Some(KeyCode::KEY_SPACE));
-        assert_eq!(hid_usage_to_evdev(0x52), Some(KeyCode::KEY_UP));
-        assert_eq!(hid_usage_to_evdev(0), None);
-        assert_eq!(hid_usage_to_vk(0x1D), Some(0x5A));
-        assert_eq!(hid_usage_to_vk(0x27), Some(0x30));
-        assert_eq!(hid_usage_to_vk(0x2C), Some(0x20));
-        assert_eq!(hid_usage_to_vk(0x50), Some(0x25));
-        assert_eq!(hid_usage_to_vk(0), None);
-        assert_eq!(iced_key_usage(&Key::Character("z".into())), Some(0x1D));
-        assert_eq!(iced_key_usage(&Key::Character("7".into())), Some(0x24));
-        assert_eq!(iced_key_usage(&Key::Named(Named::Space)), Some(0x2C));
-        assert_eq!(iced_key_usage(&Key::Named(Named::F1)), None);
     }
 }
