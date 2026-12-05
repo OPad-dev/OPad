@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-rc.12](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.11...v1.0.0-rc.12) (2026-12-05)
+
+
+### Bug Fixes
+
+* **packaging:** the .rpm requires util-linux, so uninstalling deletes each user's data on a minimal Fedora too ([7f95066](https://github.com/OPad-dev/OPad/commit/7f95066148ce13e61cc1cb48f57a96ca06e4f6aa))
+
 ## [1.0.0-rc.11](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.10...v1.0.0-rc.11) (2026-12-05)
 
 
