@@ -22,8 +22,8 @@ Your lifetime counters, settings, layouts, Hall Effect calibration and owner rec
 1. Open **Settings** → **Updates**. (When a newer firmware exists, **Update to …** on the **Pad** page takes you there.) <!-- src: /desktop/gui/src/settings.rs#updates --> <!-- src: /desktop/gui/src/pages.rs#pad -->
 2. The **Pad firmware** row shows the installed version, the slot it runs from, and the newer version if there is one, with its release notes. Anything that stops an update right now (no pad, a map running, an open ownership question) is listed with a `⚠`. <!-- src: /desktop/gui/src/settings.rs#firmware_row -->
 3. Click **Update now**. It is only enabled when an update is available and nothing is in the way. <!-- src: /desktop/gui/src/settings.rs#firmware_row -->
-4. Read the **Confirm Firmware Update** dialog and click **Confirm & Flash Pad**. <!-- src: /desktop/gui/src/main.rs#App -->
-5. Leave the pad plugged in until **✓ Firmware Update Complete** appears, then click **Close**. <!-- src: /desktop/gui/src/main.rs#App -->
+4. Read the **Update the pad's firmware?** dialog and click **Update the pad**. <!-- src: /desktop/gui/src/dialogs.rs#FirmwareJob -->
+5. Leave the pad plugged in until **Firmware updated** appears, then click **Close**. <!-- src: /desktop/gui/src/dialogs.rs#FirmwareModalState -->
 
 ### Automatic updates
 

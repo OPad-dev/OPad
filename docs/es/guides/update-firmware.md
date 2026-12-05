@@ -22,8 +22,8 @@ Se conservan tus contadores de por vida, ajustes, diseños, calibración Hall Ef
 1. Abre **Settings** → **Updates**. (Cuando hay un firmware más nuevo, **Update to …** en la página **Pad** te lleva ahí.) <!-- src: /desktop/gui/src/settings.rs#updates --> <!-- src: /desktop/gui/src/pages.rs#pad -->
 2. La fila **Pad firmware** muestra la versión instalada, la ranura desde la que se ejecuta y la versión más reciente si la hay, con sus notas de la versión. Todo lo que impide ahora mismo una actualización (sin teclado, un mapa en curso, una pregunta de propiedad abierta) aparece con un `⚠`. <!-- src: /desktop/gui/src/settings.rs#firmware_row -->
 3. Haz clic en **Update now**. Solo está habilitado cuando hay una actualización disponible y nada lo impide. <!-- src: /desktop/gui/src/settings.rs#firmware_row -->
-4. Lee el diálogo **Confirm Firmware Update** y haz clic en **Confirm & Flash Pad**. <!-- src: /desktop/gui/src/main.rs#App -->
-5. Deja el teclado conectado hasta que aparezca **✓ Firmware Update Complete** y luego haz clic en **Close**. <!-- src: /desktop/gui/src/main.rs#App -->
+4. Lee el diálogo **Update the pad's firmware?** y haz clic en **Update the pad**. <!-- src: /desktop/gui/src/dialogs.rs#FirmwareJob -->
+5. Deja el teclado conectado hasta que aparezca **Firmware updated** y luego haz clic en **Close**. <!-- src: /desktop/gui/src/dialogs.rs#FirmwareModalState -->
 
 ### Actualizaciones automáticas
 
