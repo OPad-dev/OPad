@@ -116,6 +116,9 @@ static bool s_started;             // flash_anim_start drew frame 0
 static volatile bool s_stop;
 static SemaphoreHandle_t s_stopped;
 static SemaphoreHandle_t s_boot_done;  // given when the boot clip has handed over to LVGL
+#ifdef CONFIG_OPAD_LOTTIE_TEST
+static volatile bool s_test_yield;  // an update or a ROM flash wants the screen
+#endif
 
 static void fill_strip(uint16_t *strip, const uint16_t *frame, int x)
 {
@@ -368,6 +371,9 @@ static void hand_back_to_lvgl(void)
 void flash_anim_play(uint32_t max_ms)
 {
     if (!ui_is_ok() || !prepare() || !s_updating.e) return;
+#ifdef CONFIG_OPAD_LOTTIE_TEST
+    s_test_yield = true;
+#endif
     if (s_boot_done) xSemaphoreTake(s_boot_done, pdMS_TO_TICKS(BOOT_WAIT_MS));
     // LVGL stops drawing for good: the pad restarts next
     ui_lock();
@@ -404,6 +410,9 @@ bool flash_anim_start(void)
     if (s_started || !ui_is_ok() || !prepare() || !s_updating.e) return false;
     if (!s_stopped) s_stopped = xSemaphoreCreateBinary();
     if (!s_stopped) return false;
+#ifdef CONFIG_OPAD_LOTTIE_TEST
+    s_test_yield = true;
+#endif
     // An update asked for right after a restart waits for the boot clip
     if (s_boot_done && xSemaphoreTake(s_boot_done, pdMS_TO_TICKS(BOOT_WAIT_MS)) == pdTRUE) {
         xSemaphoreGive(s_boot_done);
@@ -590,3 +599,41 @@ void flash_anim_boot(lv_display_t *disp)
     }
 }
 
+#ifdef CONFIG_OPAD_LOTTIE_TEST
+// ---- Lottie test builds (diag/lottie_test.c) ----------------------------------------
+
+bool flash_anim_test_begin(void)
+{
+    if (!ui_is_ok() || !prepare()) return false;
+    if (s_boot_done && xSemaphoreTake(s_boot_done, pdMS_TO_TICKS(BOOT_WAIT_MS)) == pdTRUE) {
+        xSemaphoreGive(s_boot_done);
+    }
+    if (!ui_lock()) return false;
+    lv_refr_now(NULL);
+    lv_display_enable_invalidation(NULL, false);
+    ui_unlock();
+    board_display_wake();
+    s_send_failed = false;
+    return true;
+}
+
+// s_decoder is held from here to flash_anim_test_submit: an update's first
+// frame waits for the test's frame in progress, then the test sees the flag
+uint16_t *flash_anim_test_frame(void)
+{
+    if (s_test_yield) return NULL;
+    xSemaphoreTake(s_decoder, portMAX_DELAY);
+    if (s_test_yield || !buffers_locked()) {
+        xSemaphoreGive(s_decoder);
+        return NULL;
+    }
+    return s_frames[s_dec];
+}
+
+void flash_anim_test_submit(void)
+{
+    submit_frame();
+    xSemaphoreGive(s_decoder);
+    ui_notify_activity();  // no display sleep while it plays
+}
+#endif

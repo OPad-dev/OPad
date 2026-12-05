@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "lvgl.h"
+#include "sdkconfig.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -60,6 +61,25 @@ bool flash_anim_resuming(void);
  * LVGL draws at once, as before.
  */
 void flash_anim_boot(lv_display_t *disp);
+
+#ifdef CONFIG_OPAD_LOTTIE_TEST
+/*
+ * Lottie test builds (diag/lottie_test.c): frames the test draws itself, sent
+ * to the panel the way a clip's are. Once the boot image has handed over,
+ * LVGL stops drawing for good. False without a display or the buffers.
+ */
+bool flash_anim_test_begin(void);
+
+/*
+ * The frame buffer to draw the next frame into: 320 x 240 big-endian RGB565.
+ * NULL once an update or a ROM flash has taken the screen: the test ends.
+ * Every frame taken must be handed to flash_anim_test_submit.
+ */
+uint16_t *flash_anim_test_frame(void);
+
+/* Send the frame just drawn, once the one before it is out. */
+void flash_anim_test_submit(void);
+#endif
 
 #ifdef __cplusplus
 }

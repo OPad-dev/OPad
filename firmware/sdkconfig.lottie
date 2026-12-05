@@ -1,0 +1,4 @@
+# Lottie test (main/diag/lottie_test.c), not a product build:
+#   idf.py -B build-lottie -D SDKCONFIG=build-lottie/sdkconfig \
+#       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.lottie" build
+CONFIG_OPAD_LOTTIE_TEST=y

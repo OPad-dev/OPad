@@ -49,6 +49,16 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2020 BitBank Software, Inc. (Larry Bank)", "2026 GFerreiroS <info@gferreiro.com>"]
 SPDX-License-Identifier = "Apache-2.0"
 
+# LottieMCU, vendored into the firmware unchanged for the Lottie test builds
+# (components/lottiemcu/README.md), with its converter and its demo animation
+[[annotations]]
+path = ["firmware/components/lottiemcu/LottieMCU.cpp", "firmware/components/lottiemcu/LottieMCU.h",
+        "firmware/components/lottiemcu/LICENSE", "firmware/components/lottiemcu/tools/lottie2mcu.py",
+        "firmware/test/lottie/spinner.lmc"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Jobit Joseph <jobitjoseph1@gmail.com>"
+SPDX-License-Identifier = "MIT"
+
 # tosu's licence, notices and version, redistributed with its binary
 [[annotations]]
 path = "licenses/tosu/**"

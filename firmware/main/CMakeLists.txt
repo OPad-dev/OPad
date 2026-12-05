@@ -69,6 +69,7 @@ idf_component_register(
         "diag/board_test.c"
         "diag/he_adc_test.c"
         "diag/ui_perf_test.c"
+        "diag/lottie_test.c"
         "assets/asset_pack.c"
         "ota/ota_usb.c"
         "ota/ota_trial.c"
@@ -101,4 +102,12 @@ idf_component_register(
         esp_partition
         mbedtls
         jpegdec
+        lottiemcu
 )
+
+# Lottie test builds (diag/lottie_test.c): the animations it plays
+if(CONFIG_OPAD_LOTTIE_TEST)
+    foreach(clip spinner result boot_gif)
+        target_add_binary_data(${COMPONENT_LIB} "../test/lottie/${clip}.lmc" BINARY)
+    endforeach()
+endif()
