@@ -11,7 +11,7 @@ static const char *TAG = "assets";
 static bool entry_ok(const asset_pack_entry_t *e, uint32_t data_start, uint32_t pack_size)
 {
     if (memchr(e->name, '\0', sizeof(e->name)) == NULL) return false;
-    if (e->kind != ASSET_KIND_GIF && e->kind != ASSET_KIND_MJPEG) return false;
+    if (e->kind != ASSET_KIND_GIF && e->kind != ASSET_KIND_MJPEG && e->kind != ASSET_KIND_OPAN) return false;
     if (e->offset < data_start || e->offset > pack_size || e->size > pack_size - e->offset) return false;
     if (e->kind == ASSET_KIND_MJPEG) {
         // The frame table has to fit, and so do the frames it points at

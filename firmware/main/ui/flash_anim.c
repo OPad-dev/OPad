@@ -615,7 +615,7 @@ void flash_anim_boot(lv_display_t *disp)
 }
 
 #ifdef CONFIG_OPAD_SCREEN_TEST
-// ---- Screen test builds (diag/lottie_test.c, diag/gif_test.c) -----------------------
+// ---- Screen test builds (diag/lottie_test.c, diag/anim_test.c) -----------------------
 
 bool flash_anim_test_begin(void)
 {

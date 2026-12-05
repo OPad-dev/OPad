@@ -4,8 +4,8 @@
 Software, Apache-2.0 (`LICENSE`): `AnimatedGIF.cpp`, `AnimatedGIF.h` and
 `gif.inl` as they are in `src/` at commit
 `bbe834c350adcaca2a5c0741b7b92622da8b7c34` (2026-11-30, 2.2.3 in its
-`library.properties`), unchanged. The GIF test build
-(`main/diag/gif_test.c`, `CONFIG_OPAD_GIF_TEST`) decodes a GIF with it; no
+`library.properties`), unchanged. The animation test build
+(`main/diag/anim_test.c`, `CONFIG_OPAD_ANIM_TEST`) decodes GIFs with it; no
 product build uses it.
 
 Ours, next to it:

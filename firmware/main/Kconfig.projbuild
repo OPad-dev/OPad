@@ -69,18 +69,19 @@ menu "OPad Testing and Benchmark"
             the pad's own screens are not drawn. Keys and touch keep
             working, and an update over USB takes the screen as usual.
 
-    config OPAD_GIF_TEST
-        bool "GIF test: loop the GIF of the user asset pack on the panel with its frame rate"
+    config OPAD_ANIM_TEST
+        bool "Animation test: loop the animations of the user asset pack on the panel with their frame rate"
         default n
         depends on !OPAD_LOTTIE_TEST
         select OPAD_SCREEN_TEST
         help
-            Evaluation build for AnimatedGIF (not a product build). Once the
-            boot image is gone it plays the first GIF of the "user" asset
-            pack, for ever, straight to the panel, with the frame rate
-            reached in the top left corner; the pad's own screens are not
-            drawn. Keys and touch keep working, and an update over USB takes
-            the screen as usual.
+            Evaluation build for the animation decoders (not a product
+            build): AnimatedGIF for GIFs, OPad's own for OPAN. Once the boot
+            image is gone it plays the GIF and OPAN animations of the "user"
+            asset pack one after the other, for ever, straight to the panel,
+            with the frame rate reached in the top left corner; the pad's own
+            screens are not drawn. Keys and touch keep working, and an update
+            over USB takes the screen as usual.
 
     config OPAD_LVGL_PSRAM
         bool "LVGL memory pool in PSRAM"

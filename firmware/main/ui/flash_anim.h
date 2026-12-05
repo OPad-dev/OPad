@@ -64,7 +64,7 @@ void flash_anim_boot(lv_display_t *disp);
 
 #ifdef CONFIG_OPAD_SCREEN_TEST
 /*
- * Screen test builds (diag/lottie_test.c, diag/gif_test.c): frames the test
+ * Screen test builds (diag/lottie_test.c, diag/anim_test.c): frames the test
  * draws itself, sent to the panel the way a clip's are. Once the boot image
  * has handed over, LVGL stops drawing for good. False without a display or
  * the buffers.

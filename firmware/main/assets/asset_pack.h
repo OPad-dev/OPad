@@ -24,6 +24,7 @@
 //                     ends[i-1], or the end of the table for frame 0, up to
 //                     ends[i], relative to the entry's data) then the
 //                     baseline JPEG frames back to back
+//   ASSET_KIND_OPAN   an OPAN animation as is (components/opan/include/opan.h)
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -40,6 +41,7 @@ extern "C" {
 typedef enum {
     ASSET_KIND_GIF = 1,
     ASSET_KIND_MJPEG = 2,
+    ASSET_KIND_OPAN = 3,
 } asset_kind_t;
 
 typedef struct __attribute__((packed)) {

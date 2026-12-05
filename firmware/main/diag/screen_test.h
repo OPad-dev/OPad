@@ -1,5 +1,5 @@
 #pragma once
-// What the screen test builds (diag/lottie_test.c, diag/gif_test.c) draw over
+// What the screen test builds (diag/lottie_test.c, diag/anim_test.c) draw over
 // their own frames: the frame rate reached and the turn being played. A frame
 // is SCREEN_W x SCREEN_H RGB565 pixels; white and black read the same in
 // either byte order.

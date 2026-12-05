@@ -1,5 +1,0 @@
-# GIF test (main/diag/gif_test.c), not a product build:
-#   idf.py -B build-gif -D SDKCONFIG=build-gif/sdkconfig \
-#       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.gif" build
-# The GIF goes in the "user" asset pack, see test/gif/README.md
-CONFIG_OPAD_GIF_TEST=y

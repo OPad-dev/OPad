@@ -10,6 +10,8 @@ what it can play:
                              `ffmpeg -f mjpeg` writes), split into frames;
                              baseline JPEG only (the pad's decoder, JPEGDEC);
                              one JPEG is a still, shown for 1/FPS s
+  --opan NAME PATH           an OPAN animation (firmware/test/anim/gif2opan.py),
+                             stored as is
 
 Assets are stored in the order given. Write the result into the build
 directory as opad-assets.bin or opad-user.bin and `opadctl flash --full`
@@ -32,6 +34,9 @@ HEADER = struct.Struct("<IHHHHII16s28s")
 ENTRY = struct.Struct("<32sB3sHHIIII8s")
 KIND_GIF = 1
 KIND_MJPEG = 2
+KIND_OPAN = 3
+OPAN_HEADER = struct.Struct("<IHHHHHHII8s")
+OPAN_FRAME = struct.Struct("<IIHH")
 assert HEADER.size == 64 and ENTRY.size == 64
 
 REPO = Path(__file__).resolve().parent.parent
@@ -131,6 +136,26 @@ def split_mjpeg(data, path):
     return width, height, [f for f, _ in frames]
 
 
+def opan_info(data, path):
+    """Its size and frames; the same checks as the pad's opan_open."""
+    if len(data) < OPAN_HEADER.size:
+        sys.exit(f"{path}: not an OPAN file")
+    magic, version, hsize, width, height, colours, fsize, frames, size, _ = OPAN_HEADER.unpack_from(data)
+    if magic != 0x4E41504F:
+        sys.exit(f"{path}: not an OPAN file")
+    if version != 1 or hsize < OPAN_HEADER.size or fsize != OPAN_FRAME.size:
+        sys.exit(f"{path}: an OPAN version the pad does not read")
+    table = hsize + colours * 3
+    first = table + frames * fsize
+    if not (width and height and 0 < colours <= 256 and frames) or size != len(data) or first > size:
+        sys.exit(f"{path}: broken OPAN header")
+    for i in range(frames):
+        offset, length, _, _ = OPAN_FRAME.unpack_from(data, table + i * fsize)
+        if offset < first or offset + length > size:
+            sys.exit(f"{path}: frame {i} lies outside the file")
+    return width, height, frames
+
+
 class Assets(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         items = getattr(namespace, "assets", None) or []
@@ -146,6 +171,7 @@ def main():
     ap.add_argument("--label", default="", help="up to 16 bytes, shown in the pad's log")
     ap.add_argument("--gif", nargs=2, metavar=("NAME", "PATH"), action=Assets)
     ap.add_argument("--mjpeg", nargs=3, metavar=("NAME", "PATH", "FPS"), action=Assets)
+    ap.add_argument("--opan", nargs=2, metavar=("NAME", "PATH"), action=Assets)
     args = ap.parse_args()
     assets = getattr(args, "assets", None) or []
     if not assets:
@@ -161,6 +187,10 @@ def main():
         if kind == "gif":
             w, h, n = gif_info(data, path)
             entries.append((name, KIND_GIF, w, h, n, 0))
+            blobs.append(data)
+        elif kind == "opan":
+            w, h, n = opan_info(data, path)
+            entries.append((name, KIND_OPAN, w, h, n, 0))
             blobs.append(data)
         else:
             fps = float(values[2])

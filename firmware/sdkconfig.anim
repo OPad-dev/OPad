@@ -1,0 +1,5 @@
+# Animation test (main/diag/anim_test.c), not a product build:
+#   idf.py -B build-anim -D SDKCONFIG=build-anim/sdkconfig \
+#       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.anim" build
+# The animations go in the "user" asset pack, see test/anim/README.md
+CONFIG_OPAD_ANIM_TEST=y
