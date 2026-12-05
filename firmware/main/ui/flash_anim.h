@@ -1,7 +1,7 @@
 #pragma once
-// The "updating" and "boot" animations: the MJPEGs named FLASH_ANIM_ASSET
-// and BOOT_ANIM_ASSET in the "assets" partition, drawn straight to the panel
-// without LVGL. Core 1 only; the keys on core 0 keep working while they play.
+// The "updating" and "boot" images: the MJPEGs named FLASH_ANIM_ASSET and
+// BOOT_ANIM_ASSET in the "assets" partition, drawn straight to the panel
+// without LVGL. OPad's are stills (one frame); clips of several frames play. Core 1 only; the keys on core 0 keep working while they play.
 #include <stdbool.h>
 #include <stdint.h>
 #include "lvgl.h"
@@ -14,8 +14,8 @@ extern "C" {
 #define BOOT_ANIM_ASSET "boot"
 
 /*
- * ROM bootloader flash (usb_cdc.c, reboot_to_rom_download): play it for up to
- * max_ms, then leave its last frame on the panel with the backlight latched
+ * ROM bootloader flash (usb_cdc.c, reboot_to_rom_download): draw a still, or
+ * play a clip for up to max_ms, then leave its last frame on the panel with the backlight latched
  * on while the ROM writes the flash. Takes the UI lock and never gives it
  * back: the pad restarts next. Returns at once, drawing nothing, without a
  * display or without the asset.
@@ -30,8 +30,8 @@ void flash_anim_play(uint32_t max_ms);
 bool flash_anim_start(void);
 
 /*
- * After flash_anim_start: loop it from a task of its own until
- * flash_anim_stop(). Started once the slot is erased: the erase stops both
+ * After flash_anim_start: loop a clip from a task of its own until
+ * flash_anim_stop() (a still just stays up). Started once the slot is erased: the erase stops both
  * cores for most of its ~1.5 s, and the first round of the loop stuttered.
  */
 void flash_anim_run(void);
@@ -40,7 +40,7 @@ void flash_anim_run(void);
  * End flash_anim_start's loop. for_restart = false: LVGL gets the screen back
  * (the transfer failed). true: the frame on the panel stays, the backlight is
  * latched on through esp_restart(), and the next boot leaves the frame up
- * until its boot clip starts (flash_anim_resuming).
+ * until its boot image goes up (flash_anim_resuming).
  */
 void flash_anim_stop(bool for_restart);
 
@@ -54,8 +54,9 @@ bool flash_anim_resuming(void);
 
 /*
  * Every boot, from ui_init once LVGL has the display and under its lock:
- * play the boot clip from a task on core 1 while the UI is built behind it,
- * with nothing of LVGL's drawn until the clip has ended. Without the clip
+ * show the boot image (or play the clip) from a task on core 1 while the UI
+ * is built behind it, then fade into LVGL's screen, with nothing of LVGL's
+ * drawn until then. A still stays up for its frame time. Without the entry
  * LVGL draws at once, as before.
  */
 void flash_anim_boot(lv_display_t *disp);

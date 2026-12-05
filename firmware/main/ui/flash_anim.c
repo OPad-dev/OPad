@@ -20,20 +20,24 @@ _Static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 5,
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char *TAG = "flash_anim";
 
 /*
- * Clips go to the panel without LVGL. JPEGDEC decodes a whole frame into
- * s_frame (PSRAM) first, and only then is it sent, through a DMA buffer in
- * internal RAM. After each piece a NOP command waits for it: the panel IO
- * finishes queued pixels before it sends a command. LVGL's own "pixels sent"
- * callback still sees those transfers; with LVGL not drawing, it has nothing
- * to do. Clips play on core 1; the boot clip, the update loop and the
- * ROM-flash clip share one decoder and frame buffer, so each frame is decoded
- * and sent under s_decoder (two players at once, e.g. a ROM flash asked for
+ * Clips and stills (one-frame clips) go to the panel without LVGL. JPEGDEC decodes a whole frame into one
+ * of two frame buffers in PSRAM, and the push task sends it while the next
+ * one is decoded into the other (~25 ms to decode, ~16 ms to send: 30 fps
+ * fit). It sends a frame in strips copied into two DMA buffers in internal
+ * RAM, one filled while the other goes out; a NOP command after each strip
+ * waits for it (the panel IO finishes queued pixels before a command, and
+ * the task sleeps meanwhile). LVGL's own "pixels sent" callback still sees
+ * those transfers; with LVGL not drawing, it has nothing to do. Clips play
+ * on core 1; the boot clip, the update loop and the ROM-flash clip share one
+ * decoder and the frame buffers, so each frame is decoded and handed to the
+ * push task under s_decoder (two players at once, e.g. a ROM flash asked for
  * during an update, interleave whole frames, never tables).
  *
  * No tearing, though the panel's TE pin is not wired. The panel refreshes
@@ -46,29 +50,37 @@ static const char *TAG = "flash_anim";
  * more after it went out, the new frame whole. (Strips the other way round,
  * or rows, tore in a slow-motion video of the panel; these did not.) The refresh's line is read from
  * the panel (board_display_read_scanline). Where that read does not work,
- * frames go out in rows, as soon as decoded, and may tear.
+ * frames go out at once, and may tear.
  */
 #define SCREEN_W 320
 #define SCREEN_H 240
-#define PUSH_LINES 40        // rows at a time, without the refresh's line
-#define STRIP_COLS 40        // columns at a time, behind the refresh
+#define STRIP_COLS 20        // columns at a time, behind the refresh
+#define STRIPS (SCREEN_W / STRIP_COLS)
 // Lines of one refresh as the panel counts them: 14..333 shown, 1 in the
 // porch. Measured on the pad, as is the time of one line.
 #define SCAN_LINES 344
 #define SCAN_LINE_US 47
-#define SCAN_START_MIN 60    // the first strip's columns (14..53) are behind it
+#define SCAN_START_MIN 60    // the first strip's columns (14..33) are well behind it
 #define SCAN_START_MAX 130   // the refresh after it still trails the last strip
 #define SCAN_WAIT_US 60000   // three refreshes: past that the frame goes anyway
 #define LCD_CMD_NOP 0x00
 // The update loop plays this many rounds, then keeps its last frame up
 #define LOOP_ROUNDS 2
 #define TASK_STACK 4096
+// The boot task also draws LVGL's screen for the fade (lv_snapshot)
+#define BOOT_STACK 8192
+// The boot image fades into the main screen over this long, eased in and out
+#define FADE_US 500000
 #define BOOT_PRIO 2          // as LVGL's task, which is idle meanwhile
 // Below the protocol task, which receives and writes an update's pieces:
 // above it, the loop took most of core 1 and 1 MB took 40 s instead of 17
 #define LOOP_PRIO 2
 #define RESUME_MAGIC 0x55AA0E7Au
 #define BOOT_WAIT_MS 6000    // longest an update waits for the boot clip to end
+// Above the decoding task, so a strip goes out as soon as the last one is
+// done; it sleeps through each strip's DMA
+#define PUSH_PRIO 3
+#define PUSH_STACK 3072
 
 typedef struct {
     const asset_pack_entry_t *e;  // NULL: not in the pack
@@ -84,13 +96,20 @@ static clip_t s_updating;
 static clip_t s_boot;
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
-static uint16_t *s_frame;  // SCREEN_W x SCREEN_H, big-endian RGB565, PSRAM
-// Internal RAM, scarce on an HE V3 pad: allocated by the first frame of a clip
-// and freed when it ends (review F6-11). Only touched under s_decoder.
-static uint16_t *s_push;   // SCREEN_W x PUSH_LINES (>= STRIP_COLS x SCREEN_H), internal DMA RAM
+static uint16_t *s_frames[2];  // SCREEN_W x SCREEN_H, big-endian RGB565, PSRAM
+static int s_dec;              // the frame buffer being decoded into
+static const uint16_t *s_shown;  // the frame buffer submitted last, NULL before the first
+// Internal RAM, scarce on an HE V3 pad: the strips and the decoder's state
+// are allocated by the first frame of a clip and freed when it ends (review
+// F6-11). Only touched under s_decoder, and by the push task for a frame
+// submitted under it.
+static uint16_t *s_strip[2];   // STRIP_COLS x SCREEN_H, internal DMA RAM
+static TaskHandle_t s_pusher;
+static QueueHandle_t s_push_req;      // a frame buffer to send
+static SemaphoreHandle_t s_push_idle; // given when nothing is being sent
 static JPEGIMAGE *s_jpeg;  // JPEGDEC's state, ~19 KB
-static bool s_send_failed;
-static SemaphoreHandle_t s_decoder;  // s_jpeg, s_frame and s_push, one frame at a time
+static SemaphoreHandle_t s_decoder;  // s_jpeg, s_dec and the strips, one frame at a time
+static volatile bool s_send_failed;  // set by the push task
 
 static TaskHandle_t s_task;        // the update loop
 static bool s_started;             // flash_anim_start drew frame 0
@@ -98,20 +117,10 @@ static volatile bool s_stop;
 static SemaphoreHandle_t s_stopped;
 static SemaphoreHandle_t s_boot_done;  // given when the boot clip has handed over to LVGL
 
-static void send(int x0, int y0, int x1, int y1)
+static void fill_strip(uint16_t *strip, const uint16_t *frame, int x)
 {
-    if (esp_lcd_panel_draw_bitmap(s_panel, x0, y0, x1, y1, s_push) != ESP_OK ||
-        esp_lcd_panel_io_tx_param(s_io, LCD_CMD_NOP, NULL, 0) != ESP_OK) {
-        s_send_failed = true;
-    }
-}
-
-static void push_rows(void)
-{
-    for (int y = 0; y < SCREEN_H && !s_send_failed; y += PUSH_LINES) {
-        int lines = SCREEN_H - y < PUSH_LINES ? SCREEN_H - y : PUSH_LINES;
-        memcpy(s_push, s_frame + y * SCREEN_W, (size_t)SCREEN_W * lines * 2);
-        send(0, y, SCREEN_W, y + lines);
+    for (int y = 0; y < SCREEN_H; y++) {
+        memcpy(strip + y * STRIP_COLS, frame + y * SCREEN_W + x, STRIP_COLS * 2);
     }
 }
 
@@ -132,23 +141,54 @@ static bool wait_for_scan(void)
     return true;
 }
 
-static void push_frame(void)
+static void push_frame(const uint16_t *frame)
 {
     // Nothing may be in flight while the line is read: the read borrows the bus's pins
     if (esp_lcd_panel_io_tx_param(s_io, LCD_CMD_NOP, NULL, 0) != ESP_OK) {
         s_send_failed = true;
         return;
     }
-    if (!wait_for_scan()) {
-        push_rows();
-        return;
-    }
-    for (int x = 0; x < SCREEN_W && !s_send_failed; x += STRIP_COLS) {
-        for (int y = 0; y < SCREEN_H; y++) {
-            memcpy(s_push + y * STRIP_COLS, s_frame + y * SCREEN_W + x, STRIP_COLS * 2);
+    wait_for_scan();  // without the line, the frame goes at once
+    fill_strip(s_strip[0], frame, 0);
+    for (int i = 0; i < STRIPS && !s_send_failed; i++) {
+        int x = i * STRIP_COLS;
+        if (esp_lcd_panel_draw_bitmap(s_panel, x, 0, x + STRIP_COLS, SCREEN_H, s_strip[i & 1]) != ESP_OK) {
+            s_send_failed = true;
+            break;
         }
-        send(x, 0, x + STRIP_COLS, SCREEN_H);
+        // the other buffer's strip is out already
+        if (i + 1 < STRIPS) fill_strip(s_strip[(i + 1) & 1], frame, x + STRIP_COLS);
+        if (esp_lcd_panel_io_tx_param(s_io, LCD_CMD_NOP, NULL, 0) != ESP_OK) s_send_failed = true;
     }
+}
+
+static void push_task(void *arg)
+{
+    (void)arg;
+    int buf;
+    for (;;) {
+        xQueueReceive(s_push_req, &buf, portMAX_DELAY);
+        push_frame(s_frames[buf]);
+        xSemaphoreGive(s_push_idle);
+    }
+}
+
+// Hand the frame just decoded to the push task, once the one before it is
+// out, and decode the next one into the other buffer
+static void submit_frame(void)
+{
+    xSemaphoreTake(s_push_idle, portMAX_DELAY);
+    xQueueSend(s_push_req, &s_dec, portMAX_DELAY);
+    s_shown = s_frames[s_dec];
+    s_dec ^= 1;
+}
+
+// Until the last frame submitted is on the panel, and the bus is free
+static void wait_pushed(void)
+{
+    if (!s_push_idle) return;
+    xSemaphoreTake(s_push_idle, portMAX_DELAY);
+    xSemaphoreGive(s_push_idle);
 }
 
 // One block of pixels, already big-endian RGB565 as the panel takes it
@@ -157,7 +197,7 @@ static int jpeg_draw(JPEGDRAW *d)
     int w = d->iWidthUsed;
     if (d->x + w > SCREEN_W) w = SCREEN_W - d->x;
     for (int r = 0; r < d->iHeight && d->y + r < SCREEN_H; r++) {
-        memcpy(s_frame + (d->y + r) * SCREEN_W + d->x, d->pPixels + r * d->iWidth, (size_t)w * 2);
+        memcpy(s_frames[s_dec] + (d->y + r) * SCREEN_W + d->x, d->pPixels + r * d->iWidth, (size_t)w * 2);
     }
     return 1;
 }
@@ -186,24 +226,32 @@ static bool decode_frame(const clip_t *c, uint32_t i)
 // Under s_decoder: the internal-RAM buffers a frame needs
 static bool buffers_locked(void)
 {
-    if (!s_push) s_push = heap_caps_malloc(SCREEN_W * PUSH_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    for (int i = 0; i < 2; i++) {
+        if (!s_strip[i]) {
+            s_strip[i] = heap_caps_malloc(STRIP_COLS * SCREEN_H * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        }
+    }
     // Its Huffman tables are read for every pixel: internal RAM if it fits
     if (!s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_push || !s_jpeg) {
+    if (!s_strip[0] || !s_strip[1] || !s_jpeg) {
         ESP_LOGE(TAG, "No internal memory for an animation frame");
         return false;
     }
     return true;
 }
 
-// A clip ended: its internal RAM goes back (the next frame takes it again)
+// A clip ended: its internal RAM goes back (the next frame takes it again).
+// The push task reads the strips, so its last frame is waited for first.
 static void release_buffers(void)
 {
     xSemaphoreTake(s_decoder, portMAX_DELAY);
-    heap_caps_free(s_push);
+    wait_pushed();
+    for (int i = 0; i < 2; i++) {
+        heap_caps_free(s_strip[i]);
+        s_strip[i] = NULL;
+    }
     heap_caps_free(s_jpeg);
-    s_push = NULL;
     s_jpeg = NULL;
     xSemaphoreGive(s_decoder);
 }
@@ -212,7 +260,7 @@ static bool draw_frame(const clip_t *c, uint32_t i)
 {
     xSemaphoreTake(s_decoder, portMAX_DELAY);
     bool ok = buffers_locked() && decode_frame(c, i);
-    if (ok) push_frame();
+    if (ok) submit_frame();
     xSemaphoreGive(s_decoder);
     return ok;
 }
@@ -236,12 +284,27 @@ static bool prepare(void)
     if (asset_pack_open(ASSET_PART_OPAD, &s_pack) != ESP_OK) return false;
     s_panel = board_display_get_panel_handle();
     s_io = board_display_get_io_handle();
-    s_frame = heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    for (int i = 0; i < 2; i++) {
+        s_frames[i] = heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
     if (!s_decoder) s_decoder = xSemaphoreCreateMutex();
-    if (!s_panel || !s_io || !s_frame || !s_decoder) {
+    s_push_req = xQueueCreate(1, sizeof(int));
+    s_push_idle = xSemaphoreCreateBinary();
+    bool ok = s_panel && s_io && s_frames[0] && s_frames[1] && s_decoder && s_push_req && s_push_idle;
+    if (ok) {
+        xSemaphoreGive(s_push_idle);
+        ok = xTaskCreatePinnedToCore(push_task, "anim_push", PUSH_STACK, NULL, PUSH_PRIO, &s_pusher, 1) == pdPASS;
+    }
+    if (!ok) {
         ESP_LOGE(TAG, "No display or no memory for the animations");
-        heap_caps_free(s_frame);
-        s_frame = NULL;
+        for (int i = 0; i < 2; i++) {
+            heap_caps_free(s_frames[i]);
+            s_frames[i] = NULL;
+        }
+        if (s_push_req) vQueueDelete(s_push_req);
+        if (s_push_idle) vSemaphoreDelete(s_push_idle);
+        s_push_req = NULL;
+        s_push_idle = NULL;
         return false;
     }
     s_updating = find_clip(FLASH_ANIM_ASSET);
@@ -279,6 +342,7 @@ static uint32_t play(const clip_t *c, uint32_t first, uint32_t rounds, int64_t m
         shown = due;
         ui_notify_activity();  // no display sleep while it plays
     }
+    wait_pushed();
     ESP_LOGI(TAG, "%s: %lu frames in %lld ms", c->e->name, (unsigned long)drawn,
              (long long)((esp_timer_get_time() - t0) / 1000));
     return last;
@@ -291,6 +355,7 @@ static uint32_t play(const clip_t *c, uint32_t first, uint32_t rounds, int64_t m
 // waits for it.
 static void hand_back_to_lvgl(void)
 {
+    wait_pushed();
     lvgl_port_lock(0);
     lv_display_enable_invalidation(NULL, true);
     lv_obj_invalidate(lv_screen_active());
@@ -309,6 +374,12 @@ void flash_anim_play(uint32_t max_ms)
     lv_refr_now(NULL);  // whatever it had pending goes out before the panel is ours
     board_display_wake();
     board_backlight_hold_on();
+    if (s_updating.e->frame_count == 1) {  // a still: drawn, nothing to wait for
+        s_send_failed = false;
+        draw_frame(&s_updating, 0);
+        wait_pushed();
+        return;
+    }
     play(&s_updating, 0, 1, (int64_t)max_ms * 1000, NULL);
 }
 
@@ -317,7 +388,8 @@ void flash_anim_play(uint32_t max_ms)
 static void loop_task(void *arg)
 {
     (void)arg;
-    play(&s_updating, 1, LOOP_ROUNDS, INT64_MAX, &s_stop);  // frame 0 is up already
+    // frame 0 is up already, and a still is nothing more
+    if (s_updating.e->frame_count > 1) play(&s_updating, 1, LOOP_ROUNDS, INT64_MAX, &s_stop);
     // Then its last frame stays up until the update is over
     while (!s_stop) {
         ui_notify_activity();
@@ -346,6 +418,7 @@ bool flash_anim_start(void)
     board_backlight_hold_on();
     s_send_failed = false;
     draw_frame(&s_updating, 0);
+    wait_pushed();
     s_started = true;
     return true;
 }
@@ -366,6 +439,7 @@ void flash_anim_stop(bool for_restart)
         xSemaphoreTake(s_stopped, portMAX_DELAY);  // its frame is finished
         s_task = NULL;
     }
+    wait_pushed();
     s_started = false;
     if (for_restart) {
         // The frame stays on the panel, and the next boot leaves it there
@@ -390,10 +464,95 @@ bool flash_anim_resuming(void)
     return s_resuming == 1;
 }
 
+// a + (b - a) * alpha / 32 on each channel at once: RGB565 spread out as
+// 0b00000gggggg00000rrrrr000000bbbbb, so no channel carries into the next
+static inline uint16_t blend565(uint16_t a, uint16_t b, uint32_t alpha)
+{
+    uint32_t x = (a | (uint32_t)a << 16) & 0x07E0F81Fu;
+    uint32_t y = (b | (uint32_t)b << 16) & 0x07E0F81Fu;
+    uint32_t r = ((((y - x) * alpha) >> 5) + x) & 0x07E0F81Fu;
+    return (uint16_t)(r | r >> 16);
+}
+
+// LVGL's screen and top layer as it would draw them now, native RGB565,
+// into to (SCREEN_W x SCREEN_H). False if LVGL could not.
+static bool render_lvgl(uint16_t *to)
+{
+    const size_t px = SCREEN_W * SCREEN_H;
+    bool ok = false;
+    lv_draw_buf_t db;
+    if (!ui_lock()) return false;
+    if (lv_draw_buf_init(&db, SCREEN_W, SCREEN_H, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO, to, px * 2) ==
+        LV_RESULT_OK) {
+        ok = lv_snapshot_take_to_draw_buf(lv_screen_active(), LV_COLOR_FORMAT_RGB565, &db) == LV_RESULT_OK &&
+             db.header.w == SCREEN_W && db.header.h == SCREEN_H;
+    }
+    // The top layer holds overlays, e.g. the calibration lock screen
+    lv_obj_t *top = lv_layer_top();
+    uint32_t *over = NULL;
+    if (ok && lv_obj_get_child_count(top) > 0) {
+        over = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, px * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (over) memset(over, 0, px * 4);
+        ok = over &&
+             lv_draw_buf_init(&db, SCREEN_W, SCREEN_H, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO, over, px * 4) ==
+                 LV_RESULT_OK &&
+             lv_snapshot_take_to_draw_buf(top, LV_COLOR_FORMAT_ARGB8888, &db) == LV_RESULT_OK &&
+             db.header.w == SCREEN_W && db.header.h == SCREEN_H;
+    }
+    ui_unlock();
+    if (ok && over) {
+        for (size_t i = 0; i < px; i++) {
+            uint32_t c = over[i];  // 0xAARRGGBB
+            uint32_t a = (c >> 24) * 32 / 255;
+            if (!a) continue;
+            uint16_t c565 = (uint16_t)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F));
+            to[i] = blend565(to[i], c565, a);
+        }
+    }
+    heap_caps_free(over);
+    return ok;
+}
+
+// From the frame on the panel to what LVGL is about to draw, without tearing:
+// the frames of the fade go out as the clips' do
+static void fade_to_lvgl(void)
+{
+    const size_t px = SCREEN_W * SCREEN_H;
+    if (!s_shown) return;
+    uint16_t *from = heap_caps_malloc(px * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint16_t *to = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, px * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (from && to && render_lvgl(to)) {
+        for (size_t i = 0; i < px; i++) from[i] = __builtin_bswap16(s_shown[i]);
+        s_send_failed = false;
+        int64_t t0 = esp_timer_get_time();
+        for (bool last = false; !last && !s_send_failed;) {
+            int64_t t = esp_timer_get_time() - t0;
+            last = t >= FADE_US;
+            float x = last ? 1.0f : (float)t / FADE_US;
+            uint32_t alpha = (uint32_t)(32.0f * x * x * (3.0f - 2.0f * x) + 0.5f);
+            xSemaphoreTake(s_decoder, portMAX_DELAY);
+            if (buffers_locked()) {
+                uint16_t *out = s_frames[s_dec];
+                for (size_t i = 0; i < px; i++) out[i] = __builtin_bswap16(blend565(from[i], to[i], alpha));
+                submit_frame();
+            } else {
+                last = true;
+            }
+            xSemaphoreGive(s_decoder);
+        }
+        wait_pushed();
+    } else {
+        ESP_LOGW(TAG, "No fade: no memory, or LVGL could not draw its screen");
+    }
+    heap_caps_free(from);
+    heap_caps_free(to);
+}
+
 static void boot_task(void *arg)
 {
     (void)arg;
     play(&s_boot, 0, 1, INT64_MAX, NULL);
+    fade_to_lvgl();
     hand_back_to_lvgl();
     release_buffers();
     xSemaphoreGive(s_boot_done);
@@ -417,13 +576,13 @@ void flash_anim_boot(lv_display_t *disp)
     if (!flash_anim_resuming()) {
         xSemaphoreTake(s_decoder, portMAX_DELAY);
         if (buffers_locked()) {
-            memset(s_frame, 0, SCREEN_W * SCREEN_H * 2);
+            memset(s_frames[s_dec], 0, SCREEN_W * SCREEN_H * 2);
             s_send_failed = false;
-            push_frame();
+            submit_frame();
         }
         xSemaphoreGive(s_decoder);
     }
-    if (xTaskCreatePinnedToCore(boot_task, "boot_anim", TASK_STACK, NULL, BOOT_PRIO, NULL, 1) != pdPASS) {
+    if (xTaskCreatePinnedToCore(boot_task, "boot_anim", BOOT_STACK, NULL, BOOT_PRIO, NULL, 1) != pdPASS) {
         lv_display_enable_invalidation(disp, true);
         lv_obj_invalidate(lv_screen_active());
         release_buffers();

@@ -47,6 +47,8 @@ CONFIG_LV_FONT_MONTSERRAT_32=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_USE_OBSERVER=y
 CONFIG_LV_USE_GIF=y
+# The boot image fades into LVGL's first screen, drawn ahead (ui/flash_anim.c)
+CONFIG_LV_USE_SNAPSHOT=y
 # No LV_USE_TJPGD: as an image decoder LVGL asks it first about every image,
 # and its 4 KB stack buffer overflowed the LVGL task (the easter egg's GIF
 # restarted the pad, docs/history/2026-12-01-easter-egg-stack-overflow.md).
