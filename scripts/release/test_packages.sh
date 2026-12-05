@@ -65,6 +65,10 @@ H=/home/player
 mkdir -p $H/.local/share/opad $H/.local/state/opad $H/.config/autostart $H/.config/tosu $H/.local/share/tosu $H/.cache/tosu
 touch $H/.local/share/opad/opad.db $H/.local/state/opad/daemon.log $H/.config/autostart/opad-gui.desktop
 touch $H/.config/tosu/.created-by-opad $H/.local/share/tosu/.created-by-opad $H/.cache/tosu/own-cache
+# Owned by the user, as they are on a real system: the cleanup deletes them
+# as that user, and only through directories the user owns
+# (uninstall-cleanup.sh)
+chown -R player: $H
 $REMOVE >/dev/null 2>&1 || fail "remove"
 sleep 1
 for f in /usr/bin/opad-gui /usr/lib/opad /etc/opad /etc/xdg/autostart/opad-gui.desktop \

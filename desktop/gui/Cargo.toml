@@ -154,3 +154,6 @@ dbus-libs = "*"
 libcap = "*"
 # pkexec runs the update helper
 polkit = "*"
+# runuser: uninstalling deletes each user's OPad data as that user
+# (packaging/linux/uninstall-cleanup.sh); a minimal install has no util-linux
+util-linux = "*"
