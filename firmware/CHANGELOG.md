@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.0.0-rc.5](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.4...firmware-v1.0.0-rc.5) (2026-12-05)
+
+
+### Features
+
+* **debug:** the debug firmware's log says every minute which firmware, module and calibration wrote it ([d5898ba](https://github.com/OPad-dev/OPad/commit/d5898ba40a816b63ce1eae63df588f048ebad141))
+* **he:** a pad whose keys rest far from their calibration suggests recalibrating (F3-I3) ([38abdd0](https://github.com/OPad-dev/OPad/commit/38abdd08911a4d92771e4f091f202662df2a24bb))
+* **protocol:** the pad answers ClaimOwnership with whether the owner stuck, to a host that asks (F5-08) ([7437a19](https://github.com/OPad-dev/OPad/commit/7437a193fdf48b3ab786cd1c9ca70977fa9e4105))
+* **ui:** animations decode twice as fast and no longer tear ([51b2b96](https://github.com/OPad-dev/OPad/commit/51b2b96d8fe3af2e2f65bba5369caa2ea0f875ea))
+* **ui:** boot and update show stills, and the boot image fades into the main screen ([8d6a4a1](https://github.com/OPad-dev/OPad/commit/8d6a4a1762696414f145552418ddb38146fce6b5))
+* **ui:** the boot and update stills are cleaned up and kept at full quality ([b0d627c](https://github.com/OPad-dev/OPad/commit/b0d627c39bd3cfad7821219f1b09178b84d82a38))
+
+
+### Bug Fixes
+
+* **config:** a deferred config flush can no longer land after a newer SetConfig, a failed ownership write no longer changes the owner, and the first HelloAck carries the stored counters (F5-04, F5-08, F5-10) ([5241158](https://github.com/OPad-dev/OPad/commit/524115832ea8a3882027aeb658609d507eb1fca7))
+* **config:** one invalid stored field resets only that field, never the owner; NVS starts in one place (F5-02, F5-D3) ([f47377f](https://github.com/OPad-dev/OPad/commit/f47377fd96cdc9a0bd0d014c99dd6e7ea6e7f5c1))
+* **counters:** a failed NVS write keeps the counts dirty and fails the sync; a sync cannot lower Key 3 (F5-03, F5-09) ([65add9b](https://github.com/OPad-dev/OPad/commit/65add9b71ccabac7d35d8971ba116b523813ae8f))
+* **firmware:** small robustness fixes around config writes, the trial boot, the touch controller, the screen and memory (F5-I3, F6-14, F7-11, F7-13, F7-15, F6-11, F6-15, F6-17, F4-I2, F4-I3, F4-I4, F3-I4) ([0a12d5c](https://github.com/OPad-dev/OPad/commit/0a12d5cff4a88be80aef1147126daa38428eb3b1))
+* **he-cal:** a step that cannot finish fails with an error instead of hanging, and a blip is not a press (F3-01, F3-03, F3-06) ([a42123e](https://github.com/OPad-dev/OPad/commit/a42123e8e062d10c0f1e3322c2b0f851d4ba10fd))
+* **he:** a cut between the V3 calibration writes no longer mixes calibrations, and a finished run is saved during a map (F3-04, F3-05) ([5832c83](https://github.com/OPad-dev/OPad/commit/5832c83df84a143468d971eee63e30ffe09c82ef))
+* **he:** a faulted key needs a run of valid frames to come back, the pause stops the source before releasing keys, and a late pause can no longer stick (F2-01, F2-03, F2-04, F2-10) ([8ea4324](https://github.com/OPad-dev/OPad/commit/8ea4324177ead63eaa7bf7eed73285666dc212e9))
+* **he:** a headless HE pad can be calibrated from the app, and calibration no longer runs under the LVGL lock (F3-02, F3-I2) ([0ec11d1](https://github.com/OPad-dev/OPad/commit/0ec11d185b7e40432539a348102ccf1e1c0e67ea))
+* **he:** the ADC's MISO is pulled low, so an absent module reads zeros and not noise (F2-01) ([b4e8e8d](https://github.com/OPad-dev/OPad/commit/b4e8e8d17c7b11e0431a95c238b075f4325bd2ee))
+* **input:** a tap shorter than a busy report still reaches the host, and latency is measured from the real edge and only when the pad waited (F1-03, F2-05, F1-04, F1-05, F1-06) ([38013d6](https://github.com/OPad-dev/OPad/commit/38013d6cfccbd3c984184095d0bb72249292c36c))
+* **input:** pin detection is refused outside IDLE, and a map starting ends a running scan (F5-05, F1-I2) ([36b5dd8](https://github.com/OPad-dev/OPad/commit/36b5dd8610159add3d76ed7aa314ddf837c7cf0f))
+* **keypad:** a held Key 3 never changes usage or report; its config is staged until Key 3 is up (F1-01, F5-06) ([9ce3fa7](https://github.com/OPad-dev/OPad/commit/9ce3fa7b01a98db9693835c9008dbc82547c275f))
+* **nvs:** an older firmware no longer erases NVS that a newer one wrote (F7-10) ([1c3e3aa](https://github.com/OPad-dev/OPad/commit/1c3e3aa4175c4643ed74b3b971b035103d899cee))
+* **ota:** a finished update is not started over before the restart, and a map started meanwhile gets its screen back (F7-03) ([7aedd8c](https://github.com/OPad-dev/OPad/commit/7aedd8cf92e2dd857b11f9db107bd309e19647d0))
+* **ota:** after an update from the app, the new image is kept only once the app says Hello to it (F7-05) ([804e0a3](https://github.com/OPad-dev/OPad/commit/804e0a385bed911c259f5c144fbb788a34166689))
+* **protocol:** a frame cut short reopens the port, and a stale partial is timed from when it started on both sides (D1-01, F5-01, D1-03, D1-17) ([85d31aa](https://github.com/OPad-dev/OPad/commit/85d31aadd432b3a9997c0df9daa41357b465b62d))
+* **protocol:** a SetConfig or SetLayout value the pad cannot hold is rejected instead of truncated to a valid one (F5-I2, F5-07) ([42901ea](https://github.com/OPad-dev/OPad/commit/42901ea0ab9163edd96507d4649ce7fba62a9f4a))
+* **runtime:** nothing is written to flash on a timer while keys are in use, and Key 3 counts as a key (F1-02) ([55cfe1a](https://github.com/OPad-dev/OPad/commit/55cfe1a88620f708963b553b49cee0a09d456789))
+* **touch:** a menu touch that lasts into a map sends nothing more, a moved touch never sends Quick Retry, and a failed read keeps the hold (F4-01, F4-02, F4-03) ([79fd702](https://github.com/OPad-dev/OPad/commit/79fd7020604a02beb3a76b5347a5cd9c4b45da5b))
+* **touch:** the touch INT is off while a finger is down, so a resting finger no longer interrupts the key core (F4-04) ([84c1444](https://github.com/OPad-dev/OPad/commit/84c1444783ae9e1e91d3cb985b320350b49c9f33))
+* **ui:** clips no longer share a decoder mid-frame, a short boot clip hands the screen back, a layout the pad cannot build is refused, and the egg has its own animation id (F6-02, F6-03, F6-04, F6-05, F6-06) ([ed31c45](https://github.com/OPad-dev/OPad/commit/ed31c45063cb91341322eab07ce8ae6f0d0a5ec1))
+* **ui:** the easter egg is never drawn during a map, and it replaces a result animation instead of stacking (F6-01, F6-07) ([035e17f](https://github.com/OPad-dev/OPad/commit/035e17fec1192c859424f0d52988ed615ff52770))
+* **ui:** the UI preview's stub uses the firmware's own source table, validation and default layouts, so it can no longer drift (F6-08, D8-11) ([c7d1dc7](https://github.com/OPad-dev/OPad/commit/c7d1dc7c69ad786bef03c20f358070857c61fcd3))
+* **usb:** the pad reboots into download mode only in IDLE and saves its state first, and the flasher tells "busy" from "did not enumerate" (F7-01, F7-02, D1-14) ([551633f](https://github.com/OPad-dev/OPad/commit/551633fb5c49c8d2683118eb89e4d52b9ae6093d))
+
 ## [1.0.0-rc.4](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.3...firmware-v1.0.0-rc.4) (2026-12-02)
 
 
