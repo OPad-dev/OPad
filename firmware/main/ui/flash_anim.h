@@ -62,11 +62,12 @@ bool flash_anim_resuming(void);
  */
 void flash_anim_boot(lv_display_t *disp);
 
-#ifdef CONFIG_OPAD_LOTTIE_TEST
+#ifdef CONFIG_OPAD_SCREEN_TEST
 /*
- * Lottie test builds (diag/lottie_test.c): frames the test draws itself, sent
- * to the panel the way a clip's are. Once the boot image has handed over,
- * LVGL stops drawing for good. False without a display or the buffers.
+ * Screen test builds (diag/lottie_test.c, diag/gif_test.c): frames the test
+ * draws itself, sent to the panel the way a clip's are. Once the boot image
+ * has handed over, LVGL stops drawing for good. False without a display or
+ * the buffers.
  */
 bool flash_anim_test_begin(void);
 

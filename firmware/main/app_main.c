@@ -35,6 +35,7 @@
 #include "input/mx_debug.h"
 #include "input/he_cal.h"
 #include "diag/ui_perf_test.h"
+#include "diag/gif_test.h"
 #include "diag/lottie_test.h"
 
 static const char *TAG = "app_main";
@@ -318,6 +319,9 @@ void app_main(void)
     }
 #ifdef CONFIG_OPAD_UI_PERF_TEST
     ui_perf_test_start();
+#endif
+#ifdef CONFIG_OPAD_GIF_TEST
+    gif_test_start();
 #endif
 #ifdef CONFIG_OPAD_LOTTIE_TEST
     lottie_test_start();

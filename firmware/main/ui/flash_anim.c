@@ -116,7 +116,7 @@ static bool s_started;             // flash_anim_start drew frame 0
 static volatile bool s_stop;
 static SemaphoreHandle_t s_stopped;
 static SemaphoreHandle_t s_boot_done;  // given when the boot clip has handed over to LVGL
-#ifdef CONFIG_OPAD_LOTTIE_TEST
+#ifdef CONFIG_OPAD_SCREEN_TEST
 static volatile bool s_test_yield;  // an update or a ROM flash wants the screen
 #endif
 
@@ -366,13 +366,28 @@ static void hand_back_to_lvgl(void)
     lvgl_port_unlock();
 }
 
+#ifdef CONFIG_OPAD_SCREEN_TEST
+// An update or a ROM flash takes the screen from a test: the test gets no more
+// frames, and the one it was drawing is on the panel before this returns.
+// The caller sends the panel commands next (board_display_wake), and the
+// panel IO does not take two tasks at once: a command sent while the push
+// task had a frame in flight left the protocol task waiting for ever.
+static void test_yield(void)
+{
+    s_test_yield = true;
+    xSemaphoreTake(s_decoder, portMAX_DELAY);
+    wait_pushed();
+    xSemaphoreGive(s_decoder);
+}
+#endif
+
 // ---- ROM bootloader flash -----------------------------------------------------------
 
 void flash_anim_play(uint32_t max_ms)
 {
     if (!ui_is_ok() || !prepare() || !s_updating.e) return;
-#ifdef CONFIG_OPAD_LOTTIE_TEST
-    s_test_yield = true;
+#ifdef CONFIG_OPAD_SCREEN_TEST
+    test_yield();
 #endif
     if (s_boot_done) xSemaphoreTake(s_boot_done, pdMS_TO_TICKS(BOOT_WAIT_MS));
     // LVGL stops drawing for good: the pad restarts next
@@ -410,8 +425,8 @@ bool flash_anim_start(void)
     if (s_started || !ui_is_ok() || !prepare() || !s_updating.e) return false;
     if (!s_stopped) s_stopped = xSemaphoreCreateBinary();
     if (!s_stopped) return false;
-#ifdef CONFIG_OPAD_LOTTIE_TEST
-    s_test_yield = true;
+#ifdef CONFIG_OPAD_SCREEN_TEST
+    test_yield();
 #endif
     // An update asked for right after a restart waits for the boot clip
     if (s_boot_done && xSemaphoreTake(s_boot_done, pdMS_TO_TICKS(BOOT_WAIT_MS)) == pdTRUE) {
@@ -599,8 +614,8 @@ void flash_anim_boot(lv_display_t *disp)
     }
 }
 
-#ifdef CONFIG_OPAD_LOTTIE_TEST
-// ---- Lottie test builds (diag/lottie_test.c) ----------------------------------------
+#ifdef CONFIG_OPAD_SCREEN_TEST
+// ---- Screen test builds (diag/lottie_test.c, diag/gif_test.c) -----------------------
 
 bool flash_anim_test_begin(void)
 {

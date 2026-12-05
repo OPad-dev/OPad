@@ -69,6 +69,7 @@ idf_component_register(
         "diag/board_test.c"
         "diag/he_adc_test.c"
         "diag/ui_perf_test.c"
+        "diag/gif_test.c"
         "diag/lottie_test.c"
         "assets/asset_pack.c"
         "ota/ota_usb.c"
@@ -102,6 +103,7 @@ idf_component_register(
         esp_partition
         mbedtls
         jpegdec
+        animatedgif
         lottiemcu
 )
 

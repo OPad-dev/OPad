@@ -51,9 +51,16 @@ menu "OPad Testing and Benchmark"
             map; do not run osu!/tosu meanwhile. Keys and touch keep working.
             Turn OPAD_LVGL_PSRAM off to compare a pool in internal RAM.
 
+    config OPAD_SCREEN_TEST
+        bool
+        help
+            Set by the test builds that draw the panel themselves: the image
+            player (main/ui/flash_anim.c) lends them its frame buffers.
+
     config OPAD_LOTTIE_TEST
         bool "Lottie test: loop the vector animations of test/lottie on the panel with their frame rate"
         default n
+        select OPAD_SCREEN_TEST
         help
             Evaluation build for LottieMCU (not a product build). Once the
             boot image is gone it plays the animations embedded from
@@ -61,6 +68,19 @@ menu "OPad Testing and Benchmark"
             the panel, with the frame rate reached in the top left corner;
             the pad's own screens are not drawn. Keys and touch keep
             working, and an update over USB takes the screen as usual.
+
+    config OPAD_GIF_TEST
+        bool "GIF test: loop the GIF of the user asset pack on the panel with its frame rate"
+        default n
+        depends on !OPAD_LOTTIE_TEST
+        select OPAD_SCREEN_TEST
+        help
+            Evaluation build for AnimatedGIF (not a product build). Once the
+            boot image is gone it plays the first GIF of the "user" asset
+            pack, for ever, straight to the panel, with the frame rate
+            reached in the top left corner; the pad's own screens are not
+            drawn. Keys and touch keep working, and an update over USB takes
+            the screen as usual.
 
     config OPAD_LVGL_PSRAM
         bool "LVGL memory pool in PSRAM"

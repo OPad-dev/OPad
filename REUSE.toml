@@ -59,6 +59,15 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 Jobit Joseph <jobitjoseph1@gmail.com>"
 SPDX-License-Identifier = "MIT"
 
+# AnimatedGIF, vendored into the firmware unchanged for the GIF test builds
+# (components/animatedgif/README.md)
+[[annotations]]
+path = ["firmware/components/animatedgif/AnimatedGIF.cpp", "firmware/components/animatedgif/AnimatedGIF.h",
+        "firmware/components/animatedgif/gif.inl", "firmware/components/animatedgif/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 BitBank Software, Inc. (Larry Bank)"
+SPDX-License-Identifier = "Apache-2.0"
+
 # tosu's licence, notices and version, redistributed with its binary
 [[annotations]]
 path = "licenses/tosu/**"

@@ -39,13 +39,12 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "diag/screen_test.h"
 #include "lottie_player.h"
 #include "ui/flash_anim.h"
 
 static const char *TAG = "lottie_test";
 
-#define SCREEN_W 320
-#define SCREEN_H 240
 #define TASK_STACK 8192
 #define TASK_PRIO 1  // below LVGL's task and the image player's
 #define DIAG_UI_PERF_LOTTIE 16
@@ -89,48 +88,6 @@ static const test_clip_t s_clips[] = {
     {"result aa2 internal", result_start, result_end, 6000,
      {RESULT_TABLES, .sub_samples = 2, .internal_ram = true}},
 };
-
-// ---- the rate, drawn over the frame -------------------------------------------------
-
-// 3 x 5 digits, the top row in the high bits; index 10 is the decimal point
-static const uint16_t s_glyphs[11] = {
-    075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717, 000002,
-};
-#define GLYPH_SCALE 3
-
-static void draw_glyph(uint16_t *fb, int x0, int y0, int g)
-{
-    for (int r = 0; r < 5; r++) {
-        for (int c = 0; c < 3; c++) {
-            if (!(s_glyphs[g] >> (14 - (r * 3 + c)) & 1)) continue;
-            for (int y = 0; y < GLYPH_SCALE; y++) {
-                uint16_t *row = fb + (y0 + r * GLYPH_SCALE + y) * SCREEN_W + x0 + c * GLYPH_SCALE;
-                for (int x = 0; x < GLYPH_SCALE; x++) row[x] = 0xFFFF;
-            }
-        }
-    }
-}
-
-// fps_x10 as "NN.N" on a black box in the top left corner
-static void draw_rate(uint16_t *fb, uint32_t fps_x10)
-{
-    if (fps_x10 > 999) fps_x10 = 999;
-    int glyphs[4] = {(int)(fps_x10 / 100), (int)(fps_x10 / 10 % 10), 10, (int)(fps_x10 % 10)};
-    const int step = 4 * GLYPH_SCALE, box_w = 4 * step + 6, box_h = 5 * GLYPH_SCALE + 6;
-    for (int y = 0; y < box_h; y++) memset(fb + y * SCREEN_W, 0, (size_t)box_w * 2);
-    for (int i = 0; i < 4; i++) {
-        if (i == 0 && glyphs[0] == 0) continue;  // no leading zero
-        draw_glyph(fb, 3 + i * step, 3, glyphs[i]);
-    }
-}
-
-// The turn (1 to 9) on a black box in the top right corner
-static void draw_turn(uint16_t *fb, int turn)
-{
-    const int box_w = 3 * GLYPH_SCALE + 6, box_h = 5 * GLYPH_SCALE + 6;
-    for (int y = 0; y < box_h; y++) memset(fb + y * SCREEN_W + SCREEN_W - box_w, 0, (size_t)box_w * 2);
-    draw_glyph(fb, SCREEN_W - box_w + 3, 3, turn % 10);
-}
 
 // ---- playing ------------------------------------------------------------------------
 
@@ -180,8 +137,8 @@ static bool play_clip(const test_clip_t *c, int index)
             interval_us = interval_us ? (interval_us * 3 + gap) / 4 : gap;
         }
         last_shown = now;
-        if (interval_us) draw_rate(fb, (10000000u + interval_us / 2) / interval_us);
-        draw_turn(fb, index + 1);
+        if (interval_us) screen_test_rate(fb, (10000000u + interval_us / 2) / interval_us);
+        screen_test_turn(fb, index + 1);
         flash_anim_test_submit();
 
         frames++;
