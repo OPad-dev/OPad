@@ -32,6 +32,7 @@ lottie_player_t *lottie_open(const uint8_t *data, uint16_t w, uint16_t h, const 
         if (limits->max_path_verts) cfg.maxPathVerts = limits->max_path_verts;
         if (limits->max_crossings) cfg.maxCrossings = limits->max_crossings;
         if (limits->sub_samples) cfg.subSamples = limits->sub_samples;
+        if (limits->internal_ram) cfg.usePSRAM = false;
     }
     p->w = w;
     p->h = h;

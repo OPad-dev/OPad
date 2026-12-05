@@ -107,7 +107,7 @@ idf_component_register(
 
 # Lottie test builds (diag/lottie_test.c): the animations it plays
 if(CONFIG_OPAD_LOTTIE_TEST)
-    foreach(clip spinner result boot_gif)
+    foreach(clip spinner result)
         target_add_binary_data(${COMPONENT_LIB} "../test/lottie/${clip}.lmc" BINARY)
     endforeach()
 endif()

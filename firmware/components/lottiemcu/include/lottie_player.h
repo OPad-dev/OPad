@@ -22,6 +22,7 @@ typedef struct {
     uint16_t max_path_verts;
     uint16_t max_crossings;
     uint8_t sub_samples;  // vertical anti-aliasing: 1, 2, 4 or 8
+    bool internal_ram;    // the working tables in internal RAM, not in PSRAM
 } lottie_limits_t;
 
 typedef struct {
