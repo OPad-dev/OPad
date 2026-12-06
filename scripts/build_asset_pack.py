@@ -10,7 +10,7 @@ what it can play:
                              `ffmpeg -f mjpeg` writes), split into frames;
                              baseline JPEG only (the pad's decoder, JPEGDEC);
                              one JPEG is a still, shown for 1/FPS s
-  --opan NAME PATH           an OPAN animation (firmware/test/anim/gif2opan.py),
+  --opan NAME PATH           an OPAN animation (scripts/gif2opan.py),
                              stored as is
 
 Assets are stored in the order given. Write the result into the build

@@ -21,9 +21,11 @@ endif()
 # OPad's asset pack for the "assets" partition (main/assets/asset_pack.h),
 # built from firmware/assets with every firmware build: build/opad-assets.bin,
 # which `opadctl flash --full`, `opadctl recover` and the firmware release
-# write with the rest. Both are 320x240 baseline JPEG stills (a one-frame
-# MJPEG); a still's FPS is how long it stays up: the boot image 2 s, then it
-# fades into the main screen (main/ui/flash_anim.c).
+# write with the rest. Both are 320x240 OPAN animations at 30 frames a second
+# (components/opan), made from the owner's GIFs with scripts/gif2opan.py: the
+# boot one as it is, the update one with --floor 8, which is what lets the two
+# fit the partition. The boot clip plays once and fades into the main screen;
+# the update one goes round until the update is over (main/ui/flash_anim.c).
 idf_build_get_property(python PYTHON)
 set(OPAD_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/assets)
 set(OPAD_ASSET_PACK ${CMAKE_BINARY_DIR}/opad-assets.bin)
@@ -31,12 +33,12 @@ add_custom_command(
     OUTPUT ${OPAD_ASSET_PACK}
     COMMAND ${python} ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build_asset_pack.py
             --partition assets -o ${OPAD_ASSET_PACK} --label opad
-            --mjpeg boot ${OPAD_ASSETS_DIR}/boot.jpg 0.5
-            --mjpeg updating ${OPAD_ASSETS_DIR}/updating.jpg 1
+            --opan boot ${OPAD_ASSETS_DIR}/boot.opan
+            --opan updating ${OPAD_ASSETS_DIR}/updating.opan
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build_asset_pack.py
             ${CMAKE_CURRENT_SOURCE_DIR}/partitions.csv
-            ${OPAD_ASSETS_DIR}/boot.jpg
-            ${OPAD_ASSETS_DIR}/updating.jpg
+            ${OPAD_ASSETS_DIR}/boot.opan
+            ${OPAD_ASSETS_DIR}/updating.opan
     COMMENT "Building the asset pack"
     VERBATIM)
 add_custom_target(opad_asset_pack ALL DEPENDS ${OPAD_ASSET_PACK})

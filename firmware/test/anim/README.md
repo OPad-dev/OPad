@@ -4,7 +4,7 @@ The animation test build (`CONFIG_OPAD_ANIM_TEST`, `main/diag/anim_test.c`)
 loops 320x240 animations straight to the panel and reports their frame rate.
 It plays two kinds: a GIF as it is, decoded with AnimatedGIF
 (`components/animatedgif`), and an OPAN animation (`components/opan`), which
-`gif2opan.py` here makes from a GIF. The animations are not in the
+`scripts/gif2opan.py` makes from a GIF. The animations are not in the
 repository: they are read from the "user" asset pack, which only a full flash
 writes.
 
@@ -12,7 +12,7 @@ writes.
 cd firmware
 idf.py -B build-anim -D SDKCONFIG=build-anim/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.anim" build
-python3 test/anim/gif2opan.py path/to/the.gif the.opan --check
+python3 ../scripts/gif2opan.py path/to/the.gif the.opan --check
 python3 ../scripts/build_asset_pack.py --partition user \
     -o build-anim/opad-user.bin --label animtest \
     --opan "the animation" the.opan --gif "the gif" path/to/the.gif
@@ -64,8 +64,9 @@ Two GIFs of the owner's, both 320x240 with one global palette:
 | PSRAM the player takes | 248 KB | 150 KB | 150 KB |
 | Internal RAM free while it plays | 111.9 KB | 111.9 KB | 111.9 KB |
 
-A frame goes out every second refresh of the panel, which is what 29.4 a
-second is, and the image player cannot go faster. The GIF's first frame takes
+The test never sends two frames less than 30 ms apart, which puts one on
+every second refresh of the panel: that is what 29.4 a second is, the test's
+own pace. The GIF's first frame takes
 longer than that to decode, so each time it starts over one frame stays up
 about a refresh longer; no OPAN frame does.
 

@@ -194,6 +194,8 @@ pub fn format_diag_event(event_id: u32, arg0: u32, arg1: u32) -> String {
                 0 => "idle",
                 1 => "song",
                 2 => "result animation",
+                3 => "boot clip",
+                4 => "update clip",
                 _ => "?",
             },
             arg0 & 0xFFFF,

@@ -41,8 +41,10 @@ enum {
     // Once, when the pad is up: arg0 = internal RAM free (bytes), arg1 = its
     // largest free DMA-capable block (bytes)
     DIAG_EVENT_MEMORY = 23,
-    // UI perf test builds (CONFIG_OPAD_UI_PERF_TEST) only, at the end of each
-    // phase: arg0 = DIAG_UI_PERF_* << 16 | frames drawn,
+    // At the end of a phase of a UI perf test build (CONFIG_OPAD_UI_PERF_TEST),
+    // and when the boot clip or an update's clip ends (ui/flash_anim.c; an
+    // update that restarts the pad takes its own with it):
+    // arg0 = DIAG_UI_PERF_* << 16 | frames drawn,
     // arg1 = longest frame << 16 | average frame, both in 0.1 ms
     DIAG_EVENT_UI_PERF = 24,
     // A reboot into the ROM download bootloader (BOOTLOADER command or the
@@ -58,6 +60,8 @@ enum {
     DIAG_UI_PERF_IDLE = 0,
     DIAG_UI_PERF_SONG = 1,
     DIAG_UI_PERF_RESULT = 2,
+    DIAG_UI_PERF_BOOT_CLIP = 3,    // frame: from one frame shown to the next
+    DIAG_UI_PERF_UPDATE_CLIP = 4,
 };
 
 // DIAG_EVENT_DECODE_FAILED reason: nanopb's error message, as a code

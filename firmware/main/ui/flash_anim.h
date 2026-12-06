@@ -1,7 +1,10 @@
 #pragma once
-// The "updating" and "boot" images: the MJPEGs named FLASH_ANIM_ASSET and
+// The "updating" and "boot" clips: the entries named FLASH_ANIM_ASSET and
 // BOOT_ANIM_ASSET in the "assets" partition, drawn straight to the panel
-// without LVGL. OPad's are stills (one frame); clips of several frames play. Core 1 only; the keys on core 0 keep working while they play.
+// without LVGL. OPad's are OPAN animations (components/opan); an MJPEG plays
+// too, and one of a single frame is a still, which is what a pad whose pack
+// was written before the animations has. Core 1 only; the keys on core 0
+// keep working while they play.
 #include <stdbool.h>
 #include <stdint.h>
 #include "lvgl.h"
@@ -32,8 +35,9 @@ bool flash_anim_start(void);
 
 /*
  * After flash_anim_start: loop a clip from a task of its own until
- * flash_anim_stop() (a still just stays up). Started once the slot is erased: the erase stops both
- * cores for most of its ~1.5 s, and the first round of the loop stuttered.
+ * flash_anim_stop() (a still just stays up). Each flash write of the update
+ * stops both cores for a moment: the clip shows fewer frames then, at its
+ * own speed.
  */
 void flash_anim_run(void);
 
@@ -57,8 +61,8 @@ bool flash_anim_resuming(void);
  * Every boot, from ui_init once LVGL has the display and under its lock:
  * show the boot image (or play the clip) from a task on core 1 while the UI
  * is built behind it, then fade into LVGL's screen, with nothing of LVGL's
- * drawn until then. A still stays up for its frame time. Without the entry
- * LVGL draws at once, as before.
+ * drawn until then. A clip plays once; a still stays up for its frame time.
+ * Without the entry LVGL draws at once.
  */
 void flash_anim_boot(lv_display_t *disp);
 

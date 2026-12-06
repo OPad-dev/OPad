@@ -2,9 +2,11 @@
 
 #include <string.h>
 #include "assets/asset_pack.h"
+#include "diag/diag.h"
 #include "ui/ui.h"
 #include "board.h"
 #include "JPEGDEC.h"
+#include "opan.h"
 #include "display/lv_display_private.h"
 // flash_anim_boot writes lv_display_t.inv_p, LVGL's private queue of invalid
 // areas: a version other than the one firmware/dependencies.lock pins may
@@ -27,10 +29,17 @@ _Static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 5,
 static const char *TAG = "flash_anim";
 
 /*
- * Clips and stills (one-frame clips) go to the panel without LVGL. JPEGDEC decodes a whole frame into one
- * of two frame buffers in PSRAM, and the push task sends it while the next
- * one is decoded into the other (~25 ms to decode, ~16 ms to send: 30 fps
- * fit). It sends a frame in strips copied into two DMA buffers in internal
+ * Clips and stills (one-frame clips) go to the panel without LVGL, from one
+ * of two frame buffers in PSRAM: the push task sends one while the next
+ * frame is made in the other. A clip is an OPAN animation
+ * (components/opan) or an MJPEG. An OPAN frame only says which pixels
+ * changed, so its frames are decoded in order onto a canvas of their own
+ * (~7 ms the heaviest of OPad's), and a frame buffer takes from it the rows
+ * that changed since it was sent last (~7 ms for all of them). JPEGDEC
+ * decodes a whole MJPEG frame straight into the frame buffer (~25 ms). A
+ * frame takes ~19 ms to send; OPad's clips, 30 frames a second, show every
+ * frame while nothing writes the flash (a write stops both cores).
+ * The push task sends a frame in strips copied into two DMA buffers in internal
  * RAM, one filled while the other goes out; a NOP command after each strip
  * waits for it (the panel IO finishes queued pixels before a command, and
  * the task sleeps meanwhile). LVGL's own "pixels sent" callback still sees
@@ -64,8 +73,8 @@ static const char *TAG = "flash_anim";
 #define SCAN_START_MAX 130   // the refresh after it still trails the last strip
 #define SCAN_WAIT_US 60000   // three refreshes: past that the frame goes anyway
 #define LCD_CMD_NOP 0x00
-// The update loop plays this many rounds, then keeps its last frame up
-#define LOOP_ROUNDS 2
+// A frame's time in an OPAN clip is never taken as less than this
+#define OPAN_MIN_DELAY_MS 10
 #define TASK_STACK 4096
 // The boot task also draws LVGL's screen for the fade (lv_snapshot)
 #define BOOT_STACK 8192
@@ -85,6 +94,8 @@ static const char *TAG = "flash_anim";
 typedef struct {
     const asset_pack_entry_t *e;  // NULL: not in the pack
     const uint8_t *data;
+    bool is_opan;  // an OPAN animation, open in opan; else an MJPEG
+    opan_t opan;
 } clip_t;
 
 // Set by flash_anim_stop(true), kept through esp_restart()
@@ -107,8 +118,16 @@ static uint16_t *s_strip[2];   // STRIP_COLS x SCREEN_H, internal DMA RAM
 static TaskHandle_t s_pusher;
 static QueueHandle_t s_push_req;      // a frame buffer to send
 static SemaphoreHandle_t s_push_idle; // given when nothing is being sent
-static JPEGIMAGE *s_jpeg;  // JPEGDEC's state, ~19 KB
-static SemaphoreHandle_t s_decoder;  // s_jpeg, s_dec and the strips, one frame at a time
+static JPEGIMAGE *s_jpeg;  // JPEGDEC's state, ~19 KB, for an MJPEG frame
+// An OPAN clip's picture, SCREEN_W x SCREEN_H big-endian RGB565 in PSRAM
+// while one plays, and the rows of each frame buffer that are behind it
+// (first > last: none)
+static uint16_t *s_canvas;
+static const clip_t *s_canvas_clip;  // whose picture it is
+static uint32_t s_canvas_next;       // the frame to decode onto it next
+static uint16_t s_stale_first[2], s_stale_last[2];
+// s_jpeg, the canvas, s_dec and the strips, one frame at a time
+static SemaphoreHandle_t s_decoder;
 static volatile bool s_send_failed;  // set by the push task
 
 static TaskHandle_t s_task;        // the update loop
@@ -226,8 +245,9 @@ static bool decode_frame(const clip_t *c, uint32_t i)
     return ok;
 }
 
-// Under s_decoder: the internal-RAM buffers a frame needs
-static bool buffers_locked(void)
+// Under s_decoder: the internal-RAM buffers a frame needs, with JPEGDEC's
+// state for an MJPEG one
+static bool buffers_locked(bool jpeg)
 {
     for (int i = 0; i < 2; i++) {
         if (!s_strip[i]) {
@@ -235,9 +255,9 @@ static bool buffers_locked(void)
         }
     }
     // Its Huffman tables are read for every pixel: internal RAM if it fits
-    if (!s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_strip[0] || !s_strip[1] || !s_jpeg) {
+    if (jpeg && !s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (jpeg && !s_jpeg) s_jpeg = heap_caps_aligned_alloc(16, sizeof(JPEGIMAGE), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_strip[0] || !s_strip[1] || (jpeg && !s_jpeg)) {
         ESP_LOGE(TAG, "No internal memory for an animation frame");
         return false;
     }
@@ -256,24 +276,109 @@ static void release_buffers(void)
     }
     heap_caps_free(s_jpeg);
     s_jpeg = NULL;
+    heap_caps_free(s_canvas);
+    s_canvas = NULL;
+    s_canvas_clip = NULL;
     xSemaphoreGive(s_decoder);
 }
 
 static bool draw_frame(const clip_t *c, uint32_t i)
 {
     xSemaphoreTake(s_decoder, portMAX_DELAY);
-    bool ok = buffers_locked() && decode_frame(c, i);
+    bool ok = buffers_locked(true) && decode_frame(c, i);
     if (ok) submit_frame();
     xSemaphoreGive(s_decoder);
     return ok;
 }
 
+// Under s_decoder: decode c's next frame onto the canvas, its first one when
+// from_start or when the canvas held another clip. *delay_ms: how long the
+// frame stays up.
+static bool opan_step_locked(const clip_t *c, bool from_start, uint32_t *delay_ms)
+{
+    if (!s_canvas) {
+        s_canvas = heap_caps_calloc(SCREEN_W * SCREEN_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_canvas) {
+            ESP_LOGE(TAG, "No memory for an animation's picture");
+            return false;
+        }
+        s_canvas_clip = NULL;
+    }
+    if (from_start || s_canvas_clip != c) {
+        s_canvas_clip = c;
+        s_canvas_next = 0;
+    }
+    uint32_t i = s_canvas_next;
+    uint16_t first, last;
+    if (!opan_decode(&c->opan, i, s_canvas, &first, &last)) {
+        ESP_LOGW(TAG, "%s frame %lu does not decode", c->e->name, (unsigned long)i);
+        return false;
+    }
+    if (i == 0) {  // the whole picture: the frame buffers may hold anything
+        first = 0;
+        last = SCREEN_H - 1;
+    }
+    for (int b = 0; b < 2 && first <= last; b++) {
+        if (s_stale_first[b] > s_stale_last[b]) {
+            s_stale_first[b] = first;
+            s_stale_last[b] = last;
+        } else {
+            if (first < s_stale_first[b]) s_stale_first[b] = first;
+            if (last > s_stale_last[b]) s_stale_last[b] = last;
+        }
+    }
+    s_canvas_next = i + 1 < c->opan.frame_count ? i + 1 : 0;
+    opan_frame_t f;
+    memcpy(&f, &c->opan.frames[i], sizeof(f));
+    *delay_ms = f.delay_ms < OPAN_MIN_DELAY_MS ? OPAN_MIN_DELAY_MS : f.delay_ms;
+    return true;
+}
+
+// Under s_decoder: send the canvas. The frame buffer it goes out from takes
+// the rows that changed since that buffer was sent last.
+static bool opan_show_locked(void)
+{
+    if (!buffers_locked(false)) return false;
+    int b = s_dec;
+    if (s_stale_first[b] <= s_stale_last[b]) {
+        size_t at = (size_t)s_stale_first[b] * SCREEN_W;
+        memcpy(s_frames[b] + at, s_canvas + at, (size_t)(s_stale_last[b] - s_stale_first[b] + 1) * SCREEN_W * 2);
+        s_stale_first[b] = 1;
+        s_stale_last[b] = 0;
+    }
+    submit_frame();
+    return true;
+}
+
+// A clip's first frame, on the panel's way when this returns
+static bool draw_first(const clip_t *c)
+{
+    if (!c->is_opan) return draw_frame(c, 0);
+    uint32_t delay_ms;
+    xSemaphoreTake(s_decoder, portMAX_DELAY);
+    bool ok = opan_step_locked(c, true, &delay_ms) && opan_show_locked();
+    xSemaphoreGive(s_decoder);
+    return ok;
+}
+
+static uint32_t clip_frames(const clip_t *c)
+{
+    return c->is_opan ? c->opan.frame_count : c->e->frame_count;
+}
+
+// The first entry of that name the image player can show wins
 static clip_t find_clip(const char *name)
 {
     for (uint16_t i = 0; i < s_pack.entry_count; i++) {
         const asset_pack_entry_t *e = &s_pack.entries[i];
-        if (e->kind == ASSET_KIND_MJPEG && strcmp(e->name, name) == 0 && e->frame_us > 0) {
-            return (clip_t){.e = e, .data = asset_pack_data(&s_pack, i)};
+        if (strcmp(e->name, name) != 0) continue;
+        clip_t c = {.e = e, .data = asset_pack_data(&s_pack, i)};
+        if (e->kind == ASSET_KIND_MJPEG && e->frame_us > 0) return c;
+        // big-endian colours, as the panel takes them
+        if (e->kind == ASSET_KIND_OPAN && opan_open(&c.opan, c.data, e->size, true) &&
+            c.opan.width == SCREEN_W && c.opan.height == SCREEN_H) {
+            c.is_opan = true;
+            return c;
         }
     }
     ESP_LOGI(TAG, "No \"%s\" animation in the assets partition", name);
@@ -316,10 +421,67 @@ static bool prepare(void)
     return true;
 }
 
-// Frames of c from first on (rounds times round the clip, 1 = to its end),
-// each when its time comes, until max_us or *stop; returns the last one
-// drawn. A frame that is late is skipped, so a slow stretch shows as fewer
-// frames, not as slow motion.
+// One DIAG_EVENT_UI_PERF for a clip that ended: the frames shown, and the
+// average and longest time from one to the next
+static void report_clip(uint32_t phase, uint32_t shown, int64_t elapsed_us, int64_t longest_us)
+{
+    if (!shown) return;
+    int64_t avg = elapsed_us / shown / 100, longest = longest_us / 100;
+    diag_record(DIAG_EVENT_UI_PERF, 1 /* INFO */, (phase << 16) | (shown > 0xFFFF ? 0xFFFF : shown),
+                (uint32_t)(longest > 0xFFFF ? 0xFFFF : longest) << 16 | (uint32_t)(avg > 0xFFFF ? 0xFFFF : avg));
+}
+
+// An OPAN clip, each frame when its time comes: from its first frame, or on
+// from the one the canvas shows (from_start false), for `frames` frames (0:
+// no end), until max_us or *stop. Its frames build on one another, so a
+// frame that is late is still decoded, and not shown when the one after it
+// is due already; the last one always is.
+static void play_opan(const clip_t *c, bool from_start, uint32_t frames, int64_t max_us, volatile bool *stop,
+                      uint32_t phase)
+{
+    int64_t t0 = esp_timer_get_time();
+    int64_t due = 0;  // when the next frame is due, from t0
+    int64_t last_out = 0, longest = 0;
+    uint32_t decoded = 0, shown = 0;
+    bool ok = true;
+    s_send_failed = false;
+    while (ok && !(stop && *stop) && !s_send_failed && !(frames && decoded == frames)) {
+        int64_t elapsed = esp_timer_get_time() - t0;
+        if (elapsed >= max_us) break;
+        if (elapsed < due) {
+            int64_t ms = (due - elapsed) / 1000;
+            vTaskDelay(pdMS_TO_TICKS(ms > 20 ? 20 : ms > 0 ? ms : 1));
+            continue;
+        }
+        uint32_t delay_ms;
+        xSemaphoreTake(s_decoder, portMAX_DELAY);
+        ok = opan_step_locked(c, from_start && decoded == 0, &delay_ms);
+        if (ok) {
+            decoded++;
+            due += (int64_t)delay_ms * 1000;
+            if ((frames && decoded == frames) || esp_timer_get_time() - t0 < due) {
+                if (opan_show_locked()) {
+                    int64_t now = esp_timer_get_time();
+                    if (shown && now - last_out > longest) longest = now - last_out;
+                    last_out = now;
+                    shown++;
+                }
+            }
+        }
+        xSemaphoreGive(s_decoder);
+        ui_notify_activity();  // no display sleep while it plays
+    }
+    wait_pushed();
+    int64_t elapsed = esp_timer_get_time() - t0;
+    report_clip(phase, shown, elapsed, longest);
+    ESP_LOGI(TAG, "%s: %lu of %lu frames shown in %lld ms", c->e->name, (unsigned long)shown,
+             (unsigned long)decoded, (long long)(elapsed / 1000));
+}
+
+// Frames of an MJPEG c from first on (rounds times round the clip, 1 = to
+// its end), each when its time comes, until max_us or *stop; returns the
+// last one drawn. A frame that is late is skipped, so a slow stretch shows
+// as fewer frames, not as slow motion.
 static uint32_t play(const clip_t *c, uint32_t first, uint32_t rounds, int64_t max_us, volatile bool *stop)
 {
     const uint32_t n = c->e->frame_count;
@@ -395,13 +557,17 @@ void flash_anim_play(uint32_t max_ms)
     lv_refr_now(NULL);  // whatever it had pending goes out before the panel is ours
     board_display_wake();
     board_backlight_hold_on();
-    if (s_updating.e->frame_count == 1) {  // a still: drawn, nothing to wait for
+    if (clip_frames(&s_updating) == 1) {  // a still: drawn, nothing to wait for
         s_send_failed = false;
-        draw_frame(&s_updating, 0);
+        draw_first(&s_updating);
         wait_pushed();
         return;
     }
-    play(&s_updating, 0, 1, (int64_t)max_ms * 1000, NULL);
+    if (s_updating.is_opan) {
+        play_opan(&s_updating, true, clip_frames(&s_updating), (int64_t)max_ms * 1000, NULL, DIAG_UI_PERF_UPDATE_CLIP);
+    } else {
+        play(&s_updating, 0, 1, (int64_t)max_ms * 1000, NULL);
+    }
 }
 
 // ---- update over the protocol -------------------------------------------------------
@@ -409,9 +575,16 @@ void flash_anim_play(uint32_t max_ms)
 static void loop_task(void *arg)
 {
     (void)arg;
-    // frame 0 is up already, and a still is nothing more
-    if (s_updating.e->frame_count > 1) play(&s_updating, 1, LOOP_ROUNDS, INT64_MAX, &s_stop);
-    // Then its last frame stays up until the update is over
+    // Frame 0 is up already, and a still is nothing more. A clip goes round
+    // until the update is over.
+    if (clip_frames(&s_updating) > 1) {
+        if (s_updating.is_opan) {
+            play_opan(&s_updating, false, 0, INT64_MAX, &s_stop, DIAG_UI_PERF_UPDATE_CLIP);
+        } else {
+            play(&s_updating, 1, UINT32_MAX, INT64_MAX, &s_stop);
+        }
+    }
+    // The frame that is up stays (a still, or a clip that stopped decoding)
     while (!s_stop) {
         ui_notify_activity();
         vTaskDelay(pdMS_TO_TICKS(50));
@@ -441,7 +614,7 @@ bool flash_anim_start(void)
     board_display_wake();
     board_backlight_hold_on();
     s_send_failed = false;
-    draw_frame(&s_updating, 0);
+    draw_first(&s_updating);
     wait_pushed();
     s_started = true;
     return true;
@@ -555,7 +728,7 @@ static void fade_to_lvgl(void)
             float x = last ? 1.0f : (float)t / FADE_US;
             uint32_t alpha = (uint32_t)(32.0f * x * x * (3.0f - 2.0f * x) + 0.5f);
             xSemaphoreTake(s_decoder, portMAX_DELAY);
-            if (buffers_locked()) {
+            if (buffers_locked(false)) {
                 uint16_t *out = s_frames[s_dec];
                 for (size_t i = 0; i < px; i++) out[i] = __builtin_bswap16(blend565(from[i], to[i], alpha));
                 submit_frame();
@@ -575,7 +748,11 @@ static void fade_to_lvgl(void)
 static void boot_task(void *arg)
 {
     (void)arg;
-    play(&s_boot, 0, 1, INT64_MAX, NULL);
+    if (s_boot.is_opan) {
+        play_opan(&s_boot, true, clip_frames(&s_boot), INT64_MAX, NULL, DIAG_UI_PERF_BOOT_CLIP);
+    } else {
+        play(&s_boot, 0, 1, INT64_MAX, NULL);
+    }
     fade_to_lvgl();
     hand_back_to_lvgl();
     release_buffers();
@@ -599,7 +776,7 @@ void flash_anim_boot(lv_display_t *disp)
     // until the first frame. One left up by an update stays as it is.
     if (!flash_anim_resuming()) {
         xSemaphoreTake(s_decoder, portMAX_DELAY);
-        if (buffers_locked()) {
+        if (buffers_locked(false)) {
             memset(s_frames[s_dec], 0, SCREEN_W * SCREEN_H * 2);
             s_send_failed = false;
             submit_frame();
@@ -638,7 +815,7 @@ uint16_t *flash_anim_test_frame(void)
 {
     if (s_test_yield) return NULL;
     xSemaphoreTake(s_decoder, portMAX_DELAY);
-    if (s_test_yield || !buffers_locked()) {
+    if (s_test_yield || !buffers_locked(false)) {
         xSemaphoreGive(s_decoder);
         return NULL;
     }

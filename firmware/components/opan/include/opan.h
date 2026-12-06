@@ -6,7 +6,7 @@
 // change, stored as they are. There is no entropy coding: decoding a frame is
 // a table lookup for every pixel it stores and nothing for the others, so the
 // worst frame (the whole picture) costs the same whatever it shows.
-// test/anim/gif2opan.py writes it from a GIF; this file and that script
+// scripts/gif2opan.py writes it from a GIF; this file and that script
 // change together.
 //
 // Layout, little-endian:

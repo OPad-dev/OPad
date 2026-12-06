@@ -12,9 +12,11 @@
  * the last frames) and the turn in the top right one, then one with nothing
  * drawn over it.
  * Every frame is decoded and shown, none is skipped: a frame goes out when
- * the one before it is on the panel, and the panel takes one every second
- * refresh at best (a frame takes ~19 ms to send, a refresh ~17 ms): 29.5 a
- * second, measured. A frame that is not ready by then waits a refresh more.
+ * the one before it is on the panel and never less than 30 ms after it,
+ * which puts one on every second refresh of the panel (a frame takes ~19 ms
+ * to send, a refresh ~17 ms): 29.5 a second, measured. That is this test's
+ * pace, not the image player's limit. A frame that is not ready by then
+ * waits a refresh more.
  * At the end of each turn the pad sends five events (opadctl logs), in this
  * order: DIAG_EVENT_UI_PERF with phase DIAG_UI_PERF_ANIM + the turn's index
  * (the frames shown, and the average and longest time to decode one),
