@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0-rc.6](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.5...firmware-v1.0.0-rc.6) (2026-12-06)
+
+
+### Features
+
+* **opan:** stored pixels are coded by how likely their colour is, and the two clips take 37 % less ([305b96e](https://github.com/OPad-dev/OPad/commit/305b96e7293cd1b4a9bcdcdf31def50ba70a8f85))
+* **ui:** the boot and update clips are 30 fps animations, played from OPAN ([710c9bb](https://github.com/OPad-dev/OPad/commit/710c9bb517cca38544cdabcf2631cf7d5f95c3a5))
+
 ## [1.0.0-rc.5](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.4...firmware-v1.0.0-rc.5) (2026-12-05)
 
 
