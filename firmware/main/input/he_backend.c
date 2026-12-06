@@ -39,6 +39,7 @@
 #include "input/he_cal_barrier.h"
 #include "input/he_health.h"
 #include "input/he_debug.h"
+#include "input/he_trace.h"
 #include "input/key_event.h"
 #include "input/key_engine.h"
 #include "usb/usb_report_barrier.h"
@@ -164,6 +165,7 @@ static bool IRAM_ATTR process_frame(const he_frame_t *f, int64_t now)
         seen[k] = raw;
     }
     he_debug_isr_frame(seen);  // no-op outside the debug build
+    he_trace_isr_frame(seen, now);  // no-op outside the trace build
     for (int k = 0; k < HE_KEYS_MAX; k++) {
         if (seen[k] >= 0) {
             s_stats.raw[k] = seen[k];

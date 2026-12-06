@@ -39,6 +39,19 @@ menu "OPad Testing and Benchmark"
             maps. Adds latency on purpose; never a release build. The
             firmware version gets a "+hedebug" suffix.
 
+    config OPAD_HE_TRACE
+        bool "Hall Effect trace firmware: record every reading for the noise measurements"
+        depends on OPAD_HE_DEBUG
+        default n
+        help
+            A measurement build on top of the HE debug firmware, never
+            published. `opadctl latency reset` arms a capture: every reading
+            of every key (20 000 a second) fills a buffer in PSRAM, then goes
+            to the host as "he.trc"/"he.trd" LogEvents, which
+            scripts/he_trace.py puts back together. It also counts how often
+            the readings alone reverse by 1 to 48 counts ("he.zz", once a
+            minute). input/he_trace.h.
+
     config OPAD_UI_PERF_TEST
         bool "UI performance test: loop idle -> playing -> SS result with FPS and memory overlays"
         default n

@@ -47,6 +47,7 @@ run on a pad with the current module is in
 | Per-key HE settings in dedicated NVS record (`firmware/main/config/he_config_record.c`, `device_config.c`) | yes, blob v7 retained + 'he_cfg' key | yes (`firmware/test/host/test_config.c`) | no | no |
 | Protocol & host integration (`protocol/opad.proto`, `firmware/main/protocol/protocol.c`, `desktop/`) | yes (HelloAck capabilities, ConfigPayload HE settings, DeviceStatus calibration status) | yes (Rust workspace tests + host test_config) | no | no |
 | Noise and stall measurements (`CONFIG_OPAD_HE_DEBUG`, `scripts/he_noise.py`, `scripts/he_stall_test.py`) | yes | noise script checked on a synthetic log only | no | no |
+| Every reading for replay (`CONFIG_OPAD_HE_TRACE`, `firmware/main/input/he_trace.c`, `scripts/he_trace.py`, `firmware/test/host/he_replay.c`) | yes | packing and counters (`firmware/test/host/test_he_trace.c`); the replay tool on a made-up capture | captures taken and checked against the pad's CRC, 2026-12-06 | not a product build |
 | Calibration wizard UI on pad / app (`firmware/main/ui/he_cal_ui.c`, `desktop/gui/src/pages.rs`) | implemented; review limitations in `docs/history/2026-10-21-he-calibration-report.md` | runner/button/sampling/storage and desktop state tests; not the physical screen/touch flow | no | no |
 
 The sampler task calls the engine (`on_spi_frame`) and the backend builds thresholds at start
@@ -348,6 +349,44 @@ peak-to-peak, with a margin. A single-reading step near the floor is what a
 spike filter would be for (D2 has none). Repeat with osu! playing a map on
 autoplay, pad untouched: the screen and USB are busier then. The debug build
 adds latency, so its latency figures do not count.
+
+### Every reading, replayed through the engine (OPEN A, D)
+
+The debug firmware's `he.sec` lines give a range per second. To see what the
+engine would do with a setting, it needs every reading: the HE trace firmware
+(`CONFIG_OPAD_HE_TRACE`, `firmware/main/input/he_trace.h`), the debug
+firmware plus a capture buffer in PSRAM. It is a measurement build and is
+never published.
+
+```sh
+cd firmware
+idf.py -B build-trace -D SDKCONFIG=build-trace/sdkconfig \
+  -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.hedebug;sdkconfig.hetrace" build
+opadctl flash build-trace/opad-firmware.bin
+scripts/he_trace.py session --out ~/he-traces    # says what to do with the keys for each capture
+scripts/he_trace.py show ~/he-traces/*.hetrace
+scripts/he_trace.py reversals                    # the long untouched run, from he.zz
+```
+
+A capture is every reading of the three keys as the engine sees them, 20 000
+a second, for as long as the buffer lasts (about 100 s in 6 MB; a quiet key
+takes a byte a reading, `he_trace_core.h`). `opadctl latency reset` arms it,
+so the protocol has no message for it; nothing is sent while it records, and
+the bytes then reach the host as `he.trc`/`he.trd` LogEvents in
+`he-debug.log`, checked against the pad's CRC. `show` runs the capture
+through the pad's own engine on the host
+(`firmware/test/host/he_replay.c`, built from `he_rt.c` and `he_params.c`):
+per key, the presses and releases rapid trigger would send at a sensitivity
+of 1, 2, 3... counts if the key were inside its region the whole time. On a
+key nobody moved, each of those is a false one, and the lowest sensitivity
+with none is what the movement floor has to clear. `replay ... engine` runs
+a key with given settings and floors and lists its presses.
+
+Between captures the pad keeps the same counts by itself for 24
+sensitivities from 1 to 48 counts and logs the totals every minute
+(`he.zz`): hours of an untouched pad need no buffer. Each capture adds about
+17 MB to `he-debug.log`, which the daemon rotates at 50 MB keeping one older
+file: copy the logs first if they matter.
 
 ### The stall watchdog under flash writes (OPEN G)
 

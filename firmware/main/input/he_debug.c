@@ -7,6 +7,7 @@
 #include <string.h>
 #include "input/he_backend.h"
 #include "input/he_cal.h"
+#include "input/he_trace.h"
 #include "runtime/runtime.h"
 #include "ui/core/ui_anim.h"
 #include "input/touch_retry.h"
@@ -387,6 +388,7 @@ static void debug_task(void *arg)
                       (unsigned long)lost_edges, (unsigned long)lost_lines);
         prev_reads = reads;
         touch_ticks = 0;
+        he_trace_second();  // no-op outside the trace build
 
         if (--header_in == 0) {
             header_in = HE_DEBUG_HEADER_S;
@@ -427,6 +429,7 @@ void he_debug_start(void)
         return;
     }
     ESP_LOGW(TAG, "Hall Effect DEBUG firmware: extra logging, latency figures do not count");
+    he_trace_start();  // no-op outside the trace build
 }
 
 #endif

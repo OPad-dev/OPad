@@ -16,6 +16,7 @@
 #include "input/he_cal.h"
 #include "input/he_backend.h"
 #include "input/he_debug.h"
+#include "input/he_trace.h"
 #include "counters/counters.h"
 #include "ui/ui.h"
 #include "ui/core/ui_anim.h"
@@ -582,6 +583,25 @@ void protocol_tx_on_disconnect(void)
     portEXIT_CRITICAL(&s_progress_lock);
 }
 
+#ifdef CONFIG_OPAD_HE_DEBUG
+static esp_err_t send_debug_lines(const he_debug_line_t *lines, size_t n)
+{
+    opad_DeviceToHost msg = opad_DeviceToHost_init_zero;
+    msg.sequence_number = protocol_next_sequence();
+    msg.which_payload = opad_DeviceToHost_log_batch_tag;
+    msg.payload.log_batch.events_count = (pb_size_t)n;
+    for (size_t i = 0; i < n; i++) {
+        opad_LogEvent *ev = &msg.payload.log_batch.events[i];
+        ev->timestamp_ms = lines[i].ms;
+        ev->level = (opad_LogLevel)lines[i].level;
+        ev->event_id = 0;  // text event: the host shows `message`
+        strncpy(ev->tag, lines[i].tag, sizeof(ev->tag) - 1);
+        strncpy(ev->message, lines[i].msg, sizeof(ev->message) - 1);
+    }
+    return protocol_send_envelope(&msg);
+}
+#endif
+
 void protocol_send_he_debug_logs(void)
 {
 #ifdef CONFIG_OPAD_HE_DEBUG
@@ -592,21 +612,21 @@ void protocol_send_he_debug_logs(void)
     for (int b = 0; b < 8 && he_debug_pending(); b++) {
         he_debug_line_t lines[8];
         size_t n = he_debug_take(lines, 8);
-        opad_DeviceToHost msg = opad_DeviceToHost_init_zero;
-        msg.sequence_number = protocol_next_sequence();
-        msg.which_payload = opad_DeviceToHost_log_batch_tag;
-        msg.payload.log_batch.events_count = (pb_size_t)n;
-        for (size_t i = 0; i < n; i++) {
-            opad_LogEvent *ev = &msg.payload.log_batch.events[i];
-            ev->timestamp_ms = lines[i].ms;
-            ev->level = (opad_LogLevel)lines[i].level;
-            ev->event_id = 0;  // text event: the host shows `message`
-            strncpy(ev->tag, lines[i].tag, sizeof(ev->tag) - 1);
-            strncpy(ev->message, lines[i].msg, sizeof(ev->message) - 1);
-        }
-        if (protocol_send_envelope(&msg) != ESP_OK) {
+        if (send_debug_lines(lines, n) != ESP_OK) {
             return;
         }
     }
+#ifdef CONFIG_OPAD_HE_TRACE
+    // A finished capture, as fast as the port takes it. Lines count as sent
+    // only once the port has them, so a full port loses none.
+    for (int b = 0; b < 24; b++) {
+        he_debug_line_t lines[8];
+        size_t n = he_trace_dump_peek(lines, 8);
+        if (n == 0 || send_debug_lines(lines, n) != ESP_OK) {
+            return;
+        }
+        he_trace_dump_commit(n);
+    }
+#endif
 #endif
 }

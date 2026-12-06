@@ -24,6 +24,7 @@
 #include "ui/core/ui_anim.h"
 #include "runtime/runtime.h"
 #include "input/latency_stats.h"
+#include "input/he_trace.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "ota/ota_usb.h"
@@ -211,6 +212,7 @@ void host_on_reset_latency_stats(const opad_HostToDevice *msg)
 {
     (void)msg;
     latency_stats_reset();
+    he_trace_arm();  // the trace build's one command; no-op outside it
 }
 
 void host_on_host_status(const opad_HostToDevice *msg)
