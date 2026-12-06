@@ -351,9 +351,15 @@ the last row or the third: both are the pad moving, and the settings for them
 are the sensitivity and the bottom dead zone, which the app now names. The
 static pull of a neighbour's magnet is 1.4 counts and plays no part.
 
+On the pad itself (2026-12-07, the release build with these floors): the
+three keys at 1 % of every setting with continuous rapid trigger, untouched
+for 15 minutes, 18 million readings, pressed nothing
+(`docs/testing-checklist.md`, HE-CAL-18).
+
 Not measured: a second pad, other switches, temperature, hours untouched
-(the two untouched captures are 100 s each; the 2026-11-30 run was 290 s),
-and a key held at the bottom while its neighbour is hit hard on purpose.
+(the two untouched captures are 100 s each, the run above 15 minutes, the
+2026-11-30 run 290 s), a key held at the bottom while its neighbour is hit
+hard on purpose, and the played part of HE-CAL-18.
 
 ## HE debug firmware (owner, 2026-10-22)
 
