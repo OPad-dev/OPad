@@ -80,11 +80,16 @@ typedef struct source {
     // changed in *first..*last (first > last: none). 1: more follow, 0: it
     // was the last, -1: broken
     int (*next)(struct source *s, uint16_t *first, uint16_t *last);
+    // Rows from..to of the picture into a frame buffer (big-endian RGB565)
+    void (*copy)(struct source *s, uint16_t *fb, uint16_t from, uint16_t to);
     void (*close)(struct source *s);
-    const uint16_t *canvas;  // SCREEN_W x SCREEN_H big-endian RGB565
+    const uint16_t *canvas;  // a GIF's picture: SCREEN_W x SCREEN_H big-endian RGB565
+    uint8_t *indices;        // an OPAN animation's: SCREEN_W x SCREEN_H palette indices
     uint32_t internal_used, psram_used;
     gif_player_t *gif;
     opan_t opan;
+    opan_fast_t *fast;  // internal RAM
+    uint8_t *order;     // PSRAM
     uint32_t frame;
 } source_t;
 
@@ -96,6 +101,11 @@ static int gif_source_next(source_t *s, uint16_t *first, uint16_t *last)
     return gif_next(s->gif, NULL);
 }
 
+static void gif_source_copy(source_t *s, uint16_t *fb, uint16_t from, uint16_t to)
+{
+    memcpy(fb + from * SCREEN_W, s->canvas + from * SCREEN_W, (size_t)(to - from + 1) * SCREEN_W * 2);
+}
+
 static void gif_source_close(source_t *s)
 {
     gif_close(s->gif);
@@ -103,14 +113,21 @@ static void gif_source_close(source_t *s)
 
 static int opan_source_next(source_t *s, uint16_t *first, uint16_t *last)
 {
-    if (!opan_decode(&s->opan, s->frame, (uint16_t *)s->canvas, first, last)) return -1;
+    if (!opan_decode(&s->opan, s->fast, s->frame, s->indices, first, last)) return -1;
     s->frame = s->frame + 1 < s->opan.frame_count ? s->frame + 1 : 0;
     return s->frame != 0;
 }
 
+static void opan_source_copy(source_t *s, uint16_t *fb, uint16_t from, uint16_t to)
+{
+    opan_colours(&s->opan, s->indices + from * SCREEN_W, fb + from * SCREEN_W, (size_t)(to - from + 1) * SCREEN_W);
+}
+
 static void opan_source_close(source_t *s)
 {
-    heap_caps_free((void *)s->canvas);
+    heap_caps_free(s->indices);
+    heap_caps_free(s->fast);
+    heap_caps_free(s->order);
 }
 
 static bool source_open(source_t *s, const asset_pack_entry_t *e, const uint8_t *data)
@@ -121,6 +138,7 @@ static bool source_open(source_t *s, const asset_pack_entry_t *e, const uint8_t 
         s->gif = gif_open(data, e->size, false, false);
         if (!s->gif) return false;
         s->next = gif_source_next;
+        s->copy = gif_source_copy;
         s->close = gif_source_close;
         s->canvas = gif_frame(s->gif);
         s->internal_used = gif_internal_used(s->gif);
@@ -128,11 +146,19 @@ static bool source_open(source_t *s, const asset_pack_entry_t *e, const uint8_t 
         if (gif_width(s->gif) == SCREEN_W && gif_height(s->gif) == SCREEN_H) return true;
     } else {
         if (!opan_open(&s->opan, data, e->size, true)) return false;
-        s->canvas = heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!s->canvas) return false;
+        s->indices = heap_caps_malloc(SCREEN_W * SCREEN_H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        s->fast = heap_caps_malloc(sizeof(*s->fast), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        s->order = heap_caps_malloc(OPAN_ORDER_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         s->next = opan_source_next;
+        s->copy = opan_source_copy;
         s->close = opan_source_close;
-        s->psram_used = SCREEN_W * SCREEN_H * 2;
+        if (!s->indices || !s->fast || !s->order) {
+            s->close(s);
+            return false;
+        }
+        opan_prepare(&s->opan, s->fast, s->order);
+        s->internal_used = sizeof(*s->fast);
+        s->psram_used = SCREEN_W * SCREEN_H + OPAN_ORDER_SIZE;
         if (s->opan.width == SCREEN_W && s->opan.height == SCREEN_H) return true;
     }
     s->close(s);
@@ -191,9 +217,7 @@ static bool play_turn(const asset_pack_entry_t *e, const uint8_t *data, bool cou
             from = 0;  // the counters of two frames ago are in this buffer
             if (to < COUNTER_ROWS - 1 || from > to) to = COUNTER_ROWS - 1;
         }
-        if (from <= to) {
-            memcpy(fb + from * SCREEN_W, s.canvas + from * SCREEN_W, (size_t)(to - from + 1) * SCREEN_W * 2);
-        }
+        if (from <= to) s.copy(&s, fb, from, to);
         prev_first = row0;
         prev_last = row1;
         uint32_t copy_us = (uint32_t)(esp_timer_get_time() - c);

@@ -33,12 +33,13 @@ static const char *TAG = "flash_anim";
  * of two frame buffers in PSRAM: the push task sends one while the next
  * frame is made in the other. A clip is an OPAN animation
  * (components/opan) or an MJPEG. An OPAN frame only says which pixels
- * changed, so its frames are decoded in order onto a canvas of their own
- * (~7 ms the heaviest of OPad's), and a frame buffer takes from it the rows
- * that changed since it was sent last (~7 ms for all of them). JPEGDEC
- * decodes a whole MJPEG frame straight into the frame buffer (~25 ms). A
- * frame takes ~19 ms to send; OPad's clips, 30 frames a second, show every
- * frame while nothing writes the flash (a write stops both cores).
+ * changed, so its frames are decoded in order onto a canvas of their own,
+ * of palette indices (OPad's: 4 and 8 ms a frame, 19 ms the heaviest), and
+ * a frame buffer takes from it, as colours, the rows that changed since it
+ * was sent last (~6 ms for all of them). JPEGDEC decodes a whole MJPEG
+ * frame straight into the frame buffer (~25 ms). A frame takes ~19 ms to
+ * send; OPad's clips, 30 frames a second, show every frame while nothing
+ * writes the flash (a write stops both cores).
  * The push task sends a frame in strips copied into two DMA buffers in internal
  * RAM, one filled while the other goes out; a NOP command after each strip
  * waits for it (the panel IO finishes queued pixels before a command, and
@@ -75,6 +76,8 @@ static const char *TAG = "flash_anim";
 #define LCD_CMD_NOP 0x00
 // A frame's time in an OPAN clip is never taken as less than this
 #define OPAN_MIN_DELAY_MS 10
+// An OPAN clip this far behind its time carries on from where it is
+#define OPAN_SLIP_US 100000
 #define TASK_STACK 4096
 // The boot task also draws LVGL's screen for the fade (lv_snapshot)
 #define BOOT_STACK 8192
@@ -119,10 +122,12 @@ static TaskHandle_t s_pusher;
 static QueueHandle_t s_push_req;      // a frame buffer to send
 static SemaphoreHandle_t s_push_idle; // given when nothing is being sent
 static JPEGIMAGE *s_jpeg;  // JPEGDEC's state, ~19 KB, for an MJPEG frame
-// An OPAN clip's picture, SCREEN_W x SCREEN_H big-endian RGB565 in PSRAM
+// An OPAN clip's picture, SCREEN_W x SCREEN_H palette indices in PSRAM
 // while one plays, and the rows of each frame buffer that are behind it
 // (first > last: none)
-static uint16_t *s_canvas;
+static uint8_t *s_canvas;
+static opan_fast_t *s_fast;          // what decoding it reads most, in internal RAM
+static uint8_t *s_order;             // and the rest of the clip's colour order, in PSRAM
 static const clip_t *s_canvas_clip;  // whose picture it is
 static uint32_t s_canvas_next;       // the frame to decode onto it next
 static uint16_t s_stale_first[2], s_stale_last[2];
@@ -278,6 +283,10 @@ static void release_buffers(void)
     s_jpeg = NULL;
     heap_caps_free(s_canvas);
     s_canvas = NULL;
+    heap_caps_free(s_fast);
+    s_fast = NULL;
+    heap_caps_free(s_order);
+    s_order = NULL;
     s_canvas_clip = NULL;
     xSemaphoreGive(s_decoder);
 }
@@ -297,20 +306,33 @@ static bool draw_frame(const clip_t *c, uint32_t i)
 static bool opan_step_locked(const clip_t *c, bool from_start, uint32_t *delay_ms)
 {
     if (!s_canvas) {
-        s_canvas = heap_caps_calloc(SCREEN_W * SCREEN_H, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!s_canvas) {
+        s_canvas = heap_caps_calloc(SCREEN_W * SCREEN_H, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        // In PSRAM it still decodes, slower
+        s_fast = heap_caps_malloc_prefer(sizeof(*s_fast), 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
+                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        // PSRAM answers a read that misses the cache sooner than the flash
+        // the clip is in; without it the order is read from there
+        s_order = heap_caps_malloc(OPAN_ORDER_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_canvas || !s_fast) {
             ESP_LOGE(TAG, "No memory for an animation's picture");
+            heap_caps_free(s_canvas);
+            s_canvas = NULL;
+            heap_caps_free(s_fast);
+            s_fast = NULL;
+            heap_caps_free(s_order);
+            s_order = NULL;
             return false;
         }
         s_canvas_clip = NULL;
     }
+    if (s_canvas_clip != c) opan_prepare(&c->opan, s_fast, s_order);
     if (from_start || s_canvas_clip != c) {
         s_canvas_clip = c;
         s_canvas_next = 0;
     }
     uint32_t i = s_canvas_next;
     uint16_t first, last;
-    if (!opan_decode(&c->opan, i, s_canvas, &first, &last)) {
+    if (!opan_decode(&c->opan, s_fast, i, s_canvas, &first, &last)) {
         ESP_LOGW(TAG, "%s frame %lu does not decode", c->e->name, (unsigned long)i);
         return false;
     }
@@ -335,14 +357,16 @@ static bool opan_step_locked(const clip_t *c, bool from_start, uint32_t *delay_m
 }
 
 // Under s_decoder: send the canvas. The frame buffer it goes out from takes
-// the rows that changed since that buffer was sent last.
+// the rows that changed since that buffer was sent last, in the clip's
+// colours.
 static bool opan_show_locked(void)
 {
-    if (!buffers_locked(false)) return false;
+    if (!s_canvas_clip || !buffers_locked(false)) return false;
     int b = s_dec;
     if (s_stale_first[b] <= s_stale_last[b]) {
         size_t at = (size_t)s_stale_first[b] * SCREEN_W;
-        memcpy(s_frames[b] + at, s_canvas + at, (size_t)(s_stale_last[b] - s_stale_first[b] + 1) * SCREEN_W * 2);
+        opan_colours(&s_canvas_clip->opan, s_canvas + at, s_frames[b] + at,
+                     (size_t)(s_stale_last[b] - s_stale_first[b] + 1) * SCREEN_W);
         s_stale_first[b] = 1;
         s_stale_last[b] = 0;
     }
@@ -435,19 +459,25 @@ static void report_clip(uint32_t phase, uint32_t shown, int64_t elapsed_us, int6
 // from the one the canvas shows (from_start false), for `frames` frames (0:
 // no end), until max_us or *stop. Its frames build on one another, so a
 // frame that is late is still decoded, and not shown when the one after it
-// is due already; the last one always is.
+// is due already; the last one always is. A clip more than OPAN_SLIP_US
+// late (a flash erase stops both cores for longer) does not make that up:
+// decoding the frames it missed would only hold the picture still for
+// longer, so it carries on with the next frame, that much later.
 static void play_opan(const clip_t *c, bool from_start, uint32_t frames, int64_t max_us, volatile bool *stop,
                       uint32_t phase)
 {
-    int64_t t0 = esp_timer_get_time();
-    int64_t due = 0;  // when the next frame is due, from t0
+    const int64_t start = esp_timer_get_time();
+    int64_t t0 = start;  // the clip's time runs from here: later each time it falls behind
+    int64_t due = 0;     // when the next frame is due, from t0
     int64_t last_out = 0, longest = 0;
     uint32_t decoded = 0, shown = 0;
     bool ok = true;
     s_send_failed = false;
     while (ok && !(stop && *stop) && !s_send_failed && !(frames && decoded == frames)) {
-        int64_t elapsed = esp_timer_get_time() - t0;
-        if (elapsed >= max_us) break;
+        int64_t now_us = esp_timer_get_time();
+        if (now_us - start >= max_us) break;
+        if (now_us - t0 - due > OPAN_SLIP_US) t0 = now_us - due;
+        int64_t elapsed = now_us - t0;
         if (elapsed < due) {
             int64_t ms = (due - elapsed) / 1000;
             vTaskDelay(pdMS_TO_TICKS(ms > 20 ? 20 : ms > 0 ? ms : 1));
@@ -472,7 +502,7 @@ static void play_opan(const clip_t *c, bool from_start, uint32_t frames, int64_t
         ui_notify_activity();  // no display sleep while it plays
     }
     wait_pushed();
-    int64_t elapsed = esp_timer_get_time() - t0;
+    int64_t elapsed = esp_timer_get_time() - start;
     report_clip(phase, shown, elapsed, longest);
     ESP_LOGI(TAG, "%s: %lu of %lu frames shown in %lld ms", c->e->name, (unsigned long)shown,
              (unsigned long)decoded, (long long)(elapsed / 1000));

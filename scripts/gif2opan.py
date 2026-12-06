@@ -9,6 +9,11 @@ exactly as the pad can show it. With --floor N a pixel is also left alone
 while every colour channel is within N of the screen's (never drifting: the
 difference is always taken against the screen, not against the frame before).
 
+A stored pixel is written as how likely its colour is after the colour it
+replaces (0: the likeliest), in a code that is short for small numbers; the
+table of which colour that is goes in the file. That is what makes the file
+smaller than the pixels it stores, with nothing lost.
+
     python3 gif2opan.py in.gif out.opan [--floor N] [--check]
 """
 import argparse
@@ -19,13 +24,16 @@ import numpy as np
 from PIL import Image
 
 MAGIC = 0x4E41504F  # "OPAN"
-VERSION = 1
-HEADER = struct.Struct("<IHHHHHHII8s")
+VERSION = 2
+HEADER = struct.Struct("<IHHHHHHIIBBB5s")
 FRAME = struct.Struct("<IIHH")
 assert HEADER.size == 32 and FRAME.size == 12
-# An unchanged stretch this short inside a run of changed pixels is stored
-# with them: a "leave" and a new "pixels" command would take as many bytes
-GAP = 2
+FRAME_RAW = 1  # the frame's data is the whole picture, a byte a pixel
+MAX_K = 3
+MAX_PIXELS = 1 << 20
+# An unchanged stretch this short inside a run of changed pixels may be stored
+# with them: main() tries each and keeps the smallest file
+GAPS = (0, 1, 2)
 
 
 def read_gif(path):
@@ -57,61 +65,160 @@ def read_gif(path):
     return w, h, pal, frames, delays
 
 
-def commands(src, mask):
-    """The frame's commands, and the pixels they store: those of src where
-    mask, and the short stretches between them."""
-    flat = src.reshape(-1)
+def runs_of(mask, gap):
+    """Where the runs of stored pixels start and end (pixel numbers, row by
+    row): the runs of mask, joined across unchanged stretches of up to gap."""
     m = mask.reshape(-1)
-    # where the runs of changed pixels start and end
     edges = np.flatnonzero(np.diff(np.concatenate(([0], m.view(np.int8), [0]))))
-    starts, ends = edges[0::2].tolist(), edges[1::2].tolist()
-    stored = np.zeros(len(flat), dtype=bool)
-    out = bytearray()
-    at = 0
-    k = 0
-    while k < len(starts):
-        s, e = starts[k], ends[k]
-        while k + 1 < len(starts) and starts[k + 1] - e <= GAP:
-            k += 1
-            e = ends[k]
-        k += 1
-        stored[s:e] = True
-        skip = s - at
-        while skip > 0:
-            if skip <= 127:
-                out.append(skip)
-                skip = 0
+    starts, ends = edges[0::2], edges[1::2]
+    if len(starts) > 1 and gap:
+        apart = starts[1:] - ends[:-1] > gap
+        starts = np.concatenate((starts[:1], starts[1:][apart]))
+        ends = np.concatenate((ends[:-1][apart], ends[-1:]))
+    return starts, ends
+
+
+def code_bits(v, k):
+    """How many bits the code of order k takes for each of v."""
+    x = v.astype(np.int64) + (1 << k)
+    return 2 * np.floor(np.log2(x)).astype(np.int64) + 1 - k
+
+
+def pack(values, ks):
+    """The bits of each value's code (order ks[i]), most significant first:
+    the value plus 2^k in binary, after one zero for each of its bits past
+    the first k + 1."""
+    x = values.astype(np.int64) + (np.int64(1) << ks)
+    length = np.floor(np.log2(x)).astype(np.int64) + 1
+    total = 2 * length - 1 - ks
+    start = np.concatenate(([0], np.cumsum(total)[:-1]))
+    j = np.arange(int(total.sum())) - np.repeat(start, total)
+    shift = np.repeat(total, total) - 1 - j
+    bits = (np.repeat(x, total) >> np.minimum(shift, 62)) & 1
+    bits[shift > 62] = 0
+    return np.packbits(bits.astype(np.uint8)).tobytes()
+
+
+class Clip:
+    """The frames of a GIF as OPAN stores them, for one gap."""
+
+    def __init__(self, w, h, pal, frames, floor, gap):
+        self.w, self.h, self.n = w, h, w * h
+        pal16 = pal.astype(np.int16)
+        pal565 = ((pal16[:, 0] >> 3) << 11) | ((pal16[:, 1] >> 2) << 5) | (pal16[:, 2] >> 3)
+        shown = frames[0].copy()
+        self.screens = [shown]
+        self.frames = []  # after the first: (starts, ends, the colour each stored pixel replaces, its colour)
+        self.worst = 0
+        for src in frames[1:]:
+            if floor:
+                mask = np.abs(pal16[src] - pal16[shown]).max(axis=2) > floor
             else:
-                step = min(skip, 0xFFFF)
-                out += b"\x00" + struct.pack("<H", step)
-                skip -= step
-        run = flat[s:e].tobytes()
-        for o in range(0, len(run), 128):
-            chunk = run[o:o + 128]
-            out.append(0x80 | (len(chunk) - 1))
-            out += chunk
-        at = e
-    return bytes(out), stored.reshape(src.shape)
+                mask = pal565[src] != pal565[shown]
+            starts, ends = runs_of(mask, gap)
+            lengths = ends - starts
+            # the pixel numbers of every stored pixel, in order
+            at = np.repeat(starts - np.concatenate(([0], np.cumsum(lengths)[:-1])), lengths) + np.arange(int(lengths.sum()))
+            old = shown.reshape(-1)[at]
+            new = src.reshape(-1)[at]
+            shown = shown.copy()
+            shown.reshape(-1)[at] = new
+            self.screens.append(shown)
+            self.frames.append((starts, ends, old, new))
+            self.worst = max(self.worst, int(np.abs(pal16[src] - pal16[shown]).max()))
+        # how often each colour follows each colour: the likeliest first
+        count = np.zeros((256, 256), dtype=np.int64)
+        for _, _, old, new in self.frames:
+            np.add.at(count, (old, new), 1)
+        self.order = np.argsort(-count, axis=1, kind="stable").astype(np.uint8)
+        self.rank = np.empty((256, 256), dtype=np.int64)
+        np.put_along_axis(self.rank, self.order.astype(np.int64), np.arange(256)[None, :].repeat(256, 0), axis=1)
+        # the symbols of each frame: skips, run lengths less one, ranks
+        self.symbols = []
+        for starts, ends, old, new in self.frames:
+            skips = starts - np.concatenate(([0], ends[:-1]))
+            tail = self.n - (int(ends[-1]) if len(ends) else 0)
+            self.symbols.append((skips, ends - starts - 1, self.rank[old, new], tail))
+        best = None
+        # the order of each code: the three add up apart, so each is picked alone
+        ks = []
+        for which in range(3):
+            def cost(k):
+                total = 0
+                for skips, runs, ranks, tail in self.symbols:
+                    v = (ranks, np.concatenate((skips, [tail] if tail else [])), runs)[which]
+                    total += int(code_bits(v, k).sum())
+                return total
+            ks.append(min(range(MAX_K + 1), key=cost))
+        self.ks = tuple(ks)
+        self.size = self.n + sum(self.frame_bytes(i, self.ks) for i in range(len(self.symbols)))
+
+    def frame_bits(self, i, ks):
+        skips, runs, ranks, tail = self.symbols[i]
+        bits = int(code_bits(ranks, ks[0]).sum() + code_bits(skips, ks[1]).sum() + code_bits(runs, ks[2]).sum())
+        if tail:
+            bits += int(code_bits(np.array([tail]), ks[1])[0])
+        return bits
+
+    def frame_bytes(self, i, ks):
+        return min((self.frame_bits(i, ks) + 7) // 8, self.n)
+
+    def blobs(self):
+        """Each frame's data and flags."""
+        out = [(self.screens[0].tobytes(), FRAME_RAW)]
+        rk, sk, uk = self.ks
+        for i, (skips, runs, ranks, tail) in enumerate(self.symbols):
+            if (self.frame_bits(i, self.ks) + 7) // 8 >= self.n:
+                out.append((self.screens[i + 1].tobytes(), FRAME_RAW))
+                continue
+            lengths = runs + 1
+            r = len(skips)
+            count = 2 * r + len(ranks) + (1 if tail else 0)
+            values = np.zeros(count, dtype=np.int64)
+            ks = np.full(count, rk, dtype=np.int64)
+            before = np.concatenate(([0], np.cumsum(lengths)[:-1])) + 2 * np.arange(r)  # symbols ahead of each run's skip
+            values[before] = skips
+            ks[before] = sk
+            values[before + 1] = runs
+            ks[before + 1] = uk
+            pixel = np.repeat(2 * (np.arange(r) + 1), lengths) + np.arange(len(ranks))
+            values[pixel] = ranks
+            if tail:
+                values[-1] = tail
+                ks[-1] = sk
+            out.append((pack(values, ks), 0))
+        return out
 
 
-def decode(data, shown):
+def decode(data, flags, screen, order, ks):
     """What opan_decode does, for --check."""
-    flat = shown.reshape(-1)
-    p = at = 0
-    while p < len(data):
-        c = data[p]
-        p += 1
-        if c & 0x80:
-            n = (c & 0x7F) + 1
-            flat[at:at + n] = np.frombuffer(data, np.uint8, n, p)
-            p += n
-            at += n
-        elif c:
-            at += c
-        else:
-            at += data[p] | data[p + 1] << 8
-            p += 2
-    assert at <= len(flat)
+    flat = screen.reshape(-1)
+    if flags & FRAME_RAW:
+        flat[:] = np.frombuffer(data, np.uint8)
+        return
+    bits = bin(int.from_bytes(data, "big") | 1 << (len(data) * 8))[3:]
+    rk, sk, uk = ks
+    pos = at = 0
+
+    def read(k):
+        nonlocal pos
+        one = bits.index("1", pos)
+        n = one - pos + 1 + k
+        v = int(bits[one:one + n], 2) - (1 << k)
+        pos = one + n
+        return v
+
+    rows = order.tolist()
+    px = flat.tolist()
+    while at < len(px):
+        at += read(sk)
+        if at >= len(px):
+            break
+        for _ in range(read(uk) + 1):
+            px[at] = rows[px[at]][read(rk)]
+            at += 1
+    assert at == len(px) and pos <= len(bits)
+    flat[:] = px
 
 
 def main():
@@ -125,39 +232,28 @@ def main():
     a = ap.parse_args()
 
     w, h, pal, frames, delays = read_gif(a.src)
-    pal16 = pal.astype(np.int16)
-    # the colour the panel shows: 5 bits of red, 6 of green, 5 of blue
-    pal565 = ((pal16[:, 0] >> 3) << 11) | ((pal16[:, 1] >> 2) << 5) | (pal16[:, 2] >> 3)
-    shown = frames[0].copy()
-    blobs = [commands(frames[0], np.ones((h, w), dtype=bool))[0]]
-    stored = [w * h]
-    worst = 0
-    for src in frames[1:]:
-        if a.floor:
-            mask = np.abs(pal16[src] - pal16[shown]).max(axis=2) > a.floor
-        else:
-            mask = pal565[src] != pal565[shown]
-        blob, kept = commands(src, mask)
-        blobs.append(blob)
-        stored.append(int(kept.sum()))
-        shown = np.where(kept, src, shown)
-        worst = max(worst, int(np.abs(pal16[src] - pal16[shown]).max()))
+    if w * h > MAX_PIXELS:
+        sys.exit(f"{a.src}: {w}x{h} is more than OPAN holds ({MAX_PIXELS} pixels)")
+    clip = min((Clip(w, h, pal, frames, a.floor, gap) for gap in GAPS), key=lambda c: c.size)
+    blobs = clip.blobs()
 
-    table = HEADER.size + len(pal) * 3
+    table = HEADER.size + len(pal) * 3 + 256 * 256
     offset = table + FRAME.size * len(frames)
     entries = bytearray()
-    for blob, delay in zip(blobs, delays):
-        entries += FRAME.pack(offset, len(blob), delay, 0)
+    for (blob, flags), delay in zip(blobs, delays):
+        entries += FRAME.pack(offset, len(blob), min(delay, 0xFFFF), flags)
         offset += len(blob)
-    out = HEADER.pack(MAGIC, VERSION, HEADER.size, w, h, len(pal), FRAME.size, len(frames), offset, b"\0" * 8)
-    out += pal.tobytes() + bytes(entries) + b"".join(blobs)
+    out = HEADER.pack(MAGIC, VERSION, HEADER.size, w, h, len(pal), FRAME.size, len(frames), offset, *clip.ks, b"\0" * 5)
+    out += pal.tobytes() + clip.order.tobytes() + bytes(entries) + b"".join(b for b, _ in blobs)
     assert len(out) == offset
     open(a.out, "wb").write(out)
 
     if a.check:
+        pal16 = pal.astype(np.int16)
+        pal565 = ((pal16[:, 0] >> 3) << 11) | ((pal16[:, 1] >> 2) << 5) | (pal16[:, 2] >> 3)
         screen = np.zeros((h, w), dtype=np.uint8)
-        for i, (blob, src) in enumerate(zip(blobs, frames)):
-            decode(blob, screen)
+        for i, ((blob, flags), src) in enumerate(zip(blobs, frames)):
+            decode(blob, flags, screen, clip.order, clip.ks)
             if a.floor:
                 diff = int(np.abs(pal16[src] - pal16[screen]).max())
                 if diff > a.floor:
@@ -166,13 +262,16 @@ def main():
                 sys.exit(f"frame {i}: not the GIF's frame on the panel")
         print("  checked: every frame is the GIF's" + (f" within {a.floor}" if a.floor else " as the panel shows it, pixel for pixel"))
 
-    sizes = [len(b) for b in blobs]
+    sizes = [len(b) for b, _ in blobs]
+    stored = [len(new) for _, _, _, new in clip.frames]
     print(f"{a.out}: {w}x{h}, {len(frames)} frames, {len(out) / 1024:.0f} KB "
           f"({sum(delays) / 1000:.1f} s, {len(frames) * 1000 / sum(delays):.1f} frames a second)")
-    print(f"  pixels stored a frame after the first: avg {np.mean(stored[1:]) / (w * h) * 100:.0f}% of the picture, "
-          f"most {max(stored[1:]) / (w * h) * 100:.0f}%; bytes: avg {np.mean(sizes[1:]) / 1024:.1f} KB, most {max(sizes[1:]) / 1024:.1f} KB")
+    if stored:
+        print(f"  pixels stored a frame after the first: avg {np.mean(stored) / (w * h) * 100:.0f}% of the picture, "
+              f"most {max(stored) / (w * h) * 100:.0f}%; bytes: avg {np.mean(sizes[1:]) / 1024:.1f} KB, most {max(sizes[1:]) / 1024:.1f} KB; "
+              f"{sum(stored) * 8 and (sum(sizes[1:]) * 8 / sum(stored)):.1f} bits a stored pixel")
     if a.floor:
-        print(f"  the screen is never more than {worst} away from the GIF (a colour channel, 0-255)")
+        print(f"  the screen is never more than {clip.worst} away from the GIF (a colour channel, 0-255)")
 
 
 if __name__ == "__main__":

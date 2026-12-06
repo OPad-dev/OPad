@@ -35,7 +35,7 @@ ENTRY = struct.Struct("<32sB3sHHIIII8s")
 KIND_GIF = 1
 KIND_MJPEG = 2
 KIND_OPAN = 3
-OPAN_HEADER = struct.Struct("<IHHHHHHII8s")
+OPAN_HEADER = struct.Struct("<IHHHHHHIIBBB5s")
 OPAN_FRAME = struct.Struct("<IIHH")
 assert HEADER.size == 64 and ENTRY.size == 64
 
@@ -140,19 +140,24 @@ def opan_info(data, path):
     """Its size and frames; the same checks as the pad's opan_open."""
     if len(data) < OPAN_HEADER.size:
         sys.exit(f"{path}: not an OPAN file")
-    magic, version, hsize, width, height, colours, fsize, frames, size, _ = OPAN_HEADER.unpack_from(data)
+    magic, version, hsize, width, height, colours, fsize, frames, size, rank_k, skip_k, run_k, _ = OPAN_HEADER.unpack_from(data)
     if magic != 0x4E41504F:
         sys.exit(f"{path}: not an OPAN file")
-    if version != 1 or hsize < OPAN_HEADER.size or fsize != OPAN_FRAME.size:
-        sys.exit(f"{path}: an OPAN version the pad does not read")
-    table = hsize + colours * 3
+    if version != 2 or hsize < OPAN_HEADER.size or fsize != OPAN_FRAME.size:
+        sys.exit(f"{path}: an OPAN version the pad does not read (made by an older gif2opan.py?)")
+    table = hsize + colours * 3 + 256 * 256
     first = table + frames * fsize
-    if not (width and height and 0 < colours <= 256 and frames) or size != len(data) or first > size:
+    if (not (width and height and 0 < colours <= 256 and frames) or width * height > 1 << 20 or
+            max(rank_k, skip_k, run_k) > 3 or size != len(data) or first > size):
         sys.exit(f"{path}: broken OPAN header")
     for i in range(frames):
-        offset, length, _, _ = OPAN_FRAME.unpack_from(data, table + i * fsize)
+        offset, length, _, flags = OPAN_FRAME.unpack_from(data, table + i * fsize)
         if offset < first or offset + length > size:
             sys.exit(f"{path}: frame {i} lies outside the file")
+        if flags & 1 and length != width * height:
+            sys.exit(f"{path}: frame {i} is not the whole picture it says it is")
+        if i == 0 and not flags & 1:
+            sys.exit(f"{path}: the first frame is not a whole picture")
     return width, height, frames
 
 
