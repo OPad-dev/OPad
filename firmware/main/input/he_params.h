@@ -14,9 +14,9 @@
  * (he_limits_t). Where a setting maps below it, the floor is applied and the
  * result says so, never silently. The actuation point is used as set down to
  * the noise; a release hysteresis or top reset that does not fit under it is
- * what gets shorter, and the result says that too. The floor's value is not decided yet: it
- * comes from raw-conversion noise traces (docs/specs/v2-hall-effect-design.md,
- * decision record, OPEN A and D), so callers pass it in.
+ * what gets shorter, and the result says that too. The floors' values come
+ * from a pad's readings (docs/specs/v2-hall-effect-decisions.md, OPEN A and
+ * D; HE_NOISE_LIMITS in he_backend.c), so callers pass them in.
  */
 
 #include <stdbool.h>

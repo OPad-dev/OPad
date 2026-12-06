@@ -13,6 +13,7 @@
  *                                         (0.1 % units; MODE plain, rt or cont) and floors
  *                                         (counts; 0 = the key's "allow below the noise floor")
  *   he_replay export FILE OUT             the readings as int16 triplets, -1 = none
+ *   he_replay cut    FILE OUT             the part taken, as a capture of its own
  *
  * -s FRAME and -n FRAMES before the command take a part of the capture.
  * FILE holds the capture's bytes as the pad packed them (he_trace_core.h).
@@ -210,6 +211,32 @@ static int cmd_export(const trace_t *t, const char *out)
     return 0;
 }
 
+// The frames taken, packed again from their first one
+static int cmd_cut(const trace_t *t, const char *out)
+{
+    FILE *f = fopen(out, "wb");
+    if (f == NULL) {
+        perror(out);
+        return 1;
+    }
+    he_trace_codec_t c;
+    he_trace_codec_init(&c);
+    for (size_t i = 0; i < t->n; i++) {
+        int32_t raw[HE_TRACE_KEYS];
+        for (int k = 0; k < HE_TRACE_KEYS; k++) {
+            raw[k] = t->frames[i][k];
+        }
+        uint8_t bytes[HE_TRACE_FRAME_MAX];
+        size_t n = he_trace_pack(&c, raw, bytes);
+        if (fwrite(bytes, 1, n, f) != n) {
+            perror(out);
+            fclose(f);
+            return 1;
+        }
+    }
+    return fclose(f) == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     size_t start = 0, count = 0;
@@ -225,7 +252,7 @@ int main(int argc, char **argv)
         at += 2;
     }
     if (argc - at < 2) {
-        fprintf(stderr, "usage: he_replay [-s FRAME] [-n FRAMES] stats|still|engine|export FILE ...\n");
+        fprintf(stderr, "usage: he_replay [-s FRAME] [-n FRAMES] stats|still|engine|export|cut FILE ...\n");
         return 2;
     }
     const char *cmd = argv[at];
@@ -246,6 +273,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(cmd, "export") == 0 && rest == 1) {
         return cmd_export(&t, a[0]);
+    }
+    if (strcmp(cmd, "cut") == 0 && rest == 1) {
+        return cmd_cut(&t, a[0]);
     }
     fprintf(stderr, "he_replay: bad command or arguments\n");
     return 2;

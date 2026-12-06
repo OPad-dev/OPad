@@ -22,8 +22,8 @@ use iced::{
 };
 use opad_ipc::IpcResponse;
 use opad_model::{
-    he_effective, he_min_actuation, key_pin, DeviceConfig, HeCalibrationStatus, HeEffective,
-    HeKeyConfig, HeLiveSample, HeRtMode, HeRules, KeyPin, KEY_PINS,
+    he_effective, he_min_actuation, he_movement, key_pin, DeviceConfig, HeCalibrationStatus,
+    HeEffective, HeKeyConfig, HeLiveSample, HeMovement, HeRtMode, HeRules, KeyPin, KEY_PINS,
 };
 
 /// One setting of [`HeKeyConfig`], in the pad's 0.1 % units
@@ -512,6 +512,41 @@ fn shortened(app: &App, key: usize, c: &HeKeyConfig) -> Option<HeEffective> {
         .find(|e| e.release_shortened || e.top_reset_lowered)
 }
 
+/// What the pad makes of a movement setting (a rapid trigger sensitivity, the
+/// release distance) on the first of the keys it goes to where the pad does
+/// not use it whole, or where another key's press can outdo it. `None` when
+/// it is used as set and clear of both.
+fn movement(app: &App, key: usize, pct: u32, c: &HeKeyConfig) -> Option<HeMovement> {
+    let cal = app.he_calibration.as_ref()?;
+    driven(app, key)
+        .filter_map(|k| {
+            let (rest, full) = cal_span(cal, k)?;
+            he_movement(pct, c.allow_below_noise_floor, rest, full, cal)
+        })
+        .find(|m| m.raised || m.shaken.is_some())
+}
+
+/// What a rapid trigger sensitivity slider says under `movement`
+fn sensitivity_alert(m: &HeMovement) -> String {
+    let shake = m.shaken.map(|s| {
+        format!(
+            "Under {:.1} %, a hard press on the key beside this one can press or release it for an instant, and this key's own hard presses can press twice unless the bottom dead zone (Advanced) covers where they land.",
+            s * 100.0
+        )
+    });
+    match (m.raised, shake) {
+        (true, Some(shake)) => format!(
+            "Below the sensor's noise: the pad uses {:.1} %. {shake}",
+            m.used * 100.0
+        ),
+        (true, None) => format!(
+            "Below the sensor's noise: the pad uses {:.1} %.",
+            m.used * 100.0
+        ),
+        (false, shake) => shake.unwrap_or_default(),
+    }
+}
+
 /// What the actuation slider says when the release distance or the top reset
 /// does not fit under it
 fn actuation_alert(e: &HeEffective, c: &HeKeyConfig) -> String {
@@ -648,13 +683,14 @@ fn key_controls<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
     );
 
     if rt_on {
-        col = col.push(setting(
+        col = col.push(setting_alert(
             "SENSITIVITY",
             if c.rt_press == c.rt_release {
                 "How far the key has to move to press or release again."
             } else {
                 "How far the key has to move to press or release again. Press and release differ now (Advanced); moving this sets both."
             },
+            movement(app, key, c.rt_press.min(c.rt_release), &c).map(|m| sensitivity_alert(&m)),
             c.rt_press,
             10..=500,
             set(Field::Sensitivity),
@@ -684,16 +720,18 @@ fn key_advanced<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
     let rt_on = c.rt_mode != HeRtMode::Off;
     let mut col = column![].spacing(16);
     if rt_on {
-        col = col.push(setting(
+        col = col.push(setting_alert(
             "PRESS SENSITIVITY",
             "Movement down that presses again.",
+            movement(app, key, c.rt_press, &c).map(|m| sensitivity_alert(&m)),
             c.rt_press,
             10..=500,
             set(Field::RtPress),
         ));
-        col = col.push(setting(
+        col = col.push(setting_alert(
             "RELEASE SENSITIVITY",
             "Movement up that releases.",
+            movement(app, key, c.rt_release, &c).map(|m| sensitivity_alert(&m)),
             c.rt_release,
             10..=500,
             set(Field::RtRelease),
@@ -703,12 +741,26 @@ fn key_advanced<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
     col = col.push(setting_alert(
         "RELEASE POINT",
         "Without rapid trigger, the key releases this far above the actuation point.",
-        short.filter(|e| e.release_shortened).map(|e| {
-            format!(
-                "Does not fit under the actuation point: the key releases {:.1} % above it.",
-                (e.press - e.release) * 100.0
-            )
-        }),
+        short
+            .filter(|e| e.release_shortened)
+            .map(|e| {
+                format!(
+                    "Does not fit under the actuation point: the key releases {:.1} % above it.",
+                    (e.press - e.release) * 100.0
+                )
+            })
+            .or_else(|| {
+                // A neighbour's press moves the readings deeper, which
+                // releases nothing here: only the noise floor matters
+                movement(app, key, c.release_hyst, &c)
+                    .filter(|m| m.raised)
+                    .map(|m| {
+                        format!(
+                            "Below the sensor's noise: the key releases {:.1} % above the actuation point.",
+                            m.used * 100.0
+                        )
+                    })
+            }),
         c.release_hyst,
         10..=500,
         set(Field::ReleaseHyst),
@@ -730,7 +782,13 @@ fn key_advanced<'a>(app: &'a App, key: usize, c: HeKeyConfig) -> Element<'a, Mes
     }
     col = col.push(setting(
         "BOTTOM DEAD ZONE",
-        "Movement this close to a full press is ignored, so pressing harder into the bottom never counts. 0 = off.",
+        if rt_on {
+            // A hard press bounces where it lands, which a low sensitivity
+            // takes for the key coming up and going down again
+            "Movement this close to a full press is ignored, so pressing harder into the bottom never counts. 0 = off. Raise it if a hard press presses twice."
+        } else {
+            "Movement this close to a full press is ignored, so pressing harder into the bottom never counts. 0 = off."
+        },
         c.bottom_dead_zone,
         0..=300,
         set(Field::BottomDeadZone),
@@ -1586,6 +1644,63 @@ mod tests {
         assert!(k3 > min_actuation(&app, 0, &c).max(min_actuation(&app, 1, &c)));
         assert_eq!(slider_min(&app, false, 0, &c), k3);
         assert_eq!(slider_min(&app, true, 0, &c), min_actuation(&app, 0, &c));
+    }
+
+    /// A rapid trigger sensitivity under the sensor's noise is shown as what
+    /// the pad uses; one under what a neighbour's press moves is used as set
+    /// and says so; the release distance only minds the noise
+    #[tokio::test]
+    async fn movement_settings_say_what_the_pad_does_with_them() {
+        let (mut app, _) = crate::App::new(true, None);
+        app.device_info = Some(opad_model::DeviceInfo {
+            key_count: 3,
+            ..Default::default()
+        });
+        let cal = opad_model::HeCalibrationStatus {
+            key1_calibrated: true,
+            key2_calibrated: true,
+            key3_calibrated: true,
+            key1_rest: 2200,
+            key1_full: 2900,
+            key2_rest: 2200,
+            key2_full: 2900,
+            key3_rest: 2200,
+            key3_full: 2900,
+            noise_floor_rest: 52,
+            noise_floor_movement: 12,
+            actuation_kept: true,
+            neighbour_shake: 48,
+            ..Default::default()
+        };
+        app.he_calibration = Some(cal);
+        let c = HeKeyConfig::default();
+        // 25 %: nothing to say
+        assert!(movement(&app, 0, c.rt_press, &c).is_none());
+        // 3 % is 21 counts: used as set, under the 48 a neighbour can move
+        let m = movement(&app, 0, 30, &c).unwrap();
+        assert!(!m.raised);
+        let said = sensitivity_alert(&m);
+        assert!(said.starts_with("Under 6.9 %"), "{said}");
+        // 1 % is 7 counts: the pad uses its 12
+        let m = movement(&app, 0, 10, &c).unwrap();
+        let said = sensitivity_alert(&m);
+        assert!(
+            said.starts_with("Below the sensor's noise: the pad uses 1.7 %. Under 6.9 %"),
+            "{said}"
+        );
+        // Firmware that reports no shake: its 32-count floor alone
+        app.he_calibration = Some(opad_model::HeCalibrationStatus {
+            noise_floor_rest: 32,
+            noise_floor_movement: 32,
+            neighbour_shake: 0,
+            ..cal
+        });
+        assert!(movement(&app, 0, 50, &c).is_none());
+        let m = movement(&app, 0, 30, &c).unwrap();
+        assert_eq!(
+            sensitivity_alert(&m),
+            "Below the sensor's noise: the pad uses 4.6 %."
+        );
     }
 
     /// A two-key pad whose firmware reports a key 3 with other settings

@@ -114,6 +114,7 @@ Sends `GetStatus` and prints one line per field: <!-- src: /desktop/cli/src/stat
 | `Running Slot` | `ota_0`, `ota_1`, or `unknown (firmware predates the OTA layout)`. |
 | `Input Module` | `Hall Effect`, only when the pad runs a Hall Effect input backend. |
 | `HE Calibrated` | Per-key calibration state (`K1`, `K2`, and `K3` on three-key pads), Hall Effect pads only. |
+| `HE Noise Floors` | The pad's noise floors in raw counts, at rest and of movement, and what another key's hard press moves a key's readings (`52 at rest, 12 of movement; another key's press moves 48`). Firmware that reports them only. |
 | `HE Readings` | `OK` or `PROBLEM` with what went wrong (a key with no readings, stalls, readings damaged on the module cable), then the pad's counters since it started: readings taken, damaged ones, key faults, stalls, restarts and the longest gap. Firmware that reports them only. |
 | `HE Magnet` | The keys whose magnet faces the other way (`K2 reversed`); the pad mirrors their readings. Shown only when there is one. |
 | `Key 1 (K1)`, `Key 2 (K2)`, `Key 3 (K3)` | Key character and lifetime press total. `Key 3` only on three-key pads. |

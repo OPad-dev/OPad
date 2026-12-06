@@ -255,6 +255,7 @@ esp_err_t protocol_send_status(void)
         he_limits_t floors = he_backend_noise_floors();
         msg.payload.status.he_calibration.noise_floor_rest = (uint32_t)floors.min_top_reset;
         msg.payload.status.he_calibration.noise_floor_movement = (uint32_t)floors.min_movement;
+        msg.payload.status.he_calibration.neighbour_shake = (uint32_t)he_backend_neighbour_shake();
         // he_params_build keeps the press point and shortens what is under it
         msg.payload.status.he_calibration.actuation_kept = true;
     }

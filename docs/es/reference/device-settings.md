@@ -141,3 +141,12 @@ Los cinco campos de recorrido son `uint16_t` en el registro; en el cable `0` sig
 
 Cuando el teclado convierte los ajustes en umbrales crudos (`he_params_build`), mantiene cada umbral de movimiento (histéresis, pulsación y liberación de rapid trigger) y el margen de liberación sobre el reposo en o por encima de unos pisos de ruido en conteos crudos. Si un ajuste cae por debajo de un piso, se usa el piso y un bit `HE_PARAMS_*_RAISED` lo indica. El punto de actuación se usa tal cual hasta los dos pisos por encima del reposo: una histéresis de liberación que no cabe debajo de él se acorta para terminar en el piso de reposo, y en rapid trigger continuo el reinicio superior baja para quedar un piso de movimiento por debajo. El teclado comunica sus pisos en `HeCalibrationStatus` (`noise_floor_rest`, `noise_floor_movement`) y que respeta el punto de actuación (`actuation_kept`; el firmware hasta 1.0.0-rc.3 pulsaba más abajo que el ajuste para que cupiera la histéresis) para que la aplicación pueda mostrar los puntos reales de pulsación y liberación. `allow_below_noise_floor` baja los pisos de una tecla a 1 conteo, y entonces el propio ruido del sensor puede pulsar esa tecla. El rapid trigger permanece desactivado hasta que la tecla tiene una calibración válida.
 <!-- src: /firmware/main/input/he_params.h#he_params_build, /protocol/opad.proto#HeCalibrationStatus -->
+
+| Piso | Campo en `HeCalibrationStatus` | Conteos | Qué mantiene |
+|---|---|---|---|
+| Movimiento | `noise_floor_movement` | `12` | Histéresis de liberación, pulsación y liberación de rapid trigger: el ruido propio del sensor |
+| Reposo | `noise_floor_rest` | `52` | El punto de liberación y el reinicio superior por encima del reposo calibrado: cuánto llega a leer una tecla que nadie pulsa |
+| (no es un piso) | `neighbour_shake` | `48` | Cuánto mueve las lecturas de una tecla una pulsación fuerte en otra. Una sensibilidad de rapid trigger por debajo se usa tal cual y la aplicación avisa; `0` en el firmware hasta 1.0.0-rc.6 |
+<!-- src: /firmware/main/input/he_backend.c#HE_NOISE_LIMITS, /firmware/main/input/he_backend.c#HE_NEIGHBOUR_SHAKE, /protocol/opad.proto#HeCalibrationStatus -->
+
+El firmware hasta 1.0.0-rc.6 informa de 32 en los dos pisos. El punto de pulsación más bajo, la suma de ambos, queda 64 conteos por encima del reposo en los dos casos.

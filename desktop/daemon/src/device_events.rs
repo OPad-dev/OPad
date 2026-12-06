@@ -43,6 +43,7 @@ pub fn runtime_event(dev_event: DeviceEvent) -> Option<RuntimeEvent> {
                     noise_floor_rest: c.noise_floor_rest,
                     noise_floor_movement: c.noise_floor_movement,
                     actuation_kept: c.actuation_kept,
+                    neighbour_shake: c.neighbour_shake,
                     health: c.health.map(|h| opad_model::HeHealth {
                         frames: h.frames,
                         late_frames: h.late_frames,

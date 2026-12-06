@@ -87,15 +87,15 @@ Cada ajuste Hall Effect es un porcentaje del recorrido magnético calibrado de l
 | **Set keys separately** | Key feel | Una columna por tecla, o un control para todas |
 | **ACTUATION POINT** | Key feel | Desde el punto más bajo en que la tecla puede pulsar hasta `95.0` %. En amarillo, con el punto donde se libera de verdad la tecla, mientras la distancia de liberación o el reinicio superior no quepan por debajo |
 | **Rapid trigger** | Key feel | Interruptor |
-| **SENSITIVITY** | Key feel, rapid trigger activado | `1.0`–`50.0` % |
+| **SENSITIVITY** | Key feel, rapid trigger activado | `1.0`–`50.0` %. En amarillo por debajo del ruido del sensor, con lo que usa el pad en su lugar, y por debajo de lo que una pulsación fuerte en la tecla de al lado mueve las lecturas, con lo que esa pulsación puede hacer |
 | **Continuous** | Key feel, rapid trigger activado | Interruptor |
 | **Recalibrate** | Key feel | Abre la calibración |
-| **PRESS SENSITIVITY**, **RELEASE SENSITIVITY** | Advanced, rapid trigger activado | `1.0`–`50.0` % |
-| **RELEASE POINT** | Advanced | `1.0`–`50.0` % |
+| **PRESS SENSITIVITY**, **RELEASE SENSITIVITY** | Advanced, rapid trigger activado | `1.0`–`50.0` %. En amarillo como SENSITIVITY |
+| **RELEASE POINT** | Advanced | `1.0`–`50.0` %. En amarillo mientras no quepa por debajo del punto de actuación, o por debajo del ruido del sensor |
 | **TOP RESET** | Advanced, Continuous activado | `1.0`–`50.0` % |
 | **BOTTOM DEAD ZONE** | Advanced | `0.0`–`30.0` %, `0` = desactivado |
 | **Allow below the noise floor** | Advanced, firmware que informa de sus suelos de ruido | Interruptor |
-<!-- src: /desktop/gui/src/keys.rs#key_controls, /desktop/gui/src/keys.rs#key_advanced, /desktop/gui/src/keys.rs#min_actuation -->
+<!-- src: /desktop/gui/src/keys.rs#key_controls, /desktop/gui/src/keys.rs#key_advanced, /desktop/gui/src/keys.rs#min_actuation, /desktop/gui/src/keys.rs#sensitivity_alert -->
 
 La vista en vivo del interruptor recibe del daemon las muestras del teclado según llegan (mira cada 20 ms), suaviza el dibujo con un filtro One Euro y lo ajusta a la profundidad real cuando el teclado pulsa; el teclado decide con las lecturas en bruto. Durante un mapa muestra `Waiting for the pad (paused during a map)`.
 <!-- src: /desktop/gui/src/subscriptions.rs#subscription, /desktop/gui/src/keys.rs -->

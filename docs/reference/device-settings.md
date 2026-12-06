@@ -141,3 +141,12 @@ The five travel fields are `uint16_t` in the record; on the wire `0` means keep 
 
 When the pad turns settings into raw thresholds (`he_params_build`), it holds every movement threshold (hysteresis, rapid trigger press and release) and the release clearance above rest at or above noise floors in raw counts. Where a setting maps below a floor, the floor is used and a `HE_PARAMS_*_RAISED` bit says so. The actuation point is used as set down to both floors above rest: a release hysteresis that does not fit under it is shortened to end at the rest floor, and in continuous rapid trigger the top reset is lowered to stay a movement floor under it. The pad reports its floors in `HeCalibrationStatus` (`noise_floor_rest`, `noise_floor_movement`) and that it keeps the actuation point (`actuation_kept`; firmware up to 1.0.0-rc.3 pressed deeper than the setting to fit the hysteresis) so the app can show the real press and release points. `allow_below_noise_floor` drops a key's floors to 1 count, and the sensor's own noise can then press that key. Rapid trigger stays off until the key has a valid calibration.
 <!-- src: /firmware/main/input/he_params.h#he_params_build, /protocol/opad.proto#HeCalibrationStatus -->
+
+| Floor | Field in `HeCalibrationStatus` | Counts | What it holds |
+|---|---|---|---|
+| Movement | `noise_floor_movement` | `12` | Release hysteresis, rapid trigger press and release: the sensor's own noise |
+| Rest | `noise_floor_rest` | `52` | The release point and the top reset above the calibrated rest: how high a key nobody presses reads |
+| (not a floor) | `neighbour_shake` | `48` | What a hard press on another key moves a key's readings. A rapid trigger sensitivity below it is used as set and the app warns about it; `0` from firmware up to 1.0.0-rc.6 |
+<!-- src: /firmware/main/input/he_backend.c#HE_NOISE_LIMITS, /firmware/main/input/he_backend.c#HE_NEIGHBOUR_SHAKE, /protocol/opad.proto#HeCalibrationStatus -->
+
+Firmware up to 1.0.0-rc.6 reports 32 for both floors. The lowest press point, the two added, is 64 counts above rest in both.

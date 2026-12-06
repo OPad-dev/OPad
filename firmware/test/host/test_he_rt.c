@@ -3,10 +3,11 @@
  * (input/he_params.c). Exact DOWN/UP sequences on synthetic traces.
  *
  * Rest/full come from the V1.1 bench (key 1: 2084 -> 2530 counts,
- * docs/specs/v2-hall-effect-design.md §10b) and are test data only. TEST_FLOOR
- * is NOT a validated noise floor: it stands in for whatever raw-conversion
- * traces decide (OPEN A). Tests that need that number are marked PENDING and
- * skipped.
+ * docs/specs/v2-hall-effect-design.md §10b) and are test data only, and so
+ * are TEST_FLOOR and TEST_TOP_FLOOR: the engine takes its floors from the
+ * caller. The firmware's own (HE_NOISE_LIMITS in input/he_backend.c, from a
+ * pad's readings) are FW_LIM, and run_tests.sh replays a pad's recorded
+ * readings against them with he_replay.
  */
 #include <assert.h>
 #include <stdint.h>
@@ -16,8 +17,10 @@
 
 #define REST 2084
 #define FULL 2530
-#define TEST_FLOOR 32       // test-only stand-in, see above
-#define TEST_TOP_FLOOR 32   // test-only stand-in (OPEN D)
+#define TEST_FLOOR 32       // test data, see above
+#define TEST_TOP_FLOOR 32
+// HE_NOISE_LIMITS: desktop's firmware_contract.rs fails if he_backend.c differs
+static const he_limits_t FW_LIM = {.min_movement = 12, .min_top_reset = 52};
 
 static const he_limits_t LIM = {.min_movement = TEST_FLOOR, .min_top_reset = TEST_TOP_FLOOR};
 static const he_calibration_t CAL = {.rest = REST, .full = FULL, .valid = true};
@@ -549,6 +552,38 @@ static void test_low_actuation_floors(void)
     printf("✓ test_low_actuation_floors passed\n");
 }
 
+// 20. The firmware's floors, on a Hall Effect V3 key's span (rest 2197, full
+// 2903): the lowest press point is 64 counts above rest, where it was with
+// the 32/32 floors before, and the movement settings go down to 12 counts.
+static void test_firmware_floors(void)
+{
+    const he_calibration_t cal = {.rest = 2197, .full = 2903, .valid = true};
+    he_rt_params_t p;
+    he_key_settings_t s = rt_settings(false);
+    s.actuation = 10;       // 1 % = 7 counts everywhere
+    s.release_hyst = 10;
+    s.top_reset = 10;
+    s.rt_press = 10;
+    s.rt_release = 10;
+    uint32_t r = he_params_build(&s, &cal, &FW_LIM, &p);
+    assert(!HE_PARAMS_FAILED(r) && (r & HE_PARAMS_ACTUATION_RAISED));
+    assert(p.actuation == cal.rest + 64 && p.release == cal.rest + 52);
+    assert(p.rt_press == 12 && p.rt_release == 12);
+    assert(FW_LIM.min_movement + FW_LIM.min_top_reset == 2 * 32);
+
+    // 3 % of movement is 21 counts: used as set, where 32/32 raised it
+    s.rt_press = 30;
+    s.rt_release = 30;
+    s.release_hyst = 30;
+    r = he_params_build(&s, &cal, &FW_LIM, &p);
+    assert(p.rt_press == 21 && p.rt_release == 21 && p.actuation - p.release == 12);
+    s.actuation = 200;      // 141 counts: room for the 21 under it
+    s.top_reset = 100;      // 71 counts, above the 52 at rest
+    r = he_params_build(&s, &cal, &FW_LIM, &p);
+    assert(r == HE_PARAMS_OK && p.actuation == cal.rest + 141 && p.release == cal.rest + 120);
+    printf("✓ test_firmware_floors passed\n");
+}
+
 // Random settings, calibrations and readings (F2-10 item 3): he_params_build
 // keeps he_rt.h's ordering, and the engine never presses a key that was not
 // seen up since boot, a fault or a threshold change that left it deep.
@@ -581,7 +616,7 @@ static bool prop_params(he_rt_params_t *out)
     };
     int32_t rest = (int32_t)prop_range(500, 3000);
     he_calibration_t cal = {.rest = rest, .full = rest + (int32_t)prop_range(1, 900), .valid = prop_next() & 1};
-    he_limits_t lim = {.min_movement = (int32_t)prop_range(1, 40), .min_top_reset = (int32_t)prop_range(1, 40)};
+    he_limits_t lim = {.min_movement = (int32_t)prop_range(1, 40), .min_top_reset = (int32_t)prop_range(1, 64)};
     uint32_t r = he_params_build(&st, &cal, &lim, out);
     if (HE_PARAMS_FAILED(r)) {
         return false;
@@ -699,6 +734,7 @@ int main(void)
 {
     test_param_reload_preserves_release_requirement();
     test_low_actuation_floors();
+    test_firmware_floors();
     test_reversed_magnet_presses_like_any_other();
     test_untouched_never_presses();
     test_full_press_and_release();
@@ -716,8 +752,6 @@ int main(void)
     test_params_validation();
     test_random_params_and_readings_keep_the_invariants();
     pending("continuous_off_by_default", "product defaults are set with the calibration manager (Phase 5)");
-    pending("noise_spikes_at_validated_settings", "needs the raw-conversion noise floor (OPEN A)");
-    pending("recorded_trace_replay", "needs raw 250 us frame traces from the pad");
     printf("All HE engine tests passed\n");
     return 0;
 }

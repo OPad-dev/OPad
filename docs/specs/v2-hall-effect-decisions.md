@@ -47,7 +47,7 @@ run on a pad with the current module is in
 | Per-key HE settings in dedicated NVS record (`firmware/main/config/he_config_record.c`, `device_config.c`) | yes, blob v7 retained + 'he_cfg' key | yes (`firmware/test/host/test_config.c`) | no | no |
 | Protocol & host integration (`protocol/opad.proto`, `firmware/main/protocol/protocol.c`, `desktop/`) | yes (HelloAck capabilities, ConfigPayload HE settings, DeviceStatus calibration status) | yes (Rust workspace tests + host test_config) | no | no |
 | Noise and stall measurements (`CONFIG_OPAD_HE_DEBUG`, `scripts/he_noise.py`, `scripts/he_stall_test.py`) | yes | noise script checked on a synthetic log only | no | no |
-| Every reading for replay (`CONFIG_OPAD_HE_TRACE`, `firmware/main/input/he_trace.c`, `scripts/he_trace.py`, `firmware/test/host/he_replay.c`) | yes | packing and counters (`firmware/test/host/test_he_trace.c`); the replay tool on a made-up capture | captures taken and checked against the pad's CRC, 2026-12-06 | not a product build |
+| Every reading for replay (`CONFIG_OPAD_HE_TRACE`, `firmware/main/input/he_trace.c`, `scripts/he_trace.py`, `firmware/test/host/he_replay.c`) | yes | packing and counters (`firmware/test/host/test_he_trace.c`); the replay tool on a made-up capture and on a pad's recorded hard press (`firmware/test/host/fixtures/he_v3_hard_press.hetrace`, `run_tests.sh`) | captures taken and checked against the pad's CRC, 2026-12-06 | not a product build |
 | Calibration wizard UI on pad / app (`firmware/main/ui/he_cal_ui.c`, `desktop/gui/src/pages.rs`) | implemented; review limitations in `docs/history/2026-10-21-he-calibration-report.md` | runner/button/sampling/storage and desktop state tests; not the physical screen/touch flow | no | no |
 
 The sampler task calls the engine (`on_spi_frame`) and the backend builds thresholds at start
@@ -96,14 +96,18 @@ limits what the HE backend can add to internal RAM.
   asks for a restart (the app's Restart, or a replug), since the key input
   is only chosen at boot (`firmware/main/input/module_monitor.c`). Only
   `he_task` ever stops and starts the source.
-- **Factory thresholds:** the settings' factory defaults (D4); floors 32
-  counts (OPEN A has the measurement).
+- **Factory thresholds:** the settings' factory defaults (D4); floors 12
+  counts of movement and 52 above rest (`HE_NOISE_LIMITS`; A under Open has
+  the measurement).
 
 ### D2 — Filtering — Confirmed
 
 - **Decision:** no moving average, no time-based debounce, no ID-line
   correction on the key path. Noise is resisted by hysteresis (plain mode) and
   rapid-trigger sensitivity, each held above a raw-count noise floor (OPEN A).
+  The floor is the sensor's noise only. A hard press shakes the pad by more
+  than that, and no floor is set against it: the app warns, and the bottom
+  dead zone takes the pressed key's own bounce (D4, "Two floors").
 - **Evidence:** the ID-line ratio made noise worse, subtraction helped only a
   little (owner bench, 2026-10-19).
 
@@ -171,6 +175,30 @@ Implemented in `he_rt.c`, per key:
   default, in the app's Advanced settings. It drops both floors to 1 count so
   every setting is used as is, down to a true 1 %; the sensor's noise can then
   press the key by itself. Stored in the `he_cfg` record's flags.
+- **Two floors, and a warning instead of a third (2026-12-06; the owner
+  asked for the lowest sensitivity the measurements allow and left the
+  choice open):** the movement floor is the sensor's own noise, 12 counts
+  (about 1.7 % of a key's span), and the rest floor is how far above its
+  calibrated rest an unpressed key reads, 52 counts. Their sum, the lowest
+  press point, is the 64 counts it was with 32 and 32, so an app that only
+  knows the two floors still shows what the pad does. What a hard press does
+  to the pad is larger than the sensor's noise, and is not floored:
+  - it moves the other keys' readings by up to 39 counts for about 4 ms. The
+    pad reports 48 (`HeCalibrationStatus.neighbour_shake`,
+    `HE_NEIGHBOUR_SHAKE`), and the app turns a rapid trigger sensitivity
+    below it yellow and says that a hard press on the key beside it can
+    press or release the key (`sensitivity_alert` in
+    `desktop/gui/src/keys.rs`). The setting is used as set;
+  - the pressed key itself bounces where it lands, by up to a tenth of its
+    span, and rapid trigger at a low sensitivity takes that for the key
+    coming up and going down again: two or three presses for one. The bottom
+    dead zone is the setting for it, and it has to reach down to where the
+    key lands, which is short of the calibrated full on a fast press (A
+    under Open). The app says so on that slider and in the same warning.
+
+  A floor at 48 or higher would have hidden the first and not the second,
+  and taken away the settings between 1.7 % and 7 % from the players who
+  want them.
 
 ### D5 — Hardware — Replaced (2026-11)
 
@@ -287,13 +315,45 @@ does it itself only when no app is there.
 
 | ID | Question | Evidence so far | Needed |
 |---|---|---|---|
-| A | Minimum rapid-trigger movement (noise floor) | Prototype module: 1 ms-average p-p 17–24 counts; single-conversion sd 5.3–5.9. Current module, one pad (2026-11-30, `scripts/he_noise.py`): an untouched key moves 8 counts p-p idle (290 s) and 19 while the other keys are played (170 s); largest step between two readings 6. A key held at the bottom for 25 s moved 14 counts p-p, and then rested 19 counts higher than before (−12 to +7), for the 15 minutes logged: nothing follows a rest that moves, so the floor has to cover that too (worst reading at rest after it: +13). The floor stays at 32 counts for every key (`HE_NOISE_LIMITS`); D2 needs no spike filter | more pads, the 1-hour idle of the launch checklist, and how far a rest moves over weeks |
+| A | Minimum rapid-trigger movement (noise floor) | Closed for the one pad there is (2026-12-06): every reading of the three keys, 20 000 a second, in 12 captures of 100 s, replayed through `he_rt.c` on the host ("What the readings said" below). Movement floor 12 counts, rest floor 52, and 48 reported as what another key's press moves (`HE_NOISE_LIMITS`, `HE_NEIGHBOUR_SHAKE`; D4, "Two floors"). D2 needs no spike filter: the largest change between two readings of an untouched key was 6 counts, half the floor | more pads; the untouched hours of the launch checklist (the pad counts them by itself, `he.zz`); how far a rest moves over weeks |
 | B | 64 vs 80 kS/s | Closed: it was about the ESP32's own ADC. The module's ADC is read at 20 kHz frames (D1) | – |
 | C | Default actuation point | Closed (owner, 2026-11-30): every default sits at the middle of its slider, actuation at 50 % (D4) | – |
-| D | Top reset region | as A | as A |
+| D | Top reset region | Closed with A: the rest floor is 52 counts, the rest's own drift (up to 19) plus what a neighbour's hard press adds (up to 32) | as A |
 | E | Host-visible latency, missed sub-poll taps | MX ~70 µs edge → submit | USB capture on the host |
 | F | USB-only recovery details | A/B OTA with rollback until USB configures (`app_main.c`), 16 MB flash with ~11.9 MiB past the last partition (`partitions.csv`) | separate proposal before any partition change |
 | G | ADC stall watchdog timeout | 5 ms in use (`HE_STALL_US`). A flash write stops the sampler and `he_task` for up to 65 ms. The two have the same priority on the same core, so either may run first afterwards; when `he_task` did, it declared a stall and released the keys: 0 of 40 pauses on 2026-11-30, 2 of 40 on 2026-12-02 (`scripts/he_stall_test.py`, HE-CAL-15). Since then a late check counts one check period of silence (`he_health_check`): 0 of 120. Keys are not read during the pause; writes happen only in IDLE | stress with display and USB |
+
+| H | Where a fast press lands | The calibrated full comes from a slow, hard push. Fast hard presses do not land on it: their deepest readings were 105 %, 93 % and 89 % of the calibrated span on keys 1, 2 and 3 of one pad, and slow hard pushes reached 81–96 % (2026-12-06). The bottom dead zone is measured from the calibrated full, so its 15 % default covers key 1's landing and not key 3's: at a 2 % rapid trigger sensitivity, 495 hard taps of key 3 gave 315 presses too many with the default, 1 with 25 %, none with 30 % | a calibration step that records where taps land, or a dead zone measured from the deepest reading seen; more pads and switches first |
+| I | Travel in millimetres | The owner asked for settings in millimetres on 2026-12-06 and then parked it the same day; D3 stands. It would need the reading-to-travel curve of this switch, magnet and sensor measured against a real distance, and an answer to H first: the calibrated full is not a fixed depth | a travel jig or a dial indicator; nothing until the owner asks again |
+
+### What the readings said (A, D; one pad, 2026-12-06)
+
+Hall Effect V3, calibrated spans 667, 723 and 706 counts. Captures with the
+trace firmware (`scripts/he_trace.py`), each 100 s of every reading, replayed
+through the engine. "Quiet from N" is the lowest rapid trigger sensitivity,
+in counts, at which a key inside its region sent nothing for the whole
+capture.
+
+| What was done | Result |
+|---|---|
+| Pad untouched (2 captures) | noise 0.8 counts rms, 7–8 peak to peak, largest change between two readings 5 (6 in the minutes the debug log covers); quiet from 9 on keys 1 and 2, from 8 on key 3 |
+| A map played normally, key 3 never touched (5 captures) | key 3 quiet from 18–20 |
+| One key pressed hard and fast, ~500 times, the others untouched | the middle key reads up to 32 above and 8 below its rest for about 4 ms when either side key lands: quiet from 35–40. A side key when the other side key lands: up to 14 above, quiet from 16–23. The side keys when the middle key lands: 7 above |
+| A key held at the bottom by a finger, nothing else pressed | readings reverse by 14–24 counts within 2 s: the finger |
+| A key held deep while the other is played | lifted by 1–10 counts at a typical landing, 7–15 at one in ten, 19–30 at the hardest |
+| A finger holding a key at mid travel | moves 20–50 counts within 2 s: it is not a still key, and decides no floor |
+| Rest against the calibration | +3, −7 and −16 counts, moving less than 5 within the session (2026-11-30: 19 higher after a key was held at the bottom); a finger resting on a key reads up to 35 above |
+| The key pressed hard, with rapid trigger | it bounces where it lands. Extra presses on ~500 hard taps of keys 1 / 2 / 3, with the bottom dead zone at its 15 % default: none / 70 / 315 at a 2 % sensitivity, none / 9 / 51 at 5 %, none / none / 1 at 10 %; none on any key at any sensitivity with a 30 % dead zone. With the floor at the 32 counts it was, and the same default: none / 18 / 69 |
+
+So 12 counts for the movement floor is the untouched pad's 8 with half as
+much again, and nothing lower was quiet on every key. A floor cannot answer
+the last row or the third: both are the pad moving, and the settings for them
+are the sensitivity and the bottom dead zone, which the app now names. The
+static pull of a neighbour's magnet is 1.4 counts and plays no part.
+
+Not measured: a second pad, other switches, temperature, hours untouched
+(the two untouched captures are 100 s each; the 2026-11-30 run was 290 s),
+and a key held at the bottom while its neighbour is hit hard on purpose.
 
 ## HE debug firmware (owner, 2026-10-22)
 
@@ -342,8 +402,9 @@ scripts/he_noise.py --last 300        # the newest boot in ~/.local/share/opad/h
 
 It reads the per-key `he.sec` lines and gives, per pad state (idle, playing),
 the worst peak-to-peak reading within a second and the largest change
-between two consecutive readings (50 µs apart), against the firmware's noise
-floor and calibration's rest limits (`he_cal_capture.c`). Rapid trigger
+between two consecutive readings (50 µs apart), against the firmware's
+movement floor (`--floor`, 12) and calibration's rest limits
+(`he_cal_capture.c`). Rapid trigger
 measures from the extreme a key reached, so the floor has to clear the whole
 peak-to-peak, with a margin. A single-reading step near the floor is what a
 spike filter would be for (D2 has none). Repeat with osu! playing a map on

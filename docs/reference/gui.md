@@ -87,15 +87,15 @@ Every Hall Effect setting is a percentage of the key's calibrated magnetic span,
 | **Set keys separately** | Key feel | One column per key, or one control for all |
 | **ACTUATION POINT** | Key feel | From the lowest point the key can press at to `95.0` %. Yellow, with where the key really releases, while the release distance or the top reset does not fit under it |
 | **Rapid trigger** | Key feel | Toggle |
-| **SENSITIVITY** | Key feel, rapid trigger on | `1.0`–`50.0` % |
+| **SENSITIVITY** | Key feel, rapid trigger on | `1.0`–`50.0` %. Yellow below the sensor's noise, with what the pad uses instead, and below what a hard press on the key beside it moves the readings, with what that press can do |
 | **Continuous** | Key feel, rapid trigger on | Toggle |
 | **Recalibrate** | Key feel | Opens the calibration |
-| **PRESS SENSITIVITY**, **RELEASE SENSITIVITY** | Advanced, rapid trigger on | `1.0`–`50.0` % |
-| **RELEASE POINT** | Advanced | `1.0`–`50.0` % |
+| **PRESS SENSITIVITY**, **RELEASE SENSITIVITY** | Advanced, rapid trigger on | `1.0`–`50.0` %. Yellow as SENSITIVITY |
+| **RELEASE POINT** | Advanced | `1.0`–`50.0` %. Yellow while it does not fit under the actuation point, or below the sensor's noise |
 | **TOP RESET** | Advanced, Continuous on | `1.0`–`50.0` % |
 | **BOTTOM DEAD ZONE** | Advanced | `0.0`–`30.0` %, `0` = off |
 | **Allow below the noise floor** | Advanced, firmware that reports its noise floors | Toggle |
-<!-- src: /desktop/gui/src/keys.rs#key_controls, /desktop/gui/src/keys.rs#key_advanced, /desktop/gui/src/keys.rs#min_actuation -->
+<!-- src: /desktop/gui/src/keys.rs#key_controls, /desktop/gui/src/keys.rs#key_advanced, /desktop/gui/src/keys.rs#min_actuation, /desktop/gui/src/keys.rs#sensitivity_alert -->
 
 The live switch view is sent the pad's samples by the daemon as they arrive (it looks every 20 ms), smooths the drawing with a One Euro filter and snaps it to the real depth when the pad presses; the pad itself decides on raw readings. It shows `Waiting for the pad (paused during a map)` during a map.
 <!-- src: /desktop/gui/src/subscriptions.rs#subscription, /desktop/gui/src/keys.rs -->

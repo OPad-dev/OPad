@@ -245,12 +245,16 @@ fn hall_effect_defaults_and_scale_match_the_firmware() {
     assert_eq!(HeKeyConfig::default(), he);
 
     assert_eq!(contract::HE_PCT_FULL, c_define(HE_PARAMS_H, "HE_PCT_FULL"));
-    let floor = contract::HE_LEGACY_NOISE_FLOOR;
+    // The pad reports its floors, so the app holds none of today's. The
+    // lowest press point, the two added, is where the legacy floors had it:
+    // the vectors in he.rs (he_effective, he_movement) use these values.
     assert_has(
         HE_BACKEND_C,
         "HE_NOISE_LIMITS",
-        &format!("HE_NOISE_LIMITS = {{.min_movement = {floor}, .min_top_reset = {floor}}}"),
+        "HE_NOISE_LIMITS = {.min_movement = 12, .min_top_reset = 52}",
     );
+    assert_eq!(12 + 52, 2 * contract::HE_LEGACY_NOISE_FLOOR);
+    assert_eq!(c_define(HE_BACKEND_C, "HE_NEIGHBOUR_SHAKE"), 48);
 }
 
 #[test]

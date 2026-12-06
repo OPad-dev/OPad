@@ -92,7 +92,8 @@ pub const HE_DEFAULTS: HeKeyConfig = HeKeyConfig {
 };
 
 /// The noise floors, in raw counts (rest, movement), of firmware that
-/// predates reporting them (`HE_NOISE_LIMITS` in he_backend.c)
+/// predates reporting them (its `HE_NOISE_LIMITS` in he_backend.c; firmware
+/// since reports its own, which differ)
 pub const HE_LEGACY_NOISE_FLOOR: u32 = 32;
 
 // --- Touch -----------------------------------------------------------------

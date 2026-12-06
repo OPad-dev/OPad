@@ -15,7 +15,7 @@ lowest..highest reading of that second against the key's rest, their mean,
 and the largest change between two consecutive readings (50 us apart). The
 daemon writes them to ~/.local/share/opad/he-debug.log.
 
-    scripts/he_noise.py [LOG] [--last S | --from S --to S] [--key N] [--state NAME] [--floor 32]
+    scripts/he_noise.py [LOG] [--last S | --from S --to S] [--key N] [--state NAME] [--floor 12] [--rest-floor 52]
 
 Only seconds in which the key made no press or release, nor the second
 before, are counted: leave the pad untouched while it records. Results come
@@ -70,7 +70,9 @@ def main():
     ap.add_argument("--to", dest="end", type=float, default=None, help="only up to this second of the pad's uptime")
     ap.add_argument("--key", type=int, action="append", help="only this key (1-3); may be repeated")
     ap.add_argument("--state", action="append", help="only this pad state (idle, playing, ...); may be repeated")
-    ap.add_argument("--floor", type=int, default=32, help="the firmware's noise floor, in counts")
+    ap.add_argument("--floor", type=int, default=12, help="the firmware's movement floor, in counts")
+    ap.add_argument("--rest-floor", type=int, default=52,
+                    help="the firmware's floor above rest, in counts")
     args = ap.parse_args()
 
     lines = last_boot(read(args.log))
@@ -127,7 +129,7 @@ def main():
             skipped[key] += 1
         else:
             # Away from rest by more than noise could take it: a held key
-            pos = "held" if abs(avg) > 2 * args.floor else "rest"
+            pos = "held" if abs(avg) > args.rest_floor else "rest"
             groups[(st, pos, key)].append((lo, hi, avg, step))
 
     print(f"{args.log}: newest boot, {len(secs)} key-seconds"
@@ -168,7 +170,7 @@ def main():
         print(f"Only {total} key-seconds at rest: record at least 5 minutes untouched before trusting this.")
     f = args.floor
     print(f"At rest: worst peak-to-peak {worst_p2p}, furthest from rest {worst_side}. "
-          f"Worst single step {worst_step}. Noise floor {f}.")
+          f"Worst single step {worst_step}. Movement floor {f}, floor above rest {args.rest_floor}.")
     if held_p2p:
         print(f"Held down: worst peak-to-peak {held_p2p} (the finger's movement included). Rapid trigger "
               f"sensitivities below that would release a key held this still.")
@@ -187,6 +189,12 @@ def main():
         print("  Spike filter: borderline, a single reading jumped more than half the floor.")
     else:
         print("  Spike filter: NEEDED, one reading alone jumped past the floor (a phantom press).")
+    # The lowest release point is the rest floor above the calibrated rest
+    if worst_side * 3 <= args.rest_floor * 2:
+        print(f"  Rest floor: OK, the furthest reading from rest is {worst_side} of {args.rest_floor}.")
+    else:
+        print(f"  Rest floor: TIGHT, a key at rest read {worst_side} from its calibrated rest, "
+              f"of {args.rest_floor}.")
     if worst_p2p <= REST_MAX_SPREAD and worst_side * 2 <= REST_PRESSED_MARGIN:
         print(f"  Calibration: OK, rest noise fits its limits (spread {REST_MAX_SPREAD}, "
               f"held-key margin {REST_PRESSED_MARGIN}).")

@@ -67,12 +67,28 @@ _Static_assert(HE_CAL_PERIOD_US % HE_SPI_FRAME_US == 0, "the frame period must d
  * (he_config_record.h) build the thresholds. Calibration supplies rest/full;
  * uncalibrated pads stay locked with HE_PARAMS_NEVER.
  *
- * The noise floors, in raw counts. Measured on one pad (2026-11-30,
- * scripts/he_noise.py): an untouched key moves 8 counts peak to peak with
- * the pad idle and 19 while the other keys are played, and no reading
- * jumped more than 6 counts from the one before.
+ * The noise floors, in raw counts, from every reading of one pad replayed
+ * through he_rt.c (2026-12-06, scripts/he_trace.py; the decision record's
+ * OPEN A has the numbers).
+ *
+ * min_movement is the sensor's own noise: on an untouched pad the readings
+ * never reversed by more than 8 counts, so no sensitivity from 9 up sent a
+ * key; 12 is that with half as much again.
+ *
+ * min_top_reset is how far above its calibrated rest a key nobody presses
+ * can read: its rest sat up to 19 counts above the calibration, and a hard
+ * press on the key beside it lifts the reading up to 32 more for a few
+ * milliseconds. The lowest press point, the two floors added, stays where it
+ * was, 64 counts above rest.
  */
-static const he_limits_t HE_NOISE_LIMITS = {.min_movement = 32, .min_top_reset = 32};
+static const he_limits_t HE_NOISE_LIMITS = {.min_movement = 12, .min_top_reset = 52};
+/*
+ * Not a floor: the movement a hard press on another key can make in a key's
+ * readings (the largest seen was 39 counts, on the middle key; this is that
+ * with a fifth more). A sensitivity below it is used as set, and the app
+ * says what it risks.
+ */
+#define HE_NEIGHBOUR_SHAKE 48
 static he_key_settings_t s_key_settings[HE_KEYS_MAX] = {
 #define HE_BOOT_SETTINGS { \
     .actuation = HE_CONFIG_DEFAULT_ACTUATION, .release_hyst = HE_CONFIG_DEFAULT_HYSTERESIS, \
@@ -499,6 +515,11 @@ bool he_backend_input_suppressed(void)
 he_limits_t he_backend_noise_floors(void)
 {
     return HE_NOISE_LIMITS;
+}
+
+int32_t he_backend_neighbour_shake(void)
+{
+    return HE_NEIGHBOUR_SHAKE;
 }
 
 bool he_backend_is_calibrating(void)

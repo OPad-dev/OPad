@@ -124,6 +124,12 @@ bool he_backend_input_suppressed(void);
 he_limits_t he_backend_noise_floors(void);
 
 /**
+ * @brief How many raw counts a hard press on another key can move a key's
+ * readings: no floor, the app warns about movement settings below it.
+ */
+int32_t he_backend_neighbour_shake(void);
+
+/**
  * @brief Start interactive calibration. Temporarily suppresses PC keypresses
  * and enables sample tapping in the sampler task.
  * Waits for the reporting task and USB callbacks before capture starts.

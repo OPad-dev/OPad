@@ -92,6 +92,18 @@ fn format_status(resp: IpcResponse) -> String {
                     yes(cal.key2_calibrated)
                 );
             }
+            // Raw counts; firmware that predates the floors reports none
+            if cal.noise_floor_rest > 0 && cal.noise_floor_movement > 0 {
+                let _ = write!(
+                    out,
+                    "HE Noise Floors:  {} at rest, {} of movement",
+                    cal.noise_floor_rest, cal.noise_floor_movement
+                );
+                if cal.neighbour_shake > 0 {
+                    let _ = write!(out, "; another key's press moves {}", cal.neighbour_shake);
+                }
+                let _ = writeln!(out, " (raw counts)");
+            }
             // Firmware that predates the health counters sends none
             if let Some(h) = &cal.health {
                 let problems = h.problems();
@@ -348,6 +360,35 @@ mod tests {
         assert!(out.contains("Game Keys:        K1 + K2\n"), "{out}");
         // Key 3 is not a game key by default, so its presses stay out
         assert!(out.contains("Total Presses:    141\n"), "{out}");
+        // Firmware that predates the noise floors reports none
+        assert!(!out.contains("HE Noise Floors"), "{out}");
+    }
+
+    #[test]
+    fn status_prints_the_noise_floors_the_pad_reports() {
+        let with = |shake| {
+            let mut reply = status(true);
+            if let IpcResponse::Status { he_calibration, .. } = &mut reply {
+                let cal = he_calibration.as_mut().unwrap();
+                cal.noise_floor_rest = 52;
+                cal.noise_floor_movement = 12;
+                cal.neighbour_shake = shake;
+            }
+            format_status(reply)
+        };
+        let out = with(48);
+        assert!(
+            out.contains(
+                "HE Noise Floors:  52 at rest, 12 of movement; another key's press moves 48 (raw counts)\n"
+            ),
+            "{out}"
+        );
+        // Firmware that predates the shake
+        let out = with(0);
+        assert!(
+            out.contains("HE Noise Floors:  52 at rest, 12 of movement (raw counts)\n"),
+            "{out}"
+        );
     }
 
     #[test]

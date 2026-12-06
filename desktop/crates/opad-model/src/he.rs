@@ -173,6 +173,52 @@ pub fn he_min_actuation(s: &HeKeyConfig, rest: u32, full: u32, rules: HeRules) -
     Some(lo)
 }
 
+/// What the pad makes of a movement setting: a rapid trigger sensitivity or
+/// the release distance (`he_movement`)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeMovement {
+    /// The movement the pad uses, as a share of the calibrated span
+    pub used: f32,
+    /// The setting maps below the sensor's noise: the pad uses its movement
+    /// floor instead
+    pub raised: bool,
+    /// What the pad uses is less than a hard press on another key can move
+    /// this key's readings (`HeCalibrationStatus.neighbour_shake`): that
+    /// press can release or press this key under rapid trigger. The share of
+    /// the span from which it cannot.
+    pub shaken: Option<f32>,
+}
+
+/// How the pad uses a movement setting of `pct` (0.1 % units) on a key, as
+/// `he_params_build` does (firmware/main/input/he_params.c). `None` without a
+/// usable calibration.
+pub fn he_movement(
+    pct: u32,
+    allow_below_noise_floor: bool,
+    rest: u32,
+    full: u32,
+    cal: &HeCalibrationStatus,
+) -> Option<HeMovement> {
+    if full <= rest {
+        return None;
+    }
+    let span = (full - rest) as i64;
+    let asked = (span * pct.min(HE_PCT_FULL) as i64 + 500) / HE_PCT_FULL as i64;
+    let floor = match cal.rules() {
+        HeRules::Legacy => pad_contract::HE_LEGACY_NOISE_FLOOR as i64,
+        _ if allow_below_noise_floor => 1,
+        HeRules::Floors(_, m) | HeRules::ActuationKept(_, m) => m as i64,
+    };
+    let used = asked.max(floor);
+    let shake = cal.neighbour_shake as i64;
+    let share = |c: i64| c as f32 / span as f32;
+    Some(HeMovement {
+        used: share(used),
+        raised: used > asked,
+        shaken: (used < shake).then(|| share(shake)),
+    })
+}
+
 impl HeKeyConfig {
     /// On the wire 0 means "keep current" for every setting except the
     /// bottom dead zone, so a 0 would silently not apply: those must be
@@ -247,6 +293,11 @@ pub struct HeCalibrationStatus {
     /// shortens what does not fit under it; false from firmware predating it
     #[serde(default)]
     pub actuation_kept: bool,
+    /// Raw counts a hard press on another key can move a key's readings for
+    /// a few milliseconds. No floor: the app warns about rapid trigger
+    /// sensitivities below it. 0 from firmware predating it.
+    #[serde(default)]
+    pub neighbour_shake: u32,
 }
 
 impl HeCalibrationStatus {
@@ -639,6 +690,83 @@ mod tests {
         assert_eq!(cal.rules(), HeRules::Floors(32, 32));
         cal.actuation_kept = true;
         assert_eq!(cal.rules(), HeRules::ActuationKept(32, 32));
+        // The two floors differ on firmware that measured them apart
+        cal.noise_floor_rest = 52;
+        cal.noise_floor_movement = 12;
+        assert_eq!(cal.rules(), HeRules::ActuationKept(52, 12));
+        assert_eq!(cal.neighbour_shake, 0);
+    }
+
+    #[test]
+    fn he_movement_says_what_the_pad_uses_and_what_a_neighbour_can_shake() {
+        // The floors and the shake the firmware reports (HE_NOISE_LIMITS and
+        // HE_NEIGHBOUR_SHAKE in he_backend.c), on a 700-count key
+        let cal = HeCalibrationStatus {
+            noise_floor_rest: 52,
+            noise_floor_movement: 12,
+            actuation_kept: true,
+            neighbour_shake: 48,
+            ..Default::default()
+        };
+        let at = |pct, allow| he_movement(pct, allow, 2200, 2900, &cal).unwrap();
+        let counts = |m: HeMovement| (m.used * 700.0).round() as i64;
+        // 1 % is 7 counts: under the sensor's noise, the pad uses 12
+        let m = at(10, false);
+        assert_eq!(counts(m), 12);
+        assert!(m.raised);
+        assert_eq!(m.shaken.map(|s| (s * 700.0).round() as i64), Some(48));
+        // 2 % is 14 counts: used as set, and a neighbour can still shake it
+        let m = at(20, false);
+        assert_eq!(counts(m), 14);
+        assert!(!m.raised && m.shaken.is_some());
+        // 7 % is 49 counts: clear of both
+        let m = at(70, false);
+        assert_eq!(counts(m), 49);
+        assert!(!m.raised && m.shaken.is_none());
+        // The opt-out: as set down to one count
+        let m = at(10, true);
+        assert_eq!(counts(m), 7);
+        assert!(!m.raised && m.shaken.is_some());
+        assert!(he_movement(10, false, 2900, 2900, &cal).is_none());
+
+        // Firmware predating the shake: its 32-count floor, and no warning
+        let old = HeCalibrationStatus {
+            noise_floor_rest: 32,
+            noise_floor_movement: 32,
+            actuation_kept: true,
+            ..Default::default()
+        };
+        let m = he_movement(20, false, 2200, 2900, &old).unwrap();
+        assert_eq!(counts(m), 32);
+        assert!(m.raised && m.shaken.is_none());
+        // Firmware predating the floors: 32 counts, the opt-out unknown to it
+        let m = he_movement(20, true, 2200, 2900, &HeCalibrationStatus::default()).unwrap();
+        assert_eq!(counts(m), 32);
+        assert!(m.raised && m.shaken.is_none());
+    }
+
+    #[test]
+    fn he_effective_matches_the_floors_this_firmware_reports() {
+        // rest 52, movement 12 (test_he_rt.c, the same vectors)
+        let kept = HeRules::ActuationKept(52, 12);
+        let at = |c: HeKeyConfig| he_effective(&c, 2200, 2900, kept).unwrap();
+        // 1 %: the press point is the two floors added, 64 counts, as before
+        let e = at(he(10, 10, 10, HeRtMode::Off, false));
+        assert_eq!(
+            ((e.press * 700.0).round(), (e.release * 700.0).round()),
+            (64.0, 52.0)
+        );
+        assert!(e.press_raised && !e.release_shortened);
+        assert_eq!(
+            he_min_actuation(&he(10, 250, 250, HeRtMode::Off, false), 2200, 2900, kept),
+            Some(91) // 64 counts of 700
+        );
+        // A 3 % release distance is used as set: 21 counts
+        let e = at(he(200, 30, 100, HeRtMode::Off, false));
+        assert_eq!(
+            ((e.press * 700.0).round(), (e.release * 700.0).round()),
+            (140.0, 119.0)
+        );
     }
 
     #[test]

@@ -370,4 +370,40 @@ gcc -Wall -Wextra -Werror -I "${FW_MAIN}" \
     || { echo "he_replay stats: wrong answer"; exit 1; }
 echo "  PASS: he_replay replays a capture through the engine"
 
+# A pad's own readings (Hall Effect V3, 2026-12-06, 0.2 s at 20 kHz): key 3
+# pressed hard and fast to the bottom, keys 1 and 2 untouched. Calibrated
+# rest/full: 2195/2862, 2197/2920, 2197/2903. The floors and the shake are
+# HE_NOISE_LIMITS and HE_NEIGHBOUR_SHAKE (input/he_backend.c).
+HARD="${HOST_TEST_DIR}/fixtures/he_v3_hard_press.hetrace"
+replay() { "${BIN_DIR}/he_replay" engine "${HARD}" "$@" | tail -n 1; }
+expect() {
+    local what="$1" want="$2"; shift 2
+    local got; got="$(replay "$@")"
+    [ "${got}" = "${want}" ] || { echo "he_replay ${what}: got '${got}', want '${want}'"; exit 1; }
+}
+# The hit shakes the untouched keys: key 2's readings reverse by 38 counts,
+# key 1's by 18. Rapid trigger inside its region is quiet from 39 and 19,
+# under the 48 the pad reports as what another key's press can move.
+"${BIN_DIR}/he_replay" still "${HARD}" 48 | tr '\n' ' ' \
+    | grep -q 'K1 .* clean 19 K2 .* clean 39 ' \
+    || { echo "he_replay still on a hard press: wrong answer"; exit 1; }
+# At rest the shake presses nothing, at the lowest settings the floors allow
+# (1 % everywhere: press 64 counts above rest, 12 of movement)
+for mode in plain rt cont; do
+    expect "untouched key 1 (${mode})" "downs 0 ups 0 ends up" 1 2195 2862 10 10 10 10 10 0 "${mode}" 12 52
+    expect "untouched key 2 (${mode})" "downs 0 ups 0 ends up" 2 2197 2920 10 10 10 10 10 0 "${mode}" 12 52
+done
+# ...and below the floors (a key's "allow below the noise floor") it does
+expect "untouched key 2 below the floors" "downs 2 ups 2 ends up" 2 2197 2920 10 10 10 10 10 0 cont 0 0
+# The key hit is one press without rapid trigger
+expect "the hit key, plain" "downs 1 ups 1 ends up" 3 2197 2903 10 10 10 10 10 0 plain 12 52
+# With it, the key bounces at the bottom: three presses at 12 counts of
+# movement, two at the 32 the floor was before, one from 10 % of the travel,
+# and one at any sensitivity once the bottom dead zone covers where it lands
+expect "the hit key, rapid trigger at 12 counts" "downs 3 ups 3 ends up" 3 2197 2903 10 10 10 10 10 0 rt 12 52
+expect "the hit key, rapid trigger at 32 counts" "downs 2 ups 2 ends up" 3 2197 2903 10 10 10 10 10 0 rt 32 32
+expect "the hit key, rapid trigger at 10 %" "downs 1 ups 1 ends up" 3 2197 2903 10 10 10 100 100 0 rt 12 52
+expect "the hit key, a 30 % bottom dead zone" "downs 1 ups 1 ends up" 3 2197 2903 10 10 10 10 10 300 rt 12 52
+echo "  PASS: a pad's hard press replays as measured"
+
 echo "=== All firmware host unit tests passed! ==="
