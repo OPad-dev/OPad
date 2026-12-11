@@ -110,7 +110,8 @@ AI: assisted
 | Recover a pad that does not show up as OPad | `opadctl recover firmware/build`, then replug it |
 
 `make check` runs `cargo fmt --check`, clippy with `-D warnings`, the workspace
-tests and `firmware/test/host/run_tests.sh`. CI additionally:
+tests, `cargo deny check` (install it with `cargo install cargo-deny`) and
+`firmware/test/host/run_tests.sh`. CI additionally:
 
 - builds and tests on Windows (the GUI is a separate job);
 - regenerates protobuf and fails on any diff;

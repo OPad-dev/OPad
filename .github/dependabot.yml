@@ -1,0 +1,20 @@
+# Weekly update PRs. A PR runs the full CI (ci.yml runs on pull requests);
+# merge it like any other change: rebase, then `make push`.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /desktop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Semver-compatible bumps in one PR; a major bump gets its own
+      minor-and-patch:
+        update-types: [minor, patch]

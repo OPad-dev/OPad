@@ -18,10 +18,11 @@ Ejecútalo antes de dar cualquier cambio por terminado. En el [Makefile](https:/
 1. `cargo fmt --all -- --check` sobre el workspace `desktop/`;
 2. `cargo clippy --all-targets -- -D warnings` (los avisos son errores);
 3. `cargo test` sobre todo el workspace (pruebas unitarias y de integración de cada crate, el daemon, la GUI y la CLI);
-4. [`firmware/test/host/run_tests.sh`](https://github.com/OPad-dev/OPad/blob/main/firmware/test/host/run_tests.sh), las pruebas de anfitrión del firmware;
-5. [`scripts/release/check_versions.py`](https://github.com/OPad-dev/OPad/blob/main/scripts/release/check_versions.py), que comprueba que coinciden las versiones de `desktop/Cargo.toml`, `firmware/CMakeLists.txt`, `.release-please-manifest.json` y `Cargo.lock`.
+4. `cargo deny --all-features check`, las reglas de avisos de seguridad, licencias, crates prohibidos y orígenes de [`desktop/deny.toml`](https://github.com/OPad-dev/OPad/blob/main/desktop/deny.toml) (necesita `cargo install cargo-deny`);
+5. [`firmware/test/host/run_tests.sh`](https://github.com/OPad-dev/OPad/blob/main/firmware/test/host/run_tests.sh), las pruebas de anfitrión del firmware;
+6. [`scripts/release/check_versions.py`](https://github.com/OPad-dev/OPad/blob/main/scripts/release/check_versions.py), que comprueba que coinciden las versiones de `desktop/Cargo.toml`, `firmware/CMakeLists.txt`, `.release-please-manifest.json` y `Cargo.lock`.
 
-No compila el firmware, no regenera el protobuf ni ejecuta las comprobaciones de licencias; eso lo hace CI (abajo).
+No compila el firmware, no regenera el protobuf, no ejecuta la comprobación REUSE ni genera los avisos de terceros; eso lo hace CI (abajo).
 
 ## Pruebas de anfitrión del firmware
 
