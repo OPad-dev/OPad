@@ -19,7 +19,7 @@ use crate::origin::{ApplyPolicy, InstallOrigin, PackageManager};
 use crate::verify::{sha256_bytes, verify_manifest_signature_with};
 use crate::version::is_newer;
 use crate::UpdateError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// The largest feed and signature the helper reads (a feed is a few KB)
 pub const MAX_FEED_BYTES: u64 = 1024 * 1024;
@@ -55,7 +55,7 @@ pub fn approve(
     pm: PackageManager,
     installed: &str,
     target: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     allow_test: bool,
 ) -> Result<Approved, UpdateError> {
     verify_manifest_signature_with(feed_bytes, signature, allow_test)?;
@@ -162,10 +162,8 @@ mod tests {
     const DEB: &[u8] = b"pretend .deb for the helper tests\n";
     const PKG: &[u8] = b"pretend .pkg.tar.zst for the helper tests\n";
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
-            .unwrap()
-            .into()
+    fn now() -> Timestamp {
+        "2026-12-01T00:00:00Z".parse().unwrap()
     }
 
     fn approve_deb(
@@ -251,9 +249,7 @@ mod tests {
 
     #[test]
     fn an_expired_feed_is_refused() {
-        let later: DateTime<Utc> = DateTime::parse_from_rfc3339("2027-06-01T00:00:00Z")
-            .unwrap()
-            .into();
+        let later: Timestamp = "2027-06-01T00:00:00Z".parse().unwrap();
         let err = approve(
             FEED,
             SIG,

@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use opad_model::result_anim::ResultAnimations;
 use opad_model::{
     CounterState, DeviceConfig, DeviceInfo, SwipeAction, DEFAULT_SWIPE_DOWN, DEFAULT_SWIPE_LEFT,
@@ -566,7 +566,7 @@ impl Storage {
         self.conn.execute(
             "INSERT INTO layouts (screen, json, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(screen) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
-            params![screen, json, Utc::now().to_rfc3339()],
+            params![screen, json, Timestamp::now().to_string()],
         )?;
         Ok(())
     }
@@ -813,7 +813,7 @@ impl Storage {
 
     pub fn touch_device_last_seen(&self, device_id: &str) -> Result<(), StorageError> {
         self.check_writes_allowed()?;
-        let now = Utc::now().to_rfc3339();
+        let now = Timestamp::now().to_string();
         self.conn.execute(
             "UPDATE device_state SET last_seen_at = ?1 WHERE device_id = ?2",
             params![now, device_id],
@@ -863,7 +863,7 @@ impl Storage {
         self.check_writes_allowed()?;
         // Before the write, so a failed one is read again and not guessed
         *self.counters_read.borrow_mut() = None;
-        let now = Utc::now().to_rfc3339();
+        let now = Timestamp::now().to_string();
         self.conn.execute(
             "INSERT INTO device_state (
                 device_id, board_profile, firmware_version, counter_generation,

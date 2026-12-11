@@ -8,7 +8,6 @@ pub use capabilities::Capabilities;
 use convert::{config_payload, fit_nanopb_string, handle_device_message, he_live_sample_from};
 
 use bytes::BytesMut;
-use chrono::{Datelike, Local, Timelike};
 use opad_layout::{Layout, Screen};
 use opad_model::board_test::BoardTestReport;
 use opad_model::ui_source::SourceValue;
@@ -840,16 +839,16 @@ impl DeviceManager {
     }
 
     pub async fn send_time_sync(&self) -> Result<(), DeviceError> {
-        let now = Local::now();
+        let now = jiff::ZonedDateTime::now();
         let msg = HostToDevice {
             sequence_number: self.next_seq(),
             payload: Some(host_to_device::Payload::TimeSync(proto::TimeSync {
                 year: now.year() as u32,
-                month: now.month(),
-                day: now.day(),
-                hour: now.hour(),
-                minute: now.minute(),
-                second: now.second(),
+                month: now.month() as u32,
+                day: now.day() as u32,
+                hour: now.hour() as u32,
+                minute: now.minute() as u32,
+                second: now.second() as u32,
             })),
         };
         self.send_msg(msg)

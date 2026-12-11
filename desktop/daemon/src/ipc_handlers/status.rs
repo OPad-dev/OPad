@@ -93,7 +93,7 @@ pub(super) fn set_tap_history_period(
     // in memory meanwhile
     let (history, saved) = match storage.lock().as_ref() {
         Some(s) => (
-            s.tap_history(days, chrono::Utc::now())
+            s.tap_history(days, jiff::Timestamp::now())
                 .map_err(|e| warn!("Cannot read the tap rate history: {}", e))
                 .ok(),
             s.set_tap_history_days(days).is_ok(),

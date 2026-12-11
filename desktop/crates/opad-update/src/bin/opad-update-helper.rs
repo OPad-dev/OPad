@@ -98,7 +98,7 @@ mod unix {
             pm,
             env!("CARGO_PKG_VERSION"),
             current_target(),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             opad_update::verify::test_key_switch_on(),
         ) {
             Ok(a) => a,

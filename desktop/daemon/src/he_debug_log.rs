@@ -74,7 +74,7 @@ impl HeDebugLog {
         }
         let line = format!(
             "{} {:<5} {:<8} {}\n",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+            jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S%.3f"),
             level,
             tag,
             message

@@ -20,7 +20,7 @@
 //! because a disk was full would make the safety net the failure. Every error
 //! here is logged and swallowed.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use opad_model::{paths, DeviceInfo, JsonBackup};
 use opad_storage::Storage;
 use opad_update::download::write_atomic;
@@ -118,7 +118,7 @@ pub fn write(backup: &JsonBackup, dir: &Path) -> std::io::Result<PathBuf> {
 ///
 /// Returns the timestamp recorded in the backup on success, so the daemon can
 /// surface it in `Status` without re-reading the directory.
-pub fn write_and_log(backup: &JsonBackup) -> Option<DateTime<Utc>> {
+pub fn write_and_log(backup: &JsonBackup) -> Option<Timestamp> {
     let dir = match backup_dir() {
         Ok(d) => d,
         Err(e) => {
@@ -181,7 +181,7 @@ pub fn prune(dir: &Path, keep: usize) {
 ///
 /// Called once at startup so `opadctl status` reports a real last-backup
 /// time across a daemon restart rather than "never".
-pub fn newest(dir: &Path) -> Option<DateTime<Utc>> {
+pub fn newest(dir: &Path) -> Option<Timestamp> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
@@ -199,19 +199,22 @@ fn is_ours(path: &Path) -> bool {
         .is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(SUFFIX))
 }
 
-fn file_name_for(at: DateTime<Utc>) -> String {
-    format!("{PREFIX}{}{SUFFIX}", at.format("%Y%m%dT%H%M%SZ"))
+fn file_name_for(at: Timestamp) -> String {
+    format!("{PREFIX}{}{SUFFIX}", at.strftime("%Y%m%dT%H%M%SZ"))
 }
 
-fn parse_stamp(name: &str) -> Option<DateTime<Utc>> {
+fn parse_stamp(name: &str) -> Option<Timestamp> {
     let stamp = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
-    let naive = chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%dT%H%M%SZ").ok()?;
-    Some(naive.and_utc())
+    let civil = jiff::civil::DateTime::strptime("%Y%m%dT%H%M%SZ", stamp).ok()?;
+    civil
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .ok()
+        .map(|z| z.timestamp())
 }
 
 /// RFC 3339, matching every other timestamp on the IPC surface
-pub fn format_stamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+pub fn format_stamp(at: Timestamp) -> String {
+    format!("{at:.0}")
 }
 
 #[cfg(test)]
@@ -240,7 +243,7 @@ mod tests {
             },
             &DeviceConfig::default(),
         );
-        b.exported_at = DateTime::from_timestamp(1_780_000_000 + secs, 0).unwrap();
+        b.exported_at = Timestamp::from_second(1_780_000_000 + secs).unwrap();
         b
     }
 

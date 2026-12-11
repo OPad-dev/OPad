@@ -19,8 +19,9 @@ pub(super) fn get_update_status(updates: Option<&UpdateService>) -> IpcResponse 
         app: status.app,
         tosu: status.tosu,
         last_check: status.last_check.map(|t| {
-            chrono::DateTime::<chrono::Utc>::from(t)
-                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            jiff::Timestamp::try_from(t)
+                .map(|t| format!("{t:.0}"))
+                .unwrap_or_default()
         }),
         last_error: status.last_error,
         restart_required: status.restart_required,

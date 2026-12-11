@@ -23,14 +23,14 @@ const NEW_ISSUE: &str = "https://github.com/OPad-dev/OPad/issues/new?template=bu
 
 /// A `.zip` holding `files` (name, bytes), deflated. No zip64: a report is
 /// tens of megabytes at most.
-pub fn zip(files: &[(&str, &[u8])], modified: chrono::NaiveDateTime) -> Vec<u8> {
-    use chrono::{Datelike, Timelike};
+pub fn zip(files: &[(&str, &[u8])], modified: jiff::civil::DateTime) -> Vec<u8> {
     // MS-DOS date and time, which is what the format stores
-    let time =
-        ((modified.hour() << 11) | (modified.minute() << 5) | (modified.second() / 2)) as u16;
+    let time = (((modified.hour() as u32) << 11)
+        | ((modified.minute() as u32) << 5)
+        | (modified.second() as u32 / 2)) as u16;
     let date = ((modified.year().clamp(1980, 2107) as u32 - 1980) << 9
-        | (modified.month() << 5)
-        | modified.day()) as u16;
+        | ((modified.month() as u32) << 5)
+        | modified.day() as u32) as u16;
 
     let mut out = Vec::new();
     let mut directory = Vec::new();
@@ -240,7 +240,7 @@ pub fn archive(report_json: &str, summary: &Summary, debug_log: Option<&[u8]>) -
     if let Some(log) = debug_log {
         files.push(("he-debug.log", log));
     }
-    zip(&files, chrono::Local::now().naive_local())
+    zip(&files, jiff::ZonedDateTime::now().datetime())
 }
 
 #[cfg(test)]
@@ -293,11 +293,8 @@ mod tests {
         files
     }
 
-    fn when() -> chrono::NaiveDateTime {
-        chrono::NaiveDate::from_ymd_opt(2026, 12, 2)
-            .unwrap()
-            .and_hms_opt(22, 30, 14)
-            .unwrap()
+    fn when() -> jiff::civil::DateTime {
+        jiff::civil::date(2026, 12, 2).at(22, 30, 14, 0)
     }
 
     #[test]

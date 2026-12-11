@@ -189,11 +189,12 @@ fn updates(app: &App) -> Element<'_, Message> {
     } else {
         u.last_check
             .as_deref()
-            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .and_then(|t| t.parse::<jiff::Timestamp>().ok())
             .map(|t| {
                 format!(
                     "Last checked {}",
-                    t.with_timezone(&chrono::Local).format("%-d %b, %H:%M")
+                    t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                        .strftime("%-d %b, %H:%M")
                 )
             })
             .unwrap_or_else(|| "Not checked yet".to_string())

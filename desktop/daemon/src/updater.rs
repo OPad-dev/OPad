@@ -304,7 +304,7 @@ impl UpdateResult {
             to: to.to_string(),
             ok,
             message: message.into(),
-            at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            at: format!("{:.0}", jiff::Timestamp::now()),
         }
     }
 
@@ -316,10 +316,12 @@ impl UpdateResult {
             other => other,
         };
         // In the user's time zone: "22 Nov, 17:27"
-        let at = chrono::DateTime::parse_from_rfc3339(&self.at)
+        let at = &self
+            .at
+            .parse::<jiff::Timestamp>()
             .map(|t| {
-                t.with_timezone(&chrono::Local)
-                    .format("%-d %b, %H:%M")
+                t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%-d %b, %H:%M")
                     .to_string()
             })
             .unwrap_or_else(|_| self.at.clone());
@@ -534,8 +536,7 @@ pub fn spawn_update_worker(
             // A feed held since an earlier check may have expired meanwhile:
             // a server answering 304 for ever must not keep it usable
             if let Some(expired) = manifest.as_ref().and_then(|m| {
-                opad_update::manifest::check_feed(m, &m.channel, SystemTime::now().into(), None)
-                    .err()
+                opad_update::manifest::check_feed(m, &m.channel, jiff::Timestamp::now(), None).err()
             }) {
                 warn!("Dropping the update feed held in memory: {}", expired);
                 manifest = None;

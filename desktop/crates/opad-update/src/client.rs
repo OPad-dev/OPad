@@ -96,7 +96,13 @@ impl UpdateClient {
         let result = match self.fetch_manifest_inner(etag.as_deref()).await {
             Ok(Some((feed, etag))) => {
                 let seen = schedule.serials.get(&self.channel).copied();
-                check_feed(&feed, &self.channel, now.into(), seen).map(|()| Some((feed, etag)))
+                check_feed(
+                    &feed,
+                    &self.channel,
+                    jiff::Timestamp::try_from(now).unwrap_or(jiff::Timestamp::MAX),
+                    seen,
+                )
+                .map(|()| Some((feed, etag)))
             }
             other => other,
         };
@@ -217,7 +223,12 @@ pub fn reload_manifest(
         return Err(UpdateError::NoPublicKey);
     }
     let feed = verified_manifest(bytes, signature)?;
-    check_feed(&feed, channel, now.into(), highest_serial_seen)?;
+    check_feed(
+        &feed,
+        channel,
+        jiff::Timestamp::try_from(now).unwrap_or(jiff::Timestamp::MAX),
+        highest_serial_seen,
+    )?;
     Ok(feed)
 }
 

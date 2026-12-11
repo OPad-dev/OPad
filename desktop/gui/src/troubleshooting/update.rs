@@ -223,7 +223,7 @@ pub(super) async fn save_diagnostic_dialog(
 ) -> Result<String, String> {
     let filename = format!(
         "opad-report-{}.zip",
-        chrono::Local::now().format("%Y%m%d-%H%M%S")
+        jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S")
     );
     let file = rfd::AsyncFileDialog::new()
         .set_file_name(filename)

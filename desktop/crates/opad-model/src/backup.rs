@@ -1,6 +1,6 @@
 //! The portable JSON backup of a pad's settings and counters
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{
@@ -17,7 +17,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JsonBackup {
     pub format_version: u32,
-    pub exported_at: DateTime<Utc>,
+    pub exported_at: Timestamp,
     pub device: JsonBackupDevice,
     pub stats: JsonBackupStats,
     pub config: JsonBackupConfig,
@@ -122,7 +122,7 @@ impl JsonBackup {
         let three = info.key_count >= 3;
         Self {
             format_version: 1,
-            exported_at: Utc::now(),
+            exported_at: Timestamp::now(),
             device: JsonBackupDevice {
                 device_id: info.device_id.clone(),
                 board_profile: info.board_profile.clone(),
@@ -196,7 +196,7 @@ impl JsonBackup {
         {
             return Err("lifetime_key3 exceeds maximum integer size".to_string());
         }
-        if self.exported_at > chrono::Utc::now() + chrono::Duration::days(1) {
+        if self.exported_at > jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24) {
             return Err("Backup timestamp is in the future".to_string());
         }
         for (name, he) in [
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn test_future_timestamp_rejected() {
         let mut b = valid_backup();
-        b.exported_at = chrono::Utc::now() + chrono::Duration::days(2);
+        b.exported_at = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(2 * 24);
         assert!(b.validate().is_err());
     }
 

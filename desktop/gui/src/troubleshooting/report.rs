@@ -4,7 +4,7 @@
 use super::*;
 
 pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String {
-    let now = chrono::Local::now().to_rfc3339();
+    let now = local_rfc3339(jiff::Timestamp::now());
     let info = app.device_info.as_ref();
 
     let logs: Vec<serde_json::Value> = app
@@ -15,7 +15,7 @@ pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String 
         .rev()
         .map(|l| {
             serde_json::json!({
-                "time": l.ts.to_rfc3339(),
+                "time": local_rfc3339(l.ts),
                 "level": format!("{:?}", l.level),
                 "source": format!("{:?}", l.source),
                 "target": l.target,
@@ -116,4 +116,11 @@ pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String 
     });
 
     serde_json::to_string_pretty(&bundle).unwrap_or_else(|e| format!("{{\"error\": \"{}\"}}", e))
+}
+
+/// RFC 3339 in the PC's own time zone, as the logs are shown
+fn local_rfc3339(t: jiff::Timestamp) -> String {
+    t.to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%Y-%m-%dT%H:%M:%S%.f%:z")
+        .to_string()
 }

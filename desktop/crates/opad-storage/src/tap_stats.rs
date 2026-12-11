@@ -4,7 +4,7 @@
 //! how long the player tapped, not by how many attempts there were.
 
 use crate::{Storage, StorageError};
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use opad_model::tap_rate::{
     validate_history_days, AttemptStats, ChannelHistory, ChannelStats, TapHistory,
     DEFAULT_HISTORY_DAYS,
@@ -132,8 +132,8 @@ impl Storage {
                 let b = &a.beatmap;
                 let (k1, k2, all) = (&a.k1, &a.k2, &a.combined);
                 insert.execute(params![
-                    a.started_at.timestamp_millis(),
-                    ended_at.timestamp_millis(),
+                    a.started_at.as_millisecond(),
+                    ended_at.as_millisecond(),
                     duration,
                     b.beatmap_id,
                     b.checksum,
@@ -173,12 +173,12 @@ impl Storage {
     pub fn tap_history(
         &self,
         period_days: u32,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<TapHistory, StorageError> {
         let since = if period_days == 0 {
             i64::MIN
         } else {
-            (now - Duration::days(i64::from(period_days))).timestamp_millis()
+            (now - SignedDuration::from_hours(24 * i64::from(period_days))).as_millisecond()
         };
         let mut history = TapHistory {
             period_days,
@@ -244,7 +244,7 @@ impl Storage {
                     song_peak_ppm
              FROM tap_attempts ORDER BY started_at DESC, id DESC LIMIT ?1",
         )?;
-        let millis = |ms: i64| Utc.timestamp_millis_opt(ms).single().unwrap_or_default();
+        let millis = |ms: i64| Timestamp::from_millisecond(ms).unwrap_or_default();
         let rows = stmt.query_map(params![limit as i64], |row| {
             let channel = |base: usize| -> rusqlite::Result<ChannelStats> {
                 Ok(ChannelStats {
@@ -304,12 +304,7 @@ mod tests {
 
     /// An attempt with `intervals` valid intervals of `interval_ms` on every
     /// channel, and the given peak
-    fn attempt(
-        started_at: DateTime<Utc>,
-        intervals: u32,
-        interval_ms: f64,
-        peak: f64,
-    ) -> AttemptStats {
+    fn attempt(started_at: Timestamp, intervals: u32, interval_ms: f64, peak: f64) -> AttemptStats {
         let channel = ChannelStats {
             current_ppm: None,
             average_ppm: Some(60_000.0 / interval_ms),
@@ -320,7 +315,7 @@ mod tests {
         };
         AttemptStats {
             started_at,
-            ended_at: Some(started_at + Duration::seconds(10)),
+            ended_at: Some(started_at + SignedDuration::from_secs(10)),
             beatmap: BeatmapRef {
                 title: "Map".into(),
                 checksum: Some("abc".into()),
@@ -341,10 +336,10 @@ mod tests {
     #[test]
     fn history_is_weighted_by_tapping_time() {
         let storage = Storage::open_in_memory().unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
         // A short attempt at 300 PPM and a long one at 150 PPM
-        let short = attempt(now - Duration::hours(1), 10, 200.0, 310.0);
-        let long = attempt(now - Duration::hours(2), 1000, 400.0, 170.0);
+        let short = attempt(now - SignedDuration::from_hours(1), 10, 200.0, 310.0);
+        let long = attempt(now - SignedDuration::from_hours(2), 1000, 400.0, 170.0);
         assert_eq!(storage.save_tap_attempts(&[short, long]).unwrap(), 2);
 
         let h = storage.tap_history(30, now).unwrap();
@@ -365,11 +360,11 @@ mod tests {
     #[test]
     fn periods_select_by_start_time() {
         let storage = Storage::open_in_memory().unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let ages = [1, 10, 60, 400];
         let attempts: Vec<_> = ages
             .iter()
-            .map(|d| attempt(now - Duration::days(*d), 10, 300.0, 200.0))
+            .map(|d| attempt(now - SignedDuration::from_hours(24 * *d), 10, 300.0, 200.0))
             .collect();
         storage.save_tap_attempts(&attempts).unwrap();
         let count = |days| storage.tap_history(days, now).unwrap().attempts;
@@ -382,7 +377,7 @@ mod tests {
     #[test]
     fn empty_history_has_no_rates() {
         let storage = Storage::open_in_memory().unwrap();
-        let h = storage.tap_history(30, Utc::now()).unwrap();
+        let h = storage.tap_history(30, Timestamp::now()).unwrap();
         assert_eq!(h.attempts, 0);
         assert_eq!(h.combined, ChannelHistory::default());
         assert_eq!(h.period_days, 30);
@@ -391,26 +386,29 @@ mod tests {
     #[test]
     fn unfinished_attempts_and_blocked_writes_are_not_saved() {
         let storage = Storage::open_in_memory().unwrap();
-        let mut live = attempt(Utc::now(), 10, 300.0, 200.0);
+        let mut live = attempt(Timestamp::now(), 10, 300.0, 200.0);
         live.ended_at = None;
         assert_eq!(storage.save_tap_attempts(&[live]).unwrap(), 0);
 
         storage.set_writes_allowed(false);
-        let done = attempt(Utc::now(), 10, 300.0, 200.0);
+        let done = attempt(Timestamp::now(), 10, 300.0, 200.0);
         assert!(matches!(
             storage.save_tap_attempts(std::slice::from_ref(&done)),
             Err(StorageError::WritesBlocked)
         ));
         assert!(storage.set_tap_history_days(7).is_err());
         storage.set_writes_allowed(true);
-        assert_eq!(storage.tap_history(0, Utc::now()).unwrap().attempts, 0);
+        assert_eq!(
+            storage.tap_history(0, Timestamp::now()).unwrap().attempts,
+            0
+        );
     }
 
     #[test]
     fn attempts_round_trip() {
         let storage = Storage::open_in_memory().unwrap();
         let a = attempt(
-            Utc.timestamp_millis_opt(1_790_000_000_123).unwrap(),
+            Timestamp::from_millisecond(1_790_000_000_123).unwrap(),
             10,
             300.0,
             205.0,

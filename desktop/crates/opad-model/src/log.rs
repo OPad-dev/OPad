@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ impl std::fmt::Display for LogLevel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {
     pub seq: u64,
-    pub ts: DateTime<Local>,
+    pub ts: Timestamp,
     pub source: LogSource,
     pub level: LogLevel,
     pub target: String,
@@ -67,7 +67,7 @@ impl LogEntry {
     ) -> Self {
         Self {
             seq,
-            ts: Local::now(),
+            ts: Timestamp::now(),
             source,
             level,
             target: target.into(),
@@ -79,7 +79,9 @@ impl LogEntry {
     pub fn format_line(&self) -> String {
         format!(
             "{} {:<7} {:<5} {}",
-            self.ts.format("%H:%M:%S"),
+            self.ts
+                .to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%H:%M:%S"),
             self.source,
             self.level,
             self.message
@@ -90,6 +92,20 @@ impl LogEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A daemon from before jiff sent chrono's local time with an offset
+    #[test]
+    fn an_entry_with_a_local_offset_reads_as_the_same_instant() {
+        let old = r#"{"seq":1,"ts":"2026-12-11T10:00:00.123456789+01:00","source":"HOST","level":"INFO","target":"t","message":"m"}"#;
+        let entry: LogEntry = serde_json::from_str(old).unwrap();
+        assert_eq!(entry.ts, "2026-12-11T09:00:00.123456789Z".parse().unwrap());
+        // And what this one sends, chrono reads (RFC 3339 with an offset)
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(
+            json.contains(r#""ts":"2026-12-11T09:00:00.123456789Z""#),
+            "{json}"
+        );
+    }
 
     #[test]
     fn test_log_source_padding() {

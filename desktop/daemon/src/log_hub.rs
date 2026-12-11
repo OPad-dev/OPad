@@ -69,7 +69,7 @@ impl LogHub {
         let entry = LogEntry::new(seq, source, level, target, capped(message.into()));
         // Oldest first, so the expired ones are at the front: no scan of
         // every entry for each line
-        let cutoff = entry.ts - chrono::Duration::hours(24);
+        let cutoff = entry.ts - jiff::SignedDuration::from_hours(24);
         while inner.entries.front().is_some_and(|e| e.ts < cutoff) {
             inner.entries.pop_front();
         }

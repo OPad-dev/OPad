@@ -19,7 +19,7 @@ opad-ui-preview = { path = "../crates/opad-ui-preview" }
 tokio.workspace = true
 tracing.workspace = true
 serde_json.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 # The report archive (report.rs); already in the tree through png
 flate2 = "1"
 opad-model = { path = "../crates/opad-model" }

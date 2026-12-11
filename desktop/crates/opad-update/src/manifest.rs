@@ -18,7 +18,7 @@
 //! and `expires` (a feed frozen in the past). [`check_feed`] enforces them.
 
 use crate::UpdateError;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -137,7 +137,7 @@ fn is_zero(n: &u32) -> bool {
 pub fn check_feed(
     feed: &ReleaseManifest,
     channel: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
     highest_serial_seen: Option<u64>,
 ) -> Result<(), UpdateError> {
     if feed.channel != channel {
@@ -150,7 +150,8 @@ pub fn check_feed(
         .expires
         .as_deref()
         .ok_or_else(|| UpdateError::Feed("the feed has no expiry date".to_string()))?;
-    let expires = DateTime::parse_from_rfc3339(expires)
+    let expires = expires
+        .parse::<Timestamp>()
         .map_err(|e| UpdateError::Feed(format!("unreadable expiry date {expires:?}: {e}")))?;
     if now > expires {
         return Err(UpdateError::Feed(format!(
@@ -297,10 +298,8 @@ mod tests {
         }
     }
 
-    fn at(rfc3339: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(rfc3339)
-            .unwrap()
-            .with_timezone(&Utc)
+    fn at(rfc3339: &str) -> Timestamp {
+        rfc3339.parse().unwrap()
     }
 
     #[test]

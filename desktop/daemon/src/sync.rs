@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 use parking_lot::Mutex;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -523,7 +523,7 @@ pub async fn perform_sync<D: DeviceLink>(
 
     // Step 4: Success path
     let _ = device.send_time_sync().await;
-    let now_str = Utc::now().to_rfc3339();
+    let now_str = Timestamp::now().to_string();
 
     {
         if let Some(s) = storage.lock().as_ref() {

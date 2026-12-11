@@ -117,7 +117,7 @@ fn format_tap_stats(s: &TapStatsSnapshot) -> String {
                 let _ = writeln!(out, "Map:      {line}");
             }
             if let Some(end) = a.ended_at {
-                let _ = writeln!(out, "Ended:    {}", end.format("%Y-%m-%d %H:%M UTC"));
+                let _ = writeln!(out, "Ended:    {}", end.strftime("%Y-%m-%d %H:%M UTC"));
             }
             if a.replay {
                 let _ = writeln!(out, "Replay:   shown only, not saved to the history");

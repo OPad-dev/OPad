@@ -454,7 +454,7 @@ impl RuntimeController {
             last_periodic_sync: now,
             last_periodic_time_sync: now,
             last_synced_counters: None,
-            play_id: chrono::Utc::now().timestamp() as u32,
+            play_id: jiff::Timestamp::now().as_second() as u32,
             last_live_ms: None,
             data_sync: DataSync::default(),
             known_devices: known,
@@ -1348,7 +1348,7 @@ pub fn refresh_tap_history(
         let Some(s) = guard.as_ref() else {
             return;
         };
-        match s.tap_history(days, chrono::Utc::now()) {
+        match s.tap_history(days, jiff::Timestamp::now()) {
             Ok(h) => h,
             Err(e) => {
                 warn!("Cannot read the tap rate history: {}", e);

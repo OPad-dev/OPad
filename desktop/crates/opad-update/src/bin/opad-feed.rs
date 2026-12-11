@@ -336,7 +336,7 @@ fn github(args: &[String]) -> Result<(), String> {
     let text = std::fs::read_to_string(releases_path)
         .map_err(|e| format!("reading {releases_path}: {e}"))?;
     let releases = parse_releases(&text)?;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
 
     // Both feeds are checked before either is written
     let feeds = [STABLE, BETA]
@@ -359,7 +359,7 @@ fn build_github_feed(
     sums_dir: Option<&Path>,
     policy: &Policy,
     channel: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     expires_days: i64,
 ) -> Result<ReleaseManifest, String> {
     // The newest eligible release of each track
@@ -583,7 +583,7 @@ fn local(args: &[String]) -> Result<(), String> {
         ));
     }
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for channel in [STABLE, BETA] {
         write_feed(&out_dir, &feed(channel, now, days, components.clone()))?;
     }
@@ -623,7 +623,7 @@ fn verify(args: &[String]) -> Result<(), String> {
             feed.schema
         ));
     }
-    check_feed(&feed, channel, chrono::Utc::now(), None)
+    check_feed(&feed, channel, jiff::Timestamp::now(), None)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     println!("{}: signature and contents OK", path.display());
     Ok(())
@@ -633,20 +633,21 @@ fn verify(args: &[String]) -> Result<(), String> {
 
 fn feed(
     channel: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     expires_days: i64,
     components: BTreeMap<String, Component>,
 ) -> ReleaseManifest {
-    let rfc3339 =
-        |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let rfc3339 = |t: jiff::Timestamp| format!("{t:.0}");
     ReleaseManifest {
         schema: SUPPORTED_SCHEMA,
         channel: channel.to_string(),
         // Seconds since the epoch: grows with every publish without any state
         // to keep between runs
-        serial: now.timestamp().max(0) as u64,
+        serial: now.as_second().max(0) as u64,
         generated: rfc3339(now),
-        expires: Some(rfc3339(now + chrono::Duration::days(expires_days))),
+        expires: Some(rfc3339(
+            now + jiff::SignedDuration::from_hours(24 * expires_days),
+        )),
         components,
         signed: None,
     }
@@ -848,10 +849,8 @@ mod tests {
         ]
     }
 
-    fn now() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-11-01T00:00:00Z")
-            .unwrap()
-            .into()
+    fn now() -> jiff::Timestamp {
+        "2026-11-01T00:00:00Z".parse().unwrap()
     }
 
     #[test]
@@ -928,9 +927,15 @@ mod tests {
         let feed =
             build_github_feed(&releases(), None, &Policy::default(), STABLE, now(), 30).unwrap();
         assert_eq!(feed.schema, SUPPORTED_SCHEMA);
-        assert_eq!(feed.serial, now().timestamp() as u64);
+        assert_eq!(feed.serial, now().as_second() as u64);
         check_feed(&feed, STABLE, now(), Some(feed.serial)).unwrap();
-        assert!(check_feed(&feed, STABLE, now() + chrono::Duration::days(31), None).is_err());
+        assert!(check_feed(
+            &feed,
+            STABLE,
+            now() + jiff::SignedDuration::from_hours(31 * 24),
+            None
+        )
+        .is_err());
     }
 
     #[test]
@@ -994,7 +999,7 @@ mod tests {
     fn a_hash_that_changed_for_a_published_tag_is_refused() {
         let previous =
             build_github_feed(&releases(), None, &Policy::default(), STABLE, now(), 30).unwrap();
-        let later = now() + chrono::Duration::days(7);
+        let later = now() + jiff::SignedDuration::from_hours(7 * 24);
 
         // The same releases a week later: nothing changed, so it passes
         let same =

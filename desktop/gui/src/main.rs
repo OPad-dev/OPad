@@ -201,7 +201,7 @@ pub struct App {
     local_log_seq: u64,
     /// Entries at or before this instant are hidden by Clear. A time, not a
     /// seq, because the daemon's and the GUI's entries are numbered apart.
-    log_cleared_at: Option<chrono::DateTime<chrono::Local>>,
+    log_cleared_at: Option<jiff::Timestamp>,
     pub log_filter_level: Option<LogLevel>,
     pub log_filter_source: Option<LogSource>,
     pub log_auto_scroll: bool,

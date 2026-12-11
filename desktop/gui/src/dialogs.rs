@@ -161,7 +161,10 @@ pub(crate) fn firmware_failure(result: Result<IpcResponse, String>) -> (String, 
 }
 
 pub(crate) async fn export_backup_dialog(backup: JsonBackup) -> Result<String, String> {
-    let filename = format!("opad-backup-{}.json", chrono::Local::now().format("%Y%m%d"));
+    let filename = format!(
+        "opad-backup-{}.json",
+        jiff::ZonedDateTime::now().strftime("%Y%m%d")
+    );
     let file = rfd::AsyncFileDialog::new()
         .set_file_name(filename)
         .add_filter("JSON Backup", &["json"])

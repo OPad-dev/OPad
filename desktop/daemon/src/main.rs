@@ -129,7 +129,7 @@ async fn main() -> Result<()> {
             Ok(days) => tap.period_days = days,
             Err(e) => warn!("Cannot read the tap rate history period: {}", e),
         }
-        match s.tap_history(tap.period_days, chrono::Utc::now()) {
+        match s.tap_history(tap.period_days, jiff::Timestamp::now()) {
             Ok(history) => tap.history = Some(history),
             Err(e) => warn!("Cannot read the tap rate history: {}", e),
         }
@@ -302,7 +302,7 @@ async fn main() -> Result<()> {
             // 4. A background sync finished
             Some(res) = sync_done_rx.recv() => {
                 event_opt = Some(RuntimeEvent::SyncCompleted(
-                    res.map(|counters| (counters, chrono::Utc::now().to_rfc3339())),
+                    res.map(|counters| (counters, jiff::Timestamp::now().to_string())),
                 ));
             }
 

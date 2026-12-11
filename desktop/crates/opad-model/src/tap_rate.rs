@@ -44,7 +44,7 @@
 //! tapping: a short burst at its real speed.)
 
 use crate::ui_source::{self as src, SourceValue};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -175,9 +175,9 @@ impl SongRate {
 /// One attempt: live while it is being played, final once it ended
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AttemptStats {
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// None while the attempt is still being played
-    pub ended_at: Option<DateTime<Utc>>,
+    pub ended_at: Option<Timestamp>,
     pub beatmap: BeatmapRef,
     pub k1: ChannelStats,
     pub k2: ChannelStats,
@@ -201,7 +201,7 @@ impl AttemptStats {
 
     pub fn duration_ms(&self) -> Option<i64> {
         self.ended_at
-            .map(|end| (end - self.started_at).num_milliseconds().max(0))
+            .map(|end| (end.duration_since(self.started_at).as_millis() as i64).max(0))
     }
 
     /// Worth keeping in the history: enough presses to say anything
@@ -429,7 +429,7 @@ fn window_interval_ms(window: &VecDeque<f64>) -> Option<f64> {
 #[derive(Debug, Clone)]
 pub struct AttemptTracker {
     origin: Instant,
-    started_at: DateTime<Utc>,
+    started_at: Timestamp,
     beatmap: BeatmapRef,
     k1: ChannelTracker,
     k2: ChannelTracker,
@@ -445,7 +445,7 @@ pub struct AttemptTracker {
 }
 
 impl AttemptTracker {
-    pub fn new(beatmap: BeatmapRef, origin: Instant, started_at: DateTime<Utc>) -> Self {
+    pub fn new(beatmap: BeatmapRef, origin: Instant, started_at: Timestamp) -> Self {
         Self {
             origin,
             started_at,
@@ -582,7 +582,7 @@ impl AttemptTracker {
 
     /// The final record, with an end time. Nobody is tapping any more, so
     /// the live rate is 0.
-    pub fn finish(&self, ended_at: DateTime<Utc>) -> AttemptStats {
+    pub fn finish(&self, ended_at: Timestamp) -> AttemptStats {
         let mut stats = self.snapshot();
         stats.ended_at = Some(ended_at);
         for c in [&mut stats.k1, &mut stats.k2, &mut stats.combined] {
@@ -690,7 +690,7 @@ mod tests {
     #[test]
     fn single_tapping_every_300_ms_is_200_ppm() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         for i in 0..20u64 {
             a.presses(1, 0, origin + Duration::from_millis(300 * i));
         }
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn alternating_is_not_doubled() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         for i in 0..20u64 {
             let at = origin + Duration::from_millis(300 * i);
             if i % 2 == 0 {
@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn keys_are_measured_independently() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         // K1 every 200 ms, K2 every 400 ms, offset so they never coincide
         for i in 0..30u64 {
             a.presses(1, 0, origin + Duration::from_millis(200 * i));
@@ -766,7 +766,7 @@ mod tests {
         // Both keys mashed: K1 and K2 20 ms apart, a pair every 115 ms, so
         // 2 presses per 115 ms: 1043 PPM. Dropping the 20 ms gaps read 522.
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         for i in 0..60u64 {
             a.presses(1, 0, origin + Duration::from_millis(115 * i));
             a.presses(0, 1, origin + Duration::from_millis(115 * i + 20));
@@ -836,7 +836,7 @@ mod tests {
     #[test]
     fn simultaneous_presses_all_count() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         a.presses(1, 1, origin);
         a.presses(1, 1, origin + Duration::from_millis(300));
         let s = a.snapshot();
@@ -851,11 +851,11 @@ mod tests {
     #[test]
     fn finished_attempts_read_zero_now() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         for i in 0..20u64 {
             a.presses(1, 0, origin + Duration::from_millis(300 * i));
         }
-        let f = a.finish(Utc::now());
+        let f = a.finish(Timestamp::now());
         assert_eq!(f.combined.current_ppm, Some(0.0));
         assert!(f.ended_at.is_some());
         assert!(f.is_recordable());
@@ -873,7 +873,7 @@ mod tests {
     #[test]
     fn the_song_rate_counts_breaks_but_not_the_intro() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         // A press during the intro does not count towards the song rate
         a.song_clock(clock(2000.0, 1.0), origin);
         a.presses(1, 0, origin);
@@ -894,7 +894,7 @@ mod tests {
     #[test]
     fn the_song_rate_is_in_real_time_and_stops_at_the_last_note() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         // DT: 30 s of song are 20 s of real time
         a.song_clock(clock(10_000.0, 1.5), origin);
         a.presses(40, 0, origin);
@@ -911,7 +911,7 @@ mod tests {
     #[test]
     fn the_song_rate_reads_zero_until_there_is_enough_song() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         a.song_clock(clock(10_100.0, 1.0), origin);
         a.presses(1, 0, origin);
         assert_eq!(a.snapshot().song.ppm(), None);
@@ -933,7 +933,7 @@ mod tests {
     #[test]
     fn the_song_peak_is_the_best_ten_seconds_not_one_burst() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         // A 0.5 s burst at 1200 PPM right at the start, then 300 PPM
         play_song(&mut a, origin, 0.0, 50.0, 10);
         play_song(&mut a, origin, 500.0, 200.0, 50);
@@ -954,7 +954,7 @@ mod tests {
     fn peak_is_the_fastest_burst_of_an_easy_song() {
         // 300 PPM all song long, with one 8-press burst at 720 PPM in the middle
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         play_song(&mut a, origin, 0.0, 200.0, 50);
         play_song(&mut a, origin, 10_000.0, 1000.0 / 12.0, 8);
         play_song(
@@ -1029,7 +1029,7 @@ mod tests {
     #[test]
     fn huge_key_counts_do_not_overflow() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         a.presses(u32::MAX, u32::MAX, origin);
     }
 
@@ -1067,7 +1067,7 @@ mod tests {
     #[test]
     fn there_is_no_song_peak_before_ten_seconds_of_song() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         play_song(&mut a, origin, 0.0, 100.0, 90);
         assert_eq!(a.snapshot().song.peak_ppm, None);
         assert!(attempt_ui_values(Some(&a.snapshot()))
@@ -1079,7 +1079,7 @@ mod tests {
     #[test]
     fn the_song_rate_waits_five_seconds_before_it_shows() {
         let origin = Instant::now();
-        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Utc::now());
+        let mut a = AttemptTracker::new(BeatmapRef::default(), origin, Timestamp::now());
         play_song(&mut a, origin, 0.0, 100.0, 40);
         assert_eq!(a.snapshot().song.ppm(), None);
         play_song(&mut a, origin, 4_000.0, 100.0, 20);

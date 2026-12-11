@@ -214,7 +214,13 @@ fn attempt_card<'a>(
     } else {
         let ended = attempt
             .ended_at
-            .map(|t| format!("ENDED {}", t.with_timezone(&chrono::Local).format("%H:%M")))
+            .map(|t| {
+                format!(
+                    "ENDED {}",
+                    t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                        .strftime("%H:%M")
+                )
+            })
             .unwrap_or_else(|| "ENDED".into());
         ("Tap rate (KPM) · last attempt", ended, theme::MUTED)
     };

@@ -4,7 +4,7 @@
 use crate::*;
 
 /// What tells two log entries apart: the daemon numbers each run from 1
-pub(crate) type LogKey = (LogSource, u64, chrono::DateTime<chrono::Local>);
+pub(crate) type LogKey = (LogSource, u64, jiff::Timestamp);
 
 pub(crate) fn log_key(entry: &LogEntry) -> LogKey {
     (entry.source, entry.seq, entry.ts)
@@ -69,7 +69,7 @@ impl App {
     }
 
     pub(crate) fn prune_logs(&mut self) {
-        let cutoff = chrono::Local::now() - chrono::Duration::hours(24);
+        let cutoff = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24);
         let before = self.logs.len();
         self.logs.retain(|e| e.ts >= cutoff);
         if self.logs.len() > 5000 {
@@ -119,7 +119,7 @@ impl App {
                 self.log_filter_source = src;
             }
             Message::ClearLogs => {
-                self.log_cleared_at = Some(chrono::Local::now());
+                self.log_cleared_at = Some(jiff::Timestamp::now());
             }
             Message::CopyLogs => {
                 let text = self.formatted_visible_logs().join("\n");
@@ -154,11 +154,14 @@ mod tests {
     /// Daemon entries numbered `seqs`, logged at `at` minutes past the hour
     /// before the tests started
     fn logged(seqs: std::ops::RangeInclusive<u64>, at: i64) -> Vec<LogEntry> {
-        static BASE: std::sync::LazyLock<chrono::DateTime<chrono::Local>> =
-            std::sync::LazyLock::new(|| chrono::Local::now() - chrono::Duration::hours(1));
+        static BASE: std::sync::LazyLock<jiff::Timestamp> = std::sync::LazyLock::new(|| {
+            jiff::Timestamp::now() - jiff::SignedDuration::from_hours(1)
+        });
         let base = *BASE;
         seqs.map(|seq| LogEntry {
-            ts: base + chrono::Duration::minutes(at) + chrono::Duration::milliseconds(seq as i64),
+            ts: base
+                + jiff::SignedDuration::from_mins(at)
+                + jiff::SignedDuration::from_millis(seq as i64),
             ..entry(seq)
         })
         .collect()

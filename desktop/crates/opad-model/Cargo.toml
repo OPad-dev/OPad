@@ -9,7 +9,7 @@ authors.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 dirs.workspace = true
 thiserror.workspace = true
 # `opadctl monitor --level/--source` parse straight into these types

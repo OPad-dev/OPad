@@ -329,10 +329,11 @@ fn when(stamp: Option<&str>) -> String {
     let Some(stamp) = stamp else {
         return "Never".to_string();
     };
-    chrono::DateTime::parse_from_rfc3339(stamp)
+    stamp
+        .parse::<jiff::Timestamp>()
         .map(|t| {
-            t.with_timezone(&chrono::Local)
-                .format("%-d %b %Y, %H:%M")
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%-d %b %Y, %H:%M")
                 .to_string()
         })
         .unwrap_or_else(|_| stamp.to_string())

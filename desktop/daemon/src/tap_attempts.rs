@@ -277,7 +277,7 @@ impl TapAttempts {
         self.finish(shown);
         self.press_source = PressSource::Undecided;
         self.tosu_pending.clear();
-        self.attempt = Some(AttemptTracker::new(beatmap, now, chrono::Utc::now()));
+        self.attempt = Some(AttemptTracker::new(beatmap, now, jiff::Timestamp::now()));
         self.publish(shown);
     }
 
@@ -312,7 +312,7 @@ impl TapAttempts {
         let Some(tracker) = self.attempt.take() else {
             return;
         };
-        let stats = tracker.finish(chrono::Utc::now());
+        let stats = tracker.finish(jiff::Timestamp::now());
         shown
             .data_sync
             .ingest(tap_rate::attempt_ui_values(Some(&stats)));
@@ -413,8 +413,8 @@ mod tests {
     }
 
     fn ended(presses: u32) -> AttemptStats {
-        let mut stats = AttemptTracker::new(beatmap(), Instant::now(), chrono::Utc::now())
-            .finish(chrono::Utc::now());
+        let mut stats = AttemptTracker::new(beatmap(), Instant::now(), jiff::Timestamp::now())
+            .finish(jiff::Timestamp::now());
         stats.combined.presses = presses;
         stats
     }
