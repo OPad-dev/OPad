@@ -1,0 +1,220 @@
+name: tosu watch
+
+# Weekly: is there a tosu release newer than the pin (TOSU_VERSION in the
+# Makefile)? If there is, check that every field OPad reads is still in its
+# v2 types (scripts/tosu_fields.py), build it as release-tosu.yml does, check
+# the binary starts and serves its API, and open a PR that bumps the pin.
+#
+# The PR is the proposal, not the release (AGENTS.md §5, pinned versions):
+# merging it (rebase, `make push`) and running "Release tosu" publishes it to
+# beta; the acceptance run with osu! on the mini PC promotes it to stable
+# (docs/launch-checklist.md, item 2).
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+# Read-only by default: the build runs third-party code, so only the job
+# that opens the PR gets a write token, and it runs none (X1-01)
+permissions:
+  contents: read
+
+concurrency:
+  group: tosu-watch
+  cancel-in-progress: false
+
+jobs:
+  newer:
+    name: Newer upstream release?
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      pinned: ${{ steps.v.outputs.pinned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare with the pin
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pinned="$(sed -n 's/^TOSU_VERSION ?= //p' Makefile)"
+          latest="$(gh api repos/tosuapp/tosu/releases/latest --jq .tag_name)"
+          [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected upstream tag: $latest" >&2; exit 1; }
+          newest="$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)"
+          if [ "$latest" = "$pinned" ] || [ "$newest" = "$pinned" ]; then
+            echo "tosu $pinned is the newest release" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$(gh pr list --head "tosu/$latest" --state all --json number --jq length)" != "0" ]; then
+            echo "A PR for tosu $latest already exists" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "tosu $latest is newer than the pin, $pinned" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Fields, build and start
+    needs: newer
+    if: needs.newer.outputs.tag != ''
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ needs.newer.outputs.tag }}
+      PINNED: ${{ needs.newer.outputs.pinned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Clone the new tosu
+        run: |
+          repo="$(sed -n 's/^TOSU_REPO ?= //p' Makefile)"
+          git clone --depth 1 --branch "$TAG" "$repo" build/tosu-src
+          echo "COMMIT=$(git -C build/tosu-src rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Every field OPad reads is still there
+        run: |
+          {
+            echo '### Fields OPad reads'
+            echo '```'
+            python3 scripts/tosu_fields.py build/tosu-src 2>&1 | tee /dev/stderr
+            echo '```'
+          } > fields.md
+          cat fields.md >> "$GITHUB_STEP_SUMMARY"
+          grep -q ' 0 missing' fields.md
+
+      - name: What changed in the v2 types
+        run: |
+          repo="$(sed -n 's/^TOSU_REPO ?= //p' Makefile)"
+          git clone -q --depth 1 --branch "$PINNED" "$repo" build/tosu-old
+          {
+            echo "### \`packages/tosu/src/api/types/v2.ts\`, $PINNED → $TAG"
+            echo '```diff'
+            diff -u build/tosu-old/packages/tosu/src/api/types/v2.ts \
+              build/tosu-src/packages/tosu/src/api/types/v2.ts || true
+            echo '```'
+          } > types.md
+          rm -rf build/tosu-old
+          cat types.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential binutils
+
+      # The same tools as release-tosu.yml
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.13.0
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Build tosu
+        run: |
+          node_pin="$(sed -n 's/^TOSU_NODE_VERSION ?= //p' Makefile)"
+          if ! make tosu TOSU_VERSION="$TAG" TOSU_COMMIT="$COMMIT"; then
+            # The only failure a new lockfile is expected to cause: pkg
+            # embeds another Node than the pin, so take the one it embeds
+            embedded="$(grep -aoE 'node-v[0-9]+\.[0-9]+\.[0-9]+\.' build/tosu-src/packages/tosu/dist/tosu | head -1 | sed 's/^node-//; s/\.$//')"
+            [ -n "$embedded" ] && [ "$embedded" != "$node_pin" ] || exit 1
+            echo "tosu $TAG embeds Node $embedded (the pin is $node_pin)"
+            node_pin="$embedded"
+            make tosu TOSU_VERSION="$TAG" TOSU_COMMIT="$COMMIT" TOSU_NODE_VERSION="$node_pin"
+          fi
+          echo "NODE=$node_pin" >> "$GITHUB_ENV"
+
+      - name: Assert glibc <= 2.28
+        run: scripts/release/assert_glibc.sh 2.28 build/tosu/tosu build/tosu-src/packages/tosu/dist/*.node
+
+      - name: It starts and serves its API
+        run: |
+          mkdir -p run && cd run
+          ../build/tosu/tosu > tosu.log 2>&1 &
+          pid=$!
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:24050/json/v2 || true)"
+            [ "$code" != "000" ] && break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          echo "--- tosu log"; cat tosu.log
+          [ "$code" != "000" ] || { echo "tosu $TAG did not answer on :24050 within 30 s" >&2; exit 1; }
+          echo "tosu $TAG answered HTTP $code on /json/v2 without osu! running" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The pin bump
+        run: |
+          sed -i "s/^TOSU_VERSION ?= .*/TOSU_VERSION ?= $TAG/; s/^TOSU_COMMIT ?= .*/TOSU_COMMIT ?= $COMMIT/; s/^TOSU_NODE_VERSION ?= .*/TOSU_NODE_VERSION ?= $NODE/" Makefile
+          printf '%s\n' "${TAG#v}" > licenses/tosu/VERSION
+          make tosu-notices TOSU_VERSION="$TAG" TOSU_NODE_VERSION="$NODE"
+          git diff -- Makefile licenses/tosu > bump.patch
+          git diff --stat -- Makefile licenses/tosu
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tosu-bump
+          path: |
+            bump.patch
+            fields.md
+            types.md
+
+  pr:
+    name: Open the bump PR
+    needs: [newer, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      TAG: ${{ needs.newer.outputs.tag }}
+      PINNED: ${{ needs.newer.outputs.pinned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tosu-bump
+
+      - name: Branch, commit, PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="tosu/$TAG"
+          git switch -c "$branch"
+          git apply bump.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -a -m "build(tosu): $PINNED -> $TAG" \
+            -m "Opened by tosu-watch.yml: every field OPad reads is in its v2 types, it builds and it starts." \
+            -m "Compatibility: no protocol change."
+          git push -q origin "$branch"
+          {
+            echo "tosu-watch found **tosu $TAG** (pinned: $PINNED). It builds, starts, and keeps every field OPad reads."
+            echo
+            cat fields.md
+            echo
+            cat types.md
+            echo
+            echo '### Still naming the old version'
+            echo 'Docs and tests that mention it, to update in this branch where they describe the pin:'
+            echo '```'
+            git grep -n -F "${PINNED#v}" -- ':!docs/history' ':!desktop/Cargo.lock' | head -40 || true
+            echo '```'
+            echo
+            echo '### Before merging'
+            echo '- CI does not start on a PR opened by a workflow: run **CI** on this branch by hand (Actions → CI → Run workflow).'
+            echo '- Rebase it onto `main` and merge with `make push` (the lab gate).'
+            echo '- Then **Release tosu** (revision 1) publishes it to beta, and the acceptance run on the mini PC (osu! stable and lazer, the test replay) promotes it.'
+          } > body.md
+          gh pr create --base main --head "$branch" --title "build(tosu): $PINNED -> $TAG" --body-file body.md

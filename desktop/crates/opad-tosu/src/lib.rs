@@ -224,8 +224,8 @@ fn normalize_endpoint(endpoint: &str) -> String {
 /// Tolerant on purpose, against a tosu newer or older than the pinned
 /// v4.26.2: a missing field becomes `Clear` (or the default), unknown ones are
 /// ignored, and only a frame without `/state/number` is refused. The JSON
-/// pointers below are everything OPad reads from tosu, so a tosu bump checks
-/// each of them still exists.
+/// pointers below are everything OPad reads from tosu; `scripts/tosu_fields.py`
+/// checks each of them against a new tosu's types (`tosu-watch.yml`).
 pub fn parse_tosu_v2_json(json_str: &str) -> Option<GameplayTelemetry> {
     let root: serde_json::Value = serde_json::from_str(json_str).ok()?;
     // Reject payloads that are not v2 state frames
