@@ -37,6 +37,12 @@ store, and that migrates (`OPAD-<MAC>`, `opad*` NVS namespaces); checked
 frames (0.12); feed at `updates.opad.dev`, overridable by forks; SECURITY.md,
 issue templates; V3 hardware and case docs; printing guide.
 
+**State on 2026-12-11:** app `v1.0.0-rc.13` and firmware `1.0.0-rc.6` are
+published and installed on the owner's PC and pad; the app finds the pad on
+the new PID; key latency max 36 µs over 752 samples after the HID resync fix
+(firmware rc.6). HE rapid trigger down to 12 counts is merged (`78389e9`),
+not yet in a firmware release.
+
 1. [x] **Pages custom domain** `updates.opad.dev`, HTTPS enforced (2026-11-21;
    the Pages URL redirects to it).
 2. [ ] **tosu, watched:** a weekly job that builds a new upstream tosu, checks it
@@ -47,6 +53,11 @@ issue templates; V3 hardware and case docs; printing guide.
    go menu → playing → results with the right data; passing promotes it to
    stable. *Waits for the acceptance half: the mini PC on Windows 11, osu!, a
    replay.*
+   Weekly half done 2026-12-11: `tosu-watch.yml` checks every field
+   `opad-tosu` reads against the new tosu's v2 types
+   (`scripts/tosu_fields.py`), builds it, checks it starts, and opens the
+   bump PR; publishing stays by hand. Not run on GitHub yet. Upstream is at
+   v4.26.3, which keeps every field (checked locally).
 3. [ ] **`make hil`:** the pad suite (board test, flash, rollback, recover,
    latency, old/new app × firmware, soak) against one pad picked by serial,
    with a report; a daemon option to ignore that serial so the owner's daemon
@@ -65,13 +76,16 @@ issue templates; V3 hardware and case docs; printing guide.
    feed only deploys when it passes (first full pass: v1.0.0-rc.5).
 6. [ ] **`make release-local` and `make feed-local` on Linux** (release spec
    §18.3), and an end-to-end update from a local feed for each package type.
-7. [ ] **First release candidate.** Done 2026-11-21: `tosu-v4.26.2-r1`,
+7. [x] **First release candidate.** Done 2026-11-21: `tosu-v4.26.2-r1`,
    `firmware-v1.0.0-rc.1` and app `v1.0.0-rc.3` are pre-releases, and
    `https://updates.opad.dev/beta.json` lists all three (`opad-feed verify`
    OK). The app's rc.1 and rc.2 builds failed and stay unpublished drafts
    (tosu updating itself, notices fetch, the package test's quoting). Left:
    install each artifact and update to it from the feed (needs an older
-   build installed, so it waits for the next rc).
+   build installed, so it waits for the next rc). Done since: the lab
+   upgrades every VM from the previous release through the feed on each app
+   release (rc.5 to rc.13), and the owner's pad took firmware rc.3 to rc.6
+   from the feed.
 8. [ ] **The not-run rows of §16 in `docs/testing-checklist.md`:** layouts and
    HE calibration across the upgrade (ID-02), a rollback (ID-03), Windows
    (ID-04, CRC-01/02), the 8-hour soak (CRC-03).
@@ -79,21 +93,26 @@ issue templates; V3 hardware and case docs; printing guide.
    Espressif; app, udev and flasher follow. Tested on Linux 2026-11-25 (owner's
    HE pad, Arch): `opadctl flash` from `4001` firmware, `opadctl recover` with a
    replug, the installed rc.6 daemon finding the pad, and the new udev rule
-   giving the user an ACL on the tty and the keyboard. Left: Windows, and drop
-   `4001` from `70-opad.rules` once no rc pad still runs older firmware.
+   giving the user an ACL on the tty and the keyboard. Left: Windows (owner,
+   in progress), and drop `4001` from `70-opad.rules` once no rc pad still
+   runs older firmware.
 10. [ ] **Signing** (0.8, release spec §19): build-time trusted key override
     for forks, the `release` environment, the rotation release, SignPath wired
-    and tested, then `1.0.0`. *Waits: the owner's keys and SignPath.*
+    and tested, then `1.0.0`. *Waits: SignPath.* Done: the `release`
+    environment, the real feed key (trusted since rc.6), SignPath wired in
+    `release-app.yml` behind `SIGNING_ENABLED`.
 11. [ ] **Docs a buyer follows:** README install per OS with the real download
     URLs, quick start, update, recovery and troubleshooting, each checked
     against a release; Discord link in the app, README and issue templates
-    (*waits: the invite*).
-12. [ ] **Compliance paperwork drafts** (kept outside the repository): technical
-    file, risk analysis, Declaration of Conformity, safety and GPSR texts in
-    English and Spanish, labels. *Waits: Waveshare's answer.*
-13. [ ] **Repository hygiene:** Dependabot for Actions and Cargo, branch
-    protection on `main`, `cargo deny check` in `make check`, `chrono` → `jiff`
-    (0.16).
+    (*waits: the invite; owner, in progress*).
+12. [ ] **Compliance:** tracked in the owner's private plan, outside the
+    repository.
+13. [x] **Repository hygiene** (2026-12-11): Dependabot for Actions and Cargo
+    (`.github/dependabot.yml`), a ruleset on `main` refusing force-pushes and
+    deletion (no required checks: CI does not run on pushes, the lab gate
+    does), `cargo deny check` in `make check`, `chrono` → `jiff` (0.16).
+14. [ ] **App icon:** the `.desktop` files use `Icon=input-keyboard` and the
+    Windows installer has no icon. *Waits: the final logo.*
 
 ## 0. Found broken during this review (fix first)
 
@@ -107,7 +126,7 @@ Each of these was checked on 2026-11-20 against GitHub or the code.
 | 0.4 | P0 | **Release Please cannot open its release PRs**, so no release can start. | Run 44802343510: "GitHub Actions is not permitted to create or approve pull requests". `actions/permissions/workflow` → `can_approve_pull_request_reviews: false`. | Settings → Actions → General → Workflow permissions: *Read and write* and *Allow GitHub Actions to create and approve pull requests* (`docs/specs/release-and-updates.md` §18.1). **Done** 2026-11-21: allowed at the organisation and the repository; release PRs #9 (firmware) and #10 (app) open. They also showed that release-please never bumped `Cargo.lock`; the `lockfile` job in `release-please.yml` does it now (`d2689f8`). |
 | 0.5 | P0 | **The update feed has never been deployed.** The weekly *Update feed* job fails at *Deploy to GitHub Pages* every week. | Run 43900948560: `Failed to create deployment (status: 404) … Ensure GitHub Pages has been enabled`. `gh api repos/OPad-dev/OPad/pages` → 404. The app reads `https://opad-dev.github.io/OPad/updates/` (`desktop/crates/opad-update/src/client.rs:21`), so every install would see a 404. | Settings → Pages → Source: *GitHub Actions*. Re-run *Update feed* and check `…/updates/beta.json` loads. **Pages on** 2026-11-21 and the feed deploys. The app now reads `https://updates.opad.dev/` (`DEFAULT_FEED_BASE`; forks set `OPAD_FEED_BASE`). **Open, owner:** register `opad.dev`, add the DNS record `updates CNAME opad-dev.github.io`, then the custom domain is set on Pages. |
 | 0.6 | P0 | **Nothing has ever been released.** `gh release list` is empty. `release-app.yml`, `release-firmware.yml` and `release-tosu.yml` have never run; `make release-local` and `make feed-local` were written on Windows and never run (§18.3 of the release spec). The last local packages in `dist/` still carry the old names (September). | `gh release list`, `ls dist/`. | §2 below, in order. **Open.** Decided: pre-releases `1.0.0-rc.N` on the beta channel to test the updater, then `1.0.0` for app and firmware on launch day. |
-| 0.7 | P0 | **The firmware sends users to a domain that does not exist.** The HE lock screen shows `https://opad.dev/download`. | `firmware/main/ui/he_cal_ui.h:22`; `opad.dev` has no DNS record (2026-11-20). | Register the domain and make `/download` work (redirect to the GitHub release or the website) before the first HE unit ships, or change the URL. **Open**, owner: registering `opad.dev`; `/download` must follow the latest release by itself. |
+| 0.7 | P0 | **The firmware sends users to a domain that does not exist.** The HE lock screen shows `https://opad.dev/download`. | `firmware/main/ui/he_cal_ui.h:22`; `opad.dev` has no DNS record (2026-11-20). | Register the domain and make `/download` work (redirect to the GitHub release or the website) before the first HE unit ships, or change the URL. **Open**, owner: registering `opad.dev`; `/download` must follow the latest release by itself. 2026-12-11: `opad.dev` is live (landing page) and `/download` still answers 404; the owner will point it at the GitHub releases. |
 | 0.8 | P0 | **The app trusts only the committed test key.** Both halves of it are public. | `TRUSTED_KEYS = &[TEST_KEY]` in `desktop/crates/opad-update/src/verify.rs:36`; `gh variable list` and `gh secret list` are empty, so `SIGNING_ENABLED` is off and every release is a pre-release on the beta feed. | Release spec §19 end to end: `release` environment, minisign feed key, GPG repo key, SignPath, `SIGNING_ENABLED=true`, the rotation release that trusts both keys, then the first stable release. **Open.** Decided: SignPath Foundation for Windows; no apt/dnf repositories, so no GPG key; forks must build and update without the official keys. |
 | 0.9 | P1 | The USB product ID is not OPad's own. | `firmware/main/usb/usb_descriptors.c:37-38` uses Espressif's VID `0x303A` with PID `0x4001`, the PID esp_tinyusb assigns by default to a CDC device. `packaging/linux/udev/70-opad.rules` gives any `303a:4001` device `uaccess`, and the daemon will try to talk to it. | Ask Espressif for a PID (free for products on their chips, via the `espressif/usb-pids` repository) and move to it **with** compatibility: the app, udev rules and flasher accept both PIDs for as long as old firmware exists. Ask before changing it: it is a USB-visible change. **Done in code** 2026-11-25: Espressif granted `303a:8415` (espressif/usb-pids#491). The owner chose to switch during the release candidates without the two-step rollout: the firmware sends `0x8415`; the app finds the pad by its strings, so any PID works; `70-opad.rules` keeps `4001` so rc pads on older firmware can still be updated on Linux. Tested on Linux on the owner's HE pad (flash, recover, old daemon, udev ACL); Windows not yet. |
 | 0.10 | P1 | Hardware docs contradict the bench. | `hardware/pcb/V3/README.md` says every V3 board is "Not ordered, not built" and "No firmware supports them yet"; `docs/history/2026-11-20-v3-modules-handoff.md` has V3 boards on the bench and their firmware merged. `hardware/3d/README.md` lists only V1 and V1.1 cases. | Update both READMEs to what was built and what was not. **Done** (`911c2c1`). |
@@ -117,7 +136,7 @@ Each of these was checked on 2026-11-20 against GitHub or the code.
 | 0.14 | P2 | Repository hygiene for a sold product. | No `SECURITY.md`, `CONTRIBUTING.md`, issue templates or `CHANGELOG.md` (release-please creates the last on its first PR). | Add `SECURITY.md` (where to report, response time) and issue templates (bug, pad info from `opadctl status`). **Done** (`911c2c1`): `SECURITY.md` with GitHub private reporting (enabled), issue templates sending help to Discord. |
 
 | 0.15 | P1 | What pads and PCs store still says osupad. | NVS namespaces `osupad`, `osupad_cfg`, `osupad_cal`, `osupad_cal3`, `osupad_ui` (`counters.c`, `device_config.c`, `he_cal.c`, `ui_store.c`); USB serial and device ID `OSUPAD-<MAC>` (`usb_descriptors.c`, `protocol_tx.c`, `DEVICE_ID_PREFIX` in `opad-device`), which the app keys counters and ownership on. | **Done** 2026-11-21: namespaces copied to `opad*` at boot (old ones kept for rollbacks), serial and ID `OPAD-<MAC>`, the app maps `OSUPAD-` to the same pad. Tested on the owner's MX V3 pad (`docs/testing-checklist.md` §16). The PID is 0.9. |
-| 0.16 | P2 | `chrono` is unmaintained (RUSTSEC-2026-0543). | Used in 21 files for timestamps. | Move to `jiff`; ignored in `desktop/deny.toml` until then. |
+| 0.16 | P2 | `chrono` is unmaintained (RUSTSEC-2026-0543). | Used in 21 files for timestamps. | Move to `jiff`; ignored in `desktop/deny.toml` until then. **Done** 2026-12-11: no `chrono` left, the ignore is gone. |
 
 ### 0.12: what is known
 
@@ -154,10 +173,10 @@ found and delivered.
 - **Support:** Discord first; GitHub issues for bugs that need a code change.
 - **Easter-egg GIF:** stays, with a notice that it is removed if its rights
   holder asks.
-- **Compliance (2026-11-21):** compliance testing is funded by the Kickstarter
-  and done before rewards ship. Sales are worldwide, so the radio on the
-  Waveshare board matters in every market (CE/RED, UKCA, FCC, ISED, TELEC,
-  RCM, KC). Waveshare is asked for its certificates first.
+- **Compliance:** in the owner's private plan.
+- **AUR (2026-12-11):** AUR registration is closed, so `opad-bin` is not
+  published there; Arch users install the `.pkg.tar.zst` from the GitHub
+  release, which the updater keeps current.
 - **Case:** PETG printed in-house for testers and early batches; MJF PA12
   quoted in batches for volumes (`hardware/3d/custom_case/V4/README.md`).
 - **Test machines:** the owner's mini PC becomes a bare-metal Windows 11 test
@@ -173,8 +192,8 @@ found and delivered.
 - [x] Every CI job green on `main` again (2026-11-21). Keep it so on the release commit: versions, Rust Linux, Rust Windows, Windows GUI, firmware host tests, protobuf drift, firmware build, licences.
 - [ ] The firmware CI artifact is byte-for-byte what `release-firmware.yml` would publish (same IDF image, same `sdkconfig.defaults`, no local `sdkconfig` drift).
 - [ ] No debug option is on in the release image: every `CONFIG_OPAD_TEST_*`, `BENCH_*`, `HE_DEBUG`, `UI_PERF_TEST`, `DEBUG_I2C_SCAN` is `n` in `firmware/build/config/sdkconfig.h` of the release build (`firmware/main/Kconfig.projbuild`).
-- [ ] Dependabot or Renovate is on for GitHub Actions and Cargo, so the next rustls advisory arrives as a PR rather than a red CI.
-- [ ] Branch protection on `main`: CI required, linear history, no force-push.
+- [x] Dependabot is on for GitHub Actions and Cargo, so the next rustls advisory arrives as a PR rather than a red CI (2026-12-11).
+- [x] Ruleset on `main`: no force-push, no deletion (2026-12-11). CI is not a required check: it does not run on pushes, the lab gate (`make push`) does.
 
 ## 2. Release pipeline, end to end (P0)
 
@@ -191,7 +210,7 @@ In this order (release spec §18.2–§18.3, §19):
 - [ ] Signing (§19): `release` environment with you as reviewer; minisign key; SignPath accepted and configured; `SIGNING_ENABLED=true`. (No GPG key: no apt/dnf repositories.)
 - [ ] Rotation release trusting the test key **and** the real key is out, and an install of it updates from a real-key feed.
 - [ ] First stable release: `prerelease: false`, `release-as: 1.0.0`; `stable.json` lists it; release immutability on; `gh attestation verify` passes on a downloaded file; the Windows installer shows a valid signature.
-- [ ] AUR `opad-bin` from the release run's `release-extras-<tag>` artifact (`aur_bin.sh`); `makepkg -si` on Arch; `.SRCINFO` matches.
+- [ ] ~~AUR `opad-bin`~~ (not published: AUR registration is closed) from the release run's `release-extras-<tag>` artifact (`aur_bin.sh`); `makepkg -si` on Arch; `.SRCINFO` matches.
 - [ ] Download page (0.7) links the current stable files and their SHA-256.
 
 ## 3. Pad: firmware and V3 hardware
@@ -315,7 +334,7 @@ afford to break, and a note of the result. Nothing here has been done yet
 
 Run §5.2 on each: Windows 10 22H2 (VM), Windows 11 (bare metal, standard user,
 SmartScreen on), Ubuntu 22.04 / 24.04 / 26.04, Debian 12 / 13, Fedora (current),
-all in VMs, Arch (bare metal, from the AUR), and the AppImage on one distro
+all in VMs, Arch (bare metal, the release's `.pkg.tar.zst`), and the AppImage on one distro
 without the package. GNOME and KDE, Wayland and X11. What can run without a
 person (install, uninstall, daemon start, `opadctl`, updates against a local
 feed) runs in CI; the pad-specific rows run on the hardware runner.
