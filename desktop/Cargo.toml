@@ -40,6 +40,6 @@ serialport = "4.6"
 thiserror = "1.0"
 anyhow = "1.0"
 jiff = { version = "1", features = ["serde"] }
-dirs = "5.0"
+dirs = "6.0"
 bytes = "1.7"
 iced = { version = "0.14", features = ["tokio", "advanced"] }
