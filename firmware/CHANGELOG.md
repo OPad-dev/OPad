@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-rc.7](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.6...firmware-v1.0.0-rc.7) (2026-12-14)
+
+
+### Features
+
+* **he:** rapid trigger goes down to the sensor's noise, 12 counts, and the app says what a hard press does below 48 ([78389e9](https://github.com/OPad-dev/OPad/commit/78389e9a48fa87c40ac45abdf16473a0f84b0610))
+
 ## [1.0.0-rc.6](https://github.com/OPad-dev/OPad/compare/firmware-v1.0.0-rc.5...firmware-v1.0.0-rc.6) (2026-12-06)
 
 
