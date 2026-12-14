@@ -29,7 +29,7 @@ uuid = { version = "1", features = ["v4"] }
 opad-device = { path = "../crates/opad-device" }
 opad-layout = { path = "../crates/opad-layout" }
 # No lock poisoning: one panicking task must not wedge every other lock user
-parking_lot = "0.12"
+parking_lot = "0.13"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # NetworkManager's Metered property: automatic downloads wait on a metered link
