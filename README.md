@@ -25,8 +25,7 @@
 ---
 
 OPad turns a **Waveshare ESP32-S3-Touch-LCD-2** and two switches into a
-competition-grade keypad for osu! and osu!lazer. It is a plain **1000 Hz USB
-HID keyboard**: plug it into any Linux or Windows 10/11 machine and it types,
+keypad for osu! and osu!lazer. It is a plain **1000 Hz USB HID keyboard**: plug it into any Linux or Windows 10/11 machine and it types,
 with no driver and no setup. The optional desktop app adds live gameplay stats
 on the pad's screen, a screen designer, lifetime key counters, Hall Effect
 calibration and one-click firmware updates.
@@ -40,7 +39,7 @@ calibration and one-click firmware updates.
 | 👆 **The touchscreen is a fourth button** | During a map a resting finger is Quick Retry. Outside a map, swipes change the volume or the track. |
 | 📊 **Live telemetry** | With [tosu](https://github.com/KotRikD/tosu), the pad shows PP, accuracy, combo and more, in layouts you design yourself. |
 | 🧲 **Mechanical or Hall Effect** | MX switches wired by hand, or the OPad V3 carrier with MX or Hall Effect modules, guided calibration and Rapid Trigger. |
-| 🛟 **Can't be bricked by an update** | Updates go to the other flash slot and roll back on their own if the pad doesn't come back. No BOOT or RESET buttons, ever. |
+| 🛟 **A failed update rolls back** | Updates go to the other flash slot, and the pad returns to the old version on its own if the new one doesn't come up as a USB device. No BOOT or RESET buttons, ever. |
 | 🔁 **App and pad update independently** | Any app version talks to any pad version; they negotiate. |
 | 🚫 **Every key comes from a finger** | No macros, auto-tap or host-injected keys. Not even as an option. |
 
@@ -137,9 +136,10 @@ OPad collects no personal data and has no telemetry or analytics. The desktop ap
 
 - **Update check**, once a day while the app's background service runs, and whenever you press *Check now*: it downloads the public release list from `https://updates.opad.dev/` (served by GitHub Pages). The request carries the app's version in its User-Agent (`opad/<version>`) and nothing about you or your pad. Turning off automatic updates in **Settings → Updates** stops installs, not this check.
 - **Downloads** of an update you accept (or of tosu, if its automatic updates are on), from GitHub Releases.
-- **tosu**, which the app runs, serves osu!'s game state on your own computer (`127.0.0.1`) and does not send it anywhere. When it starts, tosu asks GitHub whether a newer tosu exists; OPad turns its self-update off, so nothing is downloaded.
+- **tosu**, which the app runs, serves osu!'s game state on your own computer (`127.0.0.1`) and does not send it anywhere. When it starts, tosu asks GitHub whether a newer tosu exists; OPad turns its self-update off, so no new tosu is downloaded.
+- **osu!lazer's offsets**: for an osu!lazer version it does not know, tosu downloads a small file that says where that version keeps its data in memory, from `tosu.app` or its second host, `osuck.net`. If it cannot, OPad downloads it from tosu's GitHub repository or `tosu.app`. The requests carry at most the osu!, tosu and OPad versions, and nothing about you or your pad.
 
-GitHub, which hosts the update list and the downloads, sees your IP address as it does for any website; see [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). Everything the app stores (settings, statistics, backups) stays on your computer and your pad.
+GitHub, which hosts the update list and the downloads, and those two sites see your IP address as any website does; see [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). Everything the app stores (settings, statistics, backups) stays on your computer and your pad.
 
 ## Third-party software
 
