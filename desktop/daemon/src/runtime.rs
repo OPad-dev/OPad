@@ -59,6 +59,9 @@ pub struct DaemonState {
     pub last_sync_error: Option<String>,
     pub storage_error: Option<String>,
     pub tosu_connected: bool,
+    /// The osu!lazer version tosu has no offsets for, so it is connected and
+    /// reads nothing (`tosu_offsets`). `None` while it has them.
+    pub tosu_offsets_missing: Option<String>,
     /// osu! should get the pad's volume swipes: in front on Windows, running
     /// (osu!lazer) on Linux. See `osu_window`.
     pub osu_active: bool,
@@ -246,6 +249,8 @@ pub enum RuntimeEvent {
         received: Instant,
     },
     TosuConnectionChanged(bool),
+    /// tosu has no offsets for this osu!lazer version, or (`None`) has them
+    TosuOffsetsMissing(Option<String>),
     /// osu! became active or stopped being active (`osu_window`)
     OsuActiveChanged(bool),
     Tick(Instant),
@@ -418,6 +423,7 @@ impl RuntimeController {
             last_sync_error: None,
             storage_error,
             tosu_connected: false,
+            tosu_offsets_missing: None,
             osu_active: false,
             latency: None,
             pending_replacement: None,
@@ -1198,6 +1204,10 @@ impl RuntimeController {
                     });
                 }
                 self.last_host_status = now;
+            }
+
+            RuntimeEvent::TosuOffsetsMissing(version) => {
+                self.state.tosu_offsets_missing = version;
             }
 
             RuntimeEvent::OsuActiveChanged(active) => {

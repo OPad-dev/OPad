@@ -59,6 +59,7 @@ async fn test_sqlite_failure_isolation() {
         last_sync_error: None,
         storage_error: Some("Database permission denied".to_string()),
         tosu_connected: false,
+        tosu_offsets_missing: None,
         osu_active: false,
         latency: None,
         pending_replacement: None,

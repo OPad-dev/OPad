@@ -145,6 +145,7 @@ async fn test_zero_storage_writes_during_gameplay_and_cooldown() {
             last_sync_error: None,
             storage_error: None,
             tosu_connected: true,
+            tosu_offsets_missing: None,
             osu_active: false,
             latency: None,
             pending_replacement: None,

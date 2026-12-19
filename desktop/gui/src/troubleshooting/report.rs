@@ -32,6 +32,7 @@ pub fn generate_diagnostic_bundle(app: &App, diag: &DiagnosticsState) -> String 
         "daemon": {
             "online": app.link.online(),
             "tosu_connected": app.tosu_connected,
+            "tosu_offsets_missing": app.tosu_offsets_missing,
             "mode": format!("{:?}", app.mode),
             "counters_source": format!("{:?}", app.counters_source),
             "last_sync_time": app.last_sync_time,

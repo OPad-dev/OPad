@@ -737,7 +737,9 @@ impl DiagnosticsState {
                 ),
                 line(
                     "osu! (tosu)",
-                    if app.tosu_connected {
+                    if app.tosu_connected && app.tosu_offsets_missing.is_some() {
+                        "Connected, cannot read this osu! version yet"
+                    } else if app.tosu_connected {
                         "Connected"
                     } else {
                         "Not connected"

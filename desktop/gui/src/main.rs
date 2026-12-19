@@ -151,6 +151,8 @@ pub struct App {
     pub link: link::DaemonLink,
     pub device_connected: bool,
     pub tosu_connected: bool,
+    /// The osu!lazer version tosu is connected for but cannot read yet
+    pub tosu_offsets_missing: Option<String>,
     pub mode: RuntimeMode,
     pub device_info: Option<DeviceInfo>,
     pub counters: CounterState,
@@ -421,6 +423,7 @@ impl App {
             link: link::DaemonLink::default(),
             device_connected: false,
             tosu_connected: false,
+            tosu_offsets_missing: None,
             mode: RuntimeMode::Idle,
             device_info: None,
             counters: CounterState::default(),
@@ -669,6 +672,7 @@ impl App {
                         last_sync_error,
                         storage_error,
                         tosu_connected,
+                        tosu_offsets_missing,
                         latency,
                         pending_replacement,
                         incompatible,
@@ -698,6 +702,7 @@ impl App {
                         self.pending_takeover = pending_takeover.map(|t| *t);
                         self.incompatible = incompatible;
                         self.tosu_connected = tosu_connected;
+                        self.tosu_offsets_missing = tosu_offsets_missing;
                         self.latency = latency;
                         self.he_calibration = he_calibration;
                         self.key3 = key3;
@@ -888,6 +893,7 @@ impl App {
     fn forget_pad_status(&mut self) {
         self.device_connected = false;
         self.tosu_connected = false;
+        self.tosu_offsets_missing = None;
         self.mode = RuntimeMode::Idle;
         self.device_info = None;
         self.cal.pad_changed();
@@ -1592,6 +1598,7 @@ mod tests {
             last_sync_error: None,
             storage_error: None,
             tosu_connected: false,
+            tosu_offsets_missing: None,
             latency: None,
             pending_replacement: None,
             pending_takeover: None,

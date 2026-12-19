@@ -88,6 +88,7 @@ async fn test_ipc_roundtrip_requests() {
                             last_sync_error: None,
                             storage_error: None,
                             tosu_connected: false,
+                            tosu_offsets_missing: None,
                             latency: None,
                             pending_replacement: None,
                             pending_takeover: None,

@@ -13,6 +13,8 @@ use tokio::sync::{broadcast, watch};
 use tokio_tungstenite::connect_async;
 use tracing::{debug, info, warn};
 
+pub mod offsets;
+
 /// tosu's v2 WebSocket; the legacy `/ws` endpoint uses the gosumemory schema instead
 pub const DEFAULT_TOSU_ENDPOINT: &str = "ws://127.0.0.1:24050/websocket/v2";
 
@@ -698,6 +700,8 @@ pub struct TosuSupervisor {
     stopped: Arc<watch::Sender<bool>>,
     /// The tosu picked in the app's Settings. A change restarts tosu with it.
     custom: Arc<watch::Sender<Option<PathBuf>>>,
+    /// Counts [`TosuSupervisor::restart`] calls. A change restarts tosu.
+    restarts: Arc<watch::Sender<u64>>,
 }
 
 impl Default for TosuSupervisor {
@@ -706,6 +710,7 @@ impl Default for TosuSupervisor {
             paused: Arc::new(watch::channel(false).0),
             stopped: Arc::new(watch::channel(true).0),
             custom: Arc::new(watch::channel(None).0),
+            restarts: Arc::new(watch::channel(0).0),
         }
     }
 }
@@ -752,6 +757,13 @@ impl TosuSupervisor {
             *c = custom;
             changed
         });
+    }
+
+    /// Stops the tosu this supervisor started and starts it again at once.
+    /// With none running (paused, or a tosu the user started is in its
+    /// place) it does nothing.
+    pub fn restart(&self) {
+        self.restarts.send_modify(|n| *n += 1);
     }
 }
 
@@ -862,6 +874,13 @@ async fn until_new_custom(custom: &mut watch::Receiver<Option<PathBuf>>) {
     }
 }
 
+/// Wakes when [`TosuSupervisor::restart`] is called
+async fn until_restart(restarts: &mut watch::Receiver<u64>) {
+    if restarts.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// The supervisor loop, with the binary lookup and the launch passed in so a
 /// test can run it on a stand-in child
 async fn supervise(
@@ -872,6 +891,7 @@ async fn supervise(
 ) {
     let mut paused = supervisor.paused.subscribe();
     let mut custom = supervisor.custom.subscribe();
+    let mut restarts = supervisor.restarts.subscribe();
     let mut backoff = INITIAL_BACKOFF;
     let mut warned_missing = false;
 
@@ -914,6 +934,8 @@ async fn supervise(
             continue;
         }
 
+        // A restart asked for while nothing ran has nothing to restart
+        restarts.mark_unchanged();
         match launch(&bin) {
             Ok(mut child) => {
                 info!(
@@ -941,6 +963,13 @@ async fn supervise(
                     }
                     _ = until_new_custom(&mut custom) => {
                         info!("Another tosu was picked in Settings; restarting tosu");
+                        if let Err(e) = child.kill().await {
+                            warn!("Failed to stop tosu: {}", e);
+                        }
+                        true
+                    }
+                    _ = until_restart(&mut restarts) => {
+                        info!("Restarting tosu");
                         if let Err(e) = child.kill().await {
                             warn!("Failed to stop tosu: {}", e);
                         }
@@ -1673,6 +1702,54 @@ mod tests {
         assert!(launches_reach(3).await, "back to the usual tosu");
         assert_eq!(launched.lock().unwrap()[2].0, PathBuf::from("sleep"));
         assert!(!alive(second));
+    }
+
+    /// A restart replaces the running tosu at once, not after a crash's backoff
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_restart_replaces_the_running_tosu() {
+        use std::sync::Mutex;
+
+        let launched = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let record = launched.clone();
+        let supervisor = TosuSupervisor::default();
+        // Asked for before anything runs: nothing to restart, so no second launch
+        supervisor.restart();
+        tokio::spawn(supervise(
+            supervisor.clone(),
+            "127.0.0.1:1".to_string(),
+            || Some(PathBuf::from("sleep")),
+            move |_| {
+                let child = tokio::process::Command::new("sleep")
+                    .arg("30")
+                    .kill_on_drop(true)
+                    .spawn()?;
+                record.lock().unwrap().push(child.id().unwrap());
+                Ok(child)
+            },
+        ));
+        let alive = |pid: u32| std::path::Path::new(&format!("/proc/{pid}")).exists();
+        let launches_reach = |n: usize| {
+            let launched = launched.clone();
+            async move {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while launched.lock().unwrap().len() < n {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .is_ok()
+            }
+        };
+
+        assert!(launches_reach(1).await, "first launch");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(launched.lock().unwrap().len(), 1, "the early restart ran");
+        let first = launched.lock().unwrap()[0];
+
+        supervisor.restart();
+        assert!(launches_reach(2).await, "tosu was not started again");
+        assert!(!alive(first), "the old tosu still runs");
     }
 
     #[test]

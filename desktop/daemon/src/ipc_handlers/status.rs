@@ -52,6 +52,7 @@ pub(super) fn get_status(
         last_sync_error: st.last_sync_error.clone(),
         storage_error: st.storage_error.clone(),
         tosu_connected: st.tosu_connected,
+        tosu_offsets_missing: st.tosu_offsets_missing.clone(),
         latency: st.latency,
         pending_replacement: st.pending_replacement.clone(),
         pending_takeover: takeover_prompt,

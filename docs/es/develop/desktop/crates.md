@@ -68,6 +68,7 @@ El workspace de escritorio ([/desktop/Cargo.toml](https://github.com/OPad-dev/OP
 - `TosuManager`: cliente WebSocket de los sockets v2 y precise (`parse_tosu_v2_json`, `parse_precise_keys`) que publica la telemetría, los recuentos de teclas y un indicador de conexión.
 - `spawn_tosu_supervisor` / `TosuSupervisor`: ejecuta `tosu` como proceso hijo, localizado por `find_tosu()` (el tosu elegido en Settings, que el daemon guarda en `<data dir>/tosu_path` y le pasa con `set_custom`; `$OPAD_TOSU_PATH`, `~/.local/opt/tosu/tosu`, `tosu` en el `$PATH` y, en último lugar, la copia incluida, para que un tosu instalado por el usuario gane siempre), con ajustes forzados en `tosu.env`.
 - `ptrace_access()` / `yama_ptrace_scope()`: explica en Linux cuándo Yama impide a `tosu` leer la memoria de osu!.
+- `offsets` ([offsets.rs](https://github.com/OPad-dev/OPad/blob/main/desktop/crates/opad-tosu/src/offsets.rs)): lee en la salida de tosu que no tiene offsets para el osu!lazer en ejecución (`news`), indica de dónde descargarlos (`sources`), comprueba que un fichero es de esa versión (`check`) y dónde los guarda tosu (`cache_dir`). Sin E/S: el resto lo hace `tosu_offsets` en el daemon. `TosuSupervisor::restart` reinicia el tosu supervisado.
 
 ## 9. `opad-update`
 

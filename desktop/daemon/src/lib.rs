@@ -15,4 +15,5 @@ pub mod sync;
 pub mod tap_attempts;
 pub mod telemetry;
 pub mod tosu_choice;
+pub mod tosu_offsets;
 pub mod updater;

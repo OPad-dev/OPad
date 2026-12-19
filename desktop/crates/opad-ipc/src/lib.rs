@@ -497,6 +497,10 @@ pub enum IpcResponse {
         #[serde(default)]
         storage_error: Option<String>,
         tosu_connected: bool,
+        /// The osu!lazer version tosu is connected for but cannot read: it
+        /// has no offsets for it yet. Absent from a daemon older than this.
+        #[serde(default)]
+        tosu_offsets_missing: Option<String>,
         #[serde(default)]
         latency: Option<LatencyStats>,
         #[serde(default)]

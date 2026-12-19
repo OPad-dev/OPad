@@ -31,6 +31,7 @@ fn format_status(resp: IpcResponse) -> String {
         last_sync_error,
         storage_error,
         tosu_connected,
+        tosu_offsets_missing,
         latency,
         pending_replacement,
         incompatible,
@@ -232,11 +233,17 @@ fn format_status(resp: IpcResponse) -> String {
                 incompat.firmware_version, incompat.protocol_version, ours, fix
             );
         }
-        let _ = writeln!(
-            out,
-            "tosu (osu!):      {}",
-            if tosu_connected { "Active" } else { "Offline" }
-        );
+        let _ = match tosu_offsets_missing.filter(|_| tosu_connected) {
+            Some(version) => writeln!(
+                out,
+                "tosu (osu!):      ⚠ Active, but it cannot read osu! {version} yet: it has no offsets for that version. OPad is getting them and restarts tosu when it has them (`opadctl logs`)."
+            ),
+            None => writeln!(
+                out,
+                "tosu (osu!):      {}",
+                if tosu_connected { "Active" } else { "Offline" }
+            ),
+        };
         if let Some(l) = latency {
             let _ = writeln!(
                 out,
@@ -302,6 +309,7 @@ mod tests {
             last_sync_error: None,
             storage_error: None,
             tosu_connected: false,
+            tosu_offsets_missing: None,
             latency: None,
             pending_replacement: None,
             pending_takeover: None,
@@ -389,6 +397,38 @@ mod tests {
             out.contains("HE Noise Floors:  52 at rest, 12 of movement (raw counts)\n"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn status_says_when_tosu_is_connected_but_cannot_read_this_osu() {
+        let mut resp = status(false);
+        if let IpcResponse::Status {
+            tosu_connected,
+            tosu_offsets_missing,
+            ..
+        } = &mut resp
+        {
+            *tosu_connected = true;
+            *tosu_offsets_missing = Some("2026.1215.0".to_string());
+        }
+        let out = format_status(resp);
+        assert!(
+            out.contains("tosu (osu!):      ⚠ Active, but it cannot read osu! 2026.1215.0 yet"),
+            "{out}"
+        );
+        assert!(!out.contains("tosu (osu!):      Active\n"), "{out}");
+
+        // Left over from a tosu that has since gone: just offline
+        let mut resp = status(false);
+        if let IpcResponse::Status {
+            tosu_offsets_missing,
+            ..
+        } = &mut resp
+        {
+            *tosu_offsets_missing = Some("2026.1215.0".to_string());
+        }
+        let out = format_status(resp);
+        assert!(out.contains("tosu (osu!):      Offline\n"), "{out}");
     }
 
     #[test]

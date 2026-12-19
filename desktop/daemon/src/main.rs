@@ -21,7 +21,7 @@ use opad_tosu::{spawn_tosu_supervisor, TosuManager};
 // tests/ run the same code
 use opad_daemon::{
     actions, backup, device_actor, device_events, firmware_update, he_debug_log, identity,
-    ipc_handlers, log_hub, osu_window, runtime, shutdown, sync, tosu_choice, updater,
+    ipc_handlers, log_hub, osu_window, runtime, shutdown, sync, tosu_choice, tosu_offsets, updater,
 };
 
 use actions::{execute_action, save_tap_stats, ActionContext};
@@ -145,10 +145,14 @@ async fn main() -> Result<()> {
     replay_tosu_log(&tosu_log_path, &log_hub);
 
     let lh = log_hub.clone();
+    // tosu's offsets for the running osu!lazer, fetched for it when it
+    // cannot download them itself (tosu_offsets)
+    let (offsets_feed, offsets_worker, mut tosu_offsets_rx) = tosu_offsets::channel();
     let tosu_cb = Arc::new(move |line: &str| {
         let clean = line.trim();
         if !clean.is_empty() {
             lh.push(LogSource::Tosu, classify_tosu_line(clean), "tosu", clean);
+            offsets_feed.line(clean);
         }
     });
 
@@ -158,6 +162,7 @@ async fn main() -> Result<()> {
         Some(tosu_cb),
         tosu_choice::load(),
     );
+    offsets_worker.spawn(tosu_supervisor.clone());
     let (tosu_manager, mut tosu_rx) = TosuManager::new(initial_config.tosu_endpoint.clone());
     let mut tosu_connected_rx = tosu_manager.subscribe_connected();
     let mut tosu_keys_rx = tosu_manager.subscribe_keys();
@@ -289,6 +294,12 @@ async fn main() -> Result<()> {
                 let connected = *tosu_connected_rx.borrow_and_update();
                 info!("{}", if connected { "tosu connected" } else { "tosu disconnected" });
                 event_opt = Some(RuntimeEvent::TosuConnectionChanged(connected));
+            }
+
+            // 3a. tosu has no offsets for this osu!lazer, or has them again
+            Ok(()) = tosu_offsets_rx.changed() => {
+                let missing = tosu_offsets_rx.borrow_and_update().clone();
+                event_opt = Some(RuntimeEvent::TosuOffsetsMissing(missing));
             }
 
             // 3b. osu! came to the front / started, or went away: where the

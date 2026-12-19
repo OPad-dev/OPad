@@ -77,6 +77,12 @@ and apply it with `sudo sysctl --system`.
 > [!NOTE]
 > At `ptrace_scope` 3 nothing can read another process's memory, with or without the capability, and the value cannot be lowered until you reboot. Set it to 0 in `/etc/sysctl.d/` and reboot. <!-- src: /desktop/crates/opad-tosu/src/lib.rs#ptrace_access -->
 
+### osu!lazer has just updated and the pad shows no data
+
+**Symptom:** `opadctl status` shows `tosu (osu!): ⚠ Active, but it cannot read osu! <version> yet`, or **osu! connection** in the app says **Cannot read osu! yet**.
+
+tosu carries the memory offsets of one osu!lazer version and downloads those of any other from tosu.app when it finds osu!. If that download fails (the site is down, or your network blocks it), tosu reads nothing until it is started again. OPad notices, downloads the offsets itself from tosu's repository on GitHub or from tosu.app, puts them in tosu's cache and restarts tosu. While neither has them, which happens for a few hours after a new osu!lazer release, it tries again every 10 minutes for the first hour and every hour after that. Nothing needs doing: `opadctl logs` shows each try. osu!stable does not need offsets. <!-- src: /desktop/daemon/src/tosu_offsets.rs, /desktop/crates/opad-tosu/src/offsets.rs -->
+
 ### tosu exits at once with `GLIBC_2.xx not found`
 
 The tosu that OPad bundles is rebuilt to run on glibc 2.28 and newer, so it starts on every supported distribution. Upstream tosu's own Linux build needs glibc 2.38, which Ubuntu 22.04, Debian 12 and RHEL 9 do not have. You only see this error with a tosu you supplied yourself (`OPAD_TOSU_PATH`) or one built with `make tosu TOSU_PORTABLE=0`. Use the bundled one instead. <!-- src: /Makefile#TOSU_PORTABLE -->

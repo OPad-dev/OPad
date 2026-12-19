@@ -326,7 +326,15 @@ fn firmware_row(app: &App) -> UpdateRow<'_> {
 }
 
 fn osu_connection(app: &App) -> Element<'_, Message> {
-    let status = if app.tosu_connected {
+    let status = if let Some(version) = app.tosu_offsets_missing.as_ref().filter(|_| app.tosu_connected) {
+        row![
+            text("Cannot read osu! yet").size(15).color(theme::YELLOW),
+            muted(format!(
+                "osu! {version} is newer than tosu knows. OPad is getting what tosu needs to read it; this fixes itself."
+            ))
+            .size(14),
+        ]
+    } else if app.tosu_connected {
         row![
             text("Connected").size(15).color(theme::GREEN),
             muted("The pad's screen is getting the map, your accuracy and pp.").size(14),
