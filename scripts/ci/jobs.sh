@@ -91,8 +91,6 @@ job_firmware-build() {
 }
 
 job_licences() {
-    # Plain `reuse lint` can never pass: the easter-egg GIF is deliberately
-    # kept under LicenseRef-Unknown-ThirdParty. This fails on anything else.
     python3 scripts/check_reuse.py
     # As EmbarkStudios/cargo-deny-action ran it (its default arguments)
     cargo deny --manifest-path desktop/Cargo.toml --all-features check

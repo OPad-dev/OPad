@@ -8,11 +8,13 @@ static const char *TAG = "easter_egg";
 static lv_obj_t *s_gif_obj = NULL;
 static bool s_is_active = false;
 
-// Base resolution is 180x93.
-// 70% of 320px screen width is 224px -> scale = (224 * 256) / 180 = 318.
-// 100% (or ~290px wide on 320px screen) -> scale = (290 * 256) / 180 = 412.
-#define SCALE_70_PCT  318
-#define SCALE_100_PCT 412
+// The box the GIF fills on the 320x240 screen, whatever its own size
+#define EGG_MAX_W 290
+#define EGG_MAX_H 220
+
+// LVGL scales (256 = the GIF's own size): shown, and at both ends of the fade
+static int32_t s_scale_full;
+static int32_t s_scale_small;
 
 void easter_egg_init(void)
 {
@@ -36,32 +38,32 @@ static void easter_egg_anim_cb(void *var, int32_t val)
 
     // val ranges from 0 to 1000
     // Phase 1 (val 0 -> 200, ~700ms):
-    //   Scale: SCALE_70_PCT (318) -> SCALE_100_PCT (412)
+    //   Scale: s_scale_small -> s_scale_full
     //   Opacity: 0 -> 255
     // Phase 2 (val 200 -> 800, ~2100ms):
-    //   Scale: SCALE_100_PCT (412)
+    //   Scale: s_scale_full
     //   Opacity: 255
     // Phase 3 (val 800 -> 1000, ~700ms):
-    //   Scale: SCALE_100_PCT (412) -> SCALE_70_PCT (318)
+    //   Scale: s_scale_full -> s_scale_small
     //   Opacity: 255 -> 0
 
     int32_t scale;
     int32_t opa;
 
     if (val < 200) {
-        scale = SCALE_70_PCT + ((SCALE_100_PCT - SCALE_70_PCT) * val) / 200;
+        scale = s_scale_small + ((s_scale_full - s_scale_small) * val) / 200;
         opa = (255 * val) / 200;
     } else if (val > 800) {
         int32_t progress = val - 800; // 0 to 200
-        scale = SCALE_100_PCT - ((SCALE_100_PCT - SCALE_70_PCT) * progress) / 200;
+        scale = s_scale_full - ((s_scale_full - s_scale_small) * progress) / 200;
         opa = 255 - (255 * progress) / 200;
     } else {
-        scale = SCALE_100_PCT;
+        scale = s_scale_full;
         opa = 255;
     }
 
-    if (scale < SCALE_70_PCT) scale = SCALE_70_PCT;
-    if (scale > SCALE_100_PCT) scale = SCALE_100_PCT;
+    if (scale < s_scale_small) scale = s_scale_small;
+    if (scale > s_scale_full) scale = s_scale_full;
     if (opa < 0) opa = 0;
     if (opa > 255) opa = 255;
 
@@ -105,7 +107,12 @@ void easter_egg_trigger(void)
         return;
     }
 
-    ESP_LOGI(TAG, "Triggering freaky 67 easter egg animation!");
+    if (!s_easter_egg_gif) {
+        ESP_LOGI(TAG, "No easter egg in this firmware (scripts/embed_easter_egg.py)");
+        return;
+    }
+
+    ESP_LOGI(TAG, "Playing the 67 easter egg");
     lv_obj_t *top_layer = lv_layer_top();
     s_gif_obj = lv_gif_create(top_layer);
     if (!s_gif_obj) {
@@ -114,7 +121,7 @@ void easter_egg_trigger(void)
     }
 
     lv_gif_set_color_format(s_gif_obj, LV_COLOR_FORMAT_ARGB8888);
-    lv_gif_set_src(s_gif_obj, &s_easter_egg_gif_dsc);
+    lv_gif_set_src(s_gif_obj, s_easter_egg_gif);
 
     if (!lv_gif_is_loaded(s_gif_obj)) {
         ESP_LOGE(TAG, "GIF resource failed to load");
@@ -123,12 +130,18 @@ void easter_egg_trigger(void)
         return;
     }
 
-    lv_obj_align(s_gif_obj, LV_ALIGN_CENTER, 0, 0);
-    // 180x93 center pivot
-    lv_image_set_pivot(s_gif_obj, 90, 46);
+    // Its size, from the GIF's header (checked by embed_easter_egg.py)
+    const uint8_t *gif = s_easter_egg_gif->data;
+    int32_t w = gif[6] | (gif[7] << 8);
+    int32_t h = gif[8] | (gif[9] << 8);
+    s_scale_full = LV_MIN(EGG_MAX_W * 256 / w, EGG_MAX_H * 256 / h);
+    s_scale_small = s_scale_full * 3 / 4;
 
-    // Start at 70% scale and completely transparent
-    lv_image_set_scale(s_gif_obj, SCALE_70_PCT);
+    lv_obj_align(s_gif_obj, LV_ALIGN_CENTER, 0, 0);
+    lv_image_set_pivot(s_gif_obj, w / 2, h / 2);
+
+    // Start small and completely transparent
+    lv_image_set_scale(s_gif_obj, s_scale_small);
     lv_obj_set_style_opa(s_gif_obj, 0, 0);
 
     lv_anim_t a;

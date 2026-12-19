@@ -12,7 +12,8 @@ extern "C" {
 void easter_egg_init(void);
 
 /**
- * @brief Trigger the 67 freaky cat easter egg animation.
+ * @brief Play the "67" easter egg: the GIF in easter_egg_gif.h (scripts/embed_easter_egg.py).
+ * Without one it does nothing, and easter_egg_is_active() stays false.
  * Must be called with LVGL lock held (e.g. inside pad_timer_cb or under lvgl_port_lock).
  */
 void easter_egg_trigger(void);

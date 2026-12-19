@@ -69,6 +69,10 @@ not yet in a firmware release.
    images), board test (`--magnet` on HE), HE calibration, taps per key, a
    touch check, factory state (no owner, zero counters), and a report saved
    under the serial.
+   Written 2026-12-19 (`opadctl pad factory`, `desktop/cli/src/factory.rs`),
+   **not run on a pad yet**: it zeroes the counters, so it waits for a pad
+   that is not in use. The owner stays recorded, and a buyer's install takes
+   the pad over without asking.
 5. [ ] **Installers tested in CI:** silent install, run, uninstall of the
    Windows installer on the Windows runner (PKG-01 … PKG-06); daemon and
    `opadctl` smoke tests on the packages; the AppImage.
@@ -174,8 +178,9 @@ found and delivered.
 - **Signing:** SignPath Foundation for Windows. The owner sells as a private
   person for now.
 - **Support:** Discord first; GitHub issues for bugs that need a code change.
-- **Easter-egg GIF:** stays, with a notice that it is removed if its rights
-  holder asks.
+- **Easter-egg GIF:** taken out on 2026-12-19, so nothing in the repository has
+  an unknown licence any more. Its triggers stay and play nothing until
+  `scripts/embed_easter_egg.py` puts in a GIF of known author and licence.
 - **Compliance:** in the owner's private plan.
 - **AUR (2026-12-11):** AUR registration is closed, so `opad-bin` is not
   published there; Arch users install the `.pkg.tar.zst` from the GitHub
@@ -272,7 +277,7 @@ not copy old results.
 
 ### 3.6 Display and UI
 
-- [ ] Every screen: idle, playing, results with each grade animation, calibration, lock, easter egg.
+- [ ] Every screen: idle, playing, results with each grade animation, calibration, lock, easter egg (if there is one).
 - [ ] Brightness and sleep settings apply and persist.
 - [ ] LCD failure build still types (FAIL-01).
 - [ ] 2-hour session with tosu streaming: no freeze, no memory growth (STR-01, with the heap watermark logged at start and end).
@@ -373,7 +378,7 @@ compliance lab or advisor; this list is what to ask about, not legal advice.
 - [ ] **UK (UKCA) and US (FCC Part 15 B)** only if you sell there.
 - [ ] **USB:** do not use the USB-IF logo; resolve 0.9.
 - [ ] **Open-source obligations:** the firmware is GPL-3.0-or-later and the boards CERN-OHL-S-2.0. Each unit ships with a written notice saying where the source and hardware files are (the firmware release already attaches its source bundle). Bundled tosu, espflash and LVGL notices are in the packages (`THIRD_PARTY_NOTICES.html`) and the firmware release (`FIRMWARE_THIRD_PARTY_NOTICES.md`).
-- [ ] **The easter-egg GIF** is `LicenseRef-Unknown-ThirdParty`. In a sold product it needs a licence from its author, or it comes out of the release image.
+- [x] **The easter-egg GIF** of unknown licence is gone (2026-12-19); the firmware has no easter egg now. Firmware up to 1.0.0-rc.6 still has the old one, so no unit ships with it.
 - [ ] **Trademark:** "osu!" is ppy's. The disclaimer in `README.md:296` also goes on the store page and the box; product name, logo and photos must not suggest endorsement. Read ppy's brand guidelines before using "osu!" in marketing.
 - [ ] **Consumer law (Spain/EU):** 3-year legal guarantee, 14-day withdrawal for online sales, terms of sale, privacy policy (the app contacts GitHub for updates: say so).
 

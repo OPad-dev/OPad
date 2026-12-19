@@ -44,7 +44,7 @@ void ui_unlock(void);
 /** Replace a screen layout. Returns false with a reason if it is invalid. */
 bool ui_set_layout(uint8_t screen, const ui_layout_t *layout, char *err, size_t err_len);
 
-/** Trigger the 67 freaky cat easter egg animation. */
+/** Play the "67" easter egg, if this firmware has one. */
 void ui_trigger_easter_egg(void);
 
 /**

@@ -246,7 +246,7 @@ pub(crate) async fn restart(conn: &mut IpcStream) -> Result<()> {
 pub(crate) async fn easter_egg(conn: &mut IpcStream) -> Result<()> {
     match send_request(conn, &IpcRequest::TriggerEasterEgg).await? {
         IpcResponse::EasterEggTriggered => {
-            say!("🐱 67! Look at the pad");
+            say!("✓ Sent. It plays only if the pad's firmware has an easter egg");
             emit(serde_json::json!({ "ok": true }));
         }
         IpcResponse::Error(e) => return Err(refusal(conn, Fault::Failed, e).await),

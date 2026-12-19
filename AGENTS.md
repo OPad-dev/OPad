@@ -149,8 +149,8 @@ to follow.
   - tosu **v4.26.2**;
   - LVGL as locked in `firmware/dependencies.lock`.
 - **Licensing:** the repo is REUSE compliant. New files need licence info
-  (header or `REUSE.toml`). The easter-egg GIF is deliberately the only
-  `LicenseRef-Unknown-ThirdParty` file; don't add another.
+  (header or `REUSE.toml`). Nothing of unknown origin or licence goes in,
+  memes included; `scripts/embed_easter_egg.py` asks for both.
 - **Never commit** `build/`, `target/`, `dist/`, `sdkconfig`,
   `managed_components/`, or anything from `.tools/`.
 
