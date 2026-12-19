@@ -105,7 +105,7 @@ opadctl recover firmware/build                    # a pad that does not show up 
 
 ## Bundled tosu
 
-`make tosu` builds the pinned tosu **v4.26.2** from source into `build/tosu/` (needs `pnpm` and Node 24). By default (`TOSU_STANDALONE=1`, `TOSU_PORTABLE=1`) it is a self-contained binary whose native parts are rebuilt with zig and docker for glibc 2.28, so it runs on older distributions; `TOSU_STANDALONE=0` instead produces a `dist/` that runs on the system `node`, as the Arch package does. You only need it to build packages or to test the bundled copy; a source build of the app can use an installed tosu.
+`make tosu` builds the pinned tosu **v4.26.2** from source into `build/tosu/` (needs `pnpm` 10 or newer, which switches itself to the version that tosu names in its `package.json`, and Node 24). By default (`TOSU_STANDALONE=1`, `TOSU_PORTABLE=1`) it is a self-contained binary whose native parts are rebuilt with zig and docker for glibc 2.28, so it runs on older distributions; `TOSU_STANDALONE=0` instead produces a `dist/` that runs on the system `node`, as the Arch package does. You only need it to build packages or to test the bundled copy; a source build of the app can use an installed tosu.
 
 ## Never commit
 

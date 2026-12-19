@@ -105,7 +105,7 @@ opadctl recover firmware/build                    # a pad that does not show up 
 
 ## tosu incluido
 
-`make tosu` compila desde el código fuente el tosu fijado **v4.26.2** en `build/tosu/` (necesita `pnpm` y Node 24). Por defecto (`TOSU_STANDALONE=1`, `TOSU_PORTABLE=1`) es un binario autónomo cuyas partes nativas se recompilan con zig y docker para glibc 2.28, así que funciona en distribuciones más antiguas; `TOSU_STANDALONE=0` produce en su lugar un `dist/` que se ejecuta con el `node` del sistema, como hace el paquete de Arch. Solo lo necesitas para construir paquetes o para probar la copia incluida; una compilación de la app desde el código fuente puede usar un tosu instalado.
+`make tosu` compila desde el código fuente el tosu fijado **v4.26.2** en `build/tosu/` (necesita `pnpm` 10 o posterior, que cambia solo a la versión que ese tosu indica en su `package.json`, y Node 24). Por defecto (`TOSU_STANDALONE=1`, `TOSU_PORTABLE=1`) es un binario autónomo cuyas partes nativas se recompilan con zig y docker para glibc 2.28, así que funciona en distribuciones más antiguas; `TOSU_STANDALONE=0` produce en su lugar un `dist/` que se ejecuta con el `node` del sistema, como hace el paquete de Arch. Solo lo necesitas para construir paquetes o para probar la copia incluida; una compilación de la app desde el código fuente puede usar un tosu instalado.
 
 ## Nunca commitear
 
