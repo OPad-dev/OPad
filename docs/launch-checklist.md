@@ -45,7 +45,7 @@ not yet in a firmware release.
 
 1. [x] **Pages custom domain** `updates.opad.dev`, HTTPS enforced (2026-11-21;
    the Pages URL redirects to it).
-2. [ ] **tosu, watched:** a weekly job that builds a new upstream tosu, checks it
+2. [ ] **tosu, watched:** a daily job that builds a new upstream tosu, checks it
    starts and that its v2 JSON still has every field `opad-tosu` reads, then
    opens the version bump PR and publishes it to beta. Then an acceptance run
    on the Windows mini PC: osu! stable and lazer play a recorded replay of the
@@ -56,8 +56,11 @@ not yet in a firmware release.
    Weekly half done 2026-12-11: `tosu-watch.yml` checks every field
    `opad-tosu` reads against the new tosu's v2 types
    (`scripts/tosu_fields.py`), builds it, checks it starts, and opens the
-   bump PR; publishing stays by hand. Not run on GitHub yet. Upstream is at
-   v4.26.3, which keeps every field (checked locally).
+   bump PR; publishing stays by hand. Daily since 2026-12-19 (it was
+   weekly, and had not run when v4.27.0 came out on 2026-12-12).
+   A tosu behind upstream no longer leaves a new osu!lazer unread: the
+   daemon gets tosu the offsets it could not download
+   (`desktop/daemon/src/tosu_offsets.rs`).
 3. [ ] **`make hil`:** the pad suite (board test, flash, rollback, recover,
    latency, old/new app × firmware, soak) against one pad picked by serial,
    with a report; a daemon option to ignore that serial so the owner's daemon

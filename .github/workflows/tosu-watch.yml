@@ -1,6 +1,6 @@
 name: tosu watch
 
-# Weekly: is there a tosu release newer than the pin (TOSU_VERSION in the
+# Daily: is there a tosu release newer than the pin (TOSU_VERSION in the
 # Makefile)? If there is, check that every field OPad reads is still in its
 # v2 types (scripts/tosu_fields.py), build it as release-tosu.yml does, check
 # the binary starts and serves its API, and open a PR that bumps the pin.
@@ -12,7 +12,9 @@ name: tosu watch
 
 on:
   schedule:
-    - cron: "17 6 * * 1"
+    # Every day: a tosu release usually carries the offsets of a new
+    # osu!lazer, and an install with an old tosu depends on downloading them
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 # Read-only by default: the build runs third-party code, so only the job
