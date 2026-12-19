@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0-rc.14](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.13...v1.0.0-rc.14) (2026-12-19)
+
+
+### Features
+
+* **he:** rapid trigger goes down to the sensor's noise, 12 counts, and the app says what a hard press does below 48 ([78389e9](https://github.com/OPad-dev/OPad/commit/78389e9a48fa87c40ac45abdf16473a0f84b0610))
+
+
+### Bug Fixes
+
+* **tosu:** OPad gets tosu the offsets of a new osu!lazer when tosu cannot download them ([31b327a](https://github.com/OPad-dev/OPad/commit/31b327a89cd8d25e26e6c3b26f908d03486a8077))
+
 ## [1.0.0-rc.13](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.12...v1.0.0-rc.13) (2026-12-06)
 
 
