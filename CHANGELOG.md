@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0-rc.15](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.14...v1.0.0-rc.15) (2026-12-19)
+
+
+### Features
+
+* **cli:** opadctl pad factory checks an assembled pad before it is sold ([8445dae](https://github.com/OPad-dev/OPad/commit/8445dae39f6463e5eb3542719d16074166134324))
+* **ui:** the firmware has no easter egg GIF, only the place for one ([66f62d9](https://github.com/OPad-dev/OPad/commit/66f62d9190867f87a4cb73d267ebfc0fc236a745))
+
+
+### Bug Fixes
+
+* **release:** the Windows tosu build no longer needs npx, which Node 24.24.0 broke ([5b1c5bd](https://github.com/OPad-dev/OPad/commit/5b1c5bd3cf69ccd78cb2c3189572ed783300e191))
+
 ## [1.0.0-rc.14](https://github.com/OPad-dev/OPad/compare/v1.0.0-rc.13...v1.0.0-rc.14) (2026-12-19)
 
 
