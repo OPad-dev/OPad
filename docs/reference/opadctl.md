@@ -404,6 +404,30 @@ Sends `RunBoardTest`, prints each check, and exits with code 1 when any check fa
 | `--magnet` | Hall Effect V3: then watch the sensors live while you hold a magnet over each key in turn (up to 60 s, Ctrl-C to stop) | Runs after the board test. |
 <!-- src: /desktop/cli/src/pad.rs#test, /desktop/cli/src/pad.rs#magnet_test -->
 
+### opadctl pad factory
+
+```text
+Check one assembled pad before it is sold: boards, calibration, every key, the screen and a quiet time, then zero its counters and save a report under its serial
+
+Usage: opadctl pad factory [OPTIONS]
+```
+
+For whoever builds pads, not for a pad in use: **it calibrates a Hall Effect pad again and sets the lifetime counters to zero.** Run it in a terminal and leave that terminal in front: the pad's keys are read from it. <!-- src: /desktop/cli/src/factory.rs#factory -->
+
+| Option | Help |
+|---|---|
+| `--firmware <FOLDER>` | First write this unpacked firmware release to the pad (as `recover`: you replug it when asked) |
+| `--expect <VERSION>` | The firmware version the pad must run, e.g. 1.0.0 |
+| `--quiet <MINUTES>` | How long the pad must stay quiet with nobody touching it. 0 skips it, and the pad then does not pass [default: 30] |
+| `--reports <FOLDER>` | Where the reports go [default: opad-factory] |
+<!-- src: /desktop/cli/src/args.rs#FactoryArgs -->
+
+In order: the firmware version (a debug build fails), settings as a new pad's, the board test, the calibration (Hall Effect), 20 taps on each key that must arrive one for one, one touch of the screen, the grade animation as you see it, the quiet time, the latency the pad measured, the sensors' health (Hall Effect) and the counters back at zero. A failed tap or touch can be tried again; the report says how many tries it took. The pad passes only when every step ran and passed. <!-- src: /desktop/cli/src/factory.rs#run -->
+
+The report is `<serial>-<time>.json`; a repaired pad keeps its earlier ones. The exit code is `1` when the pad did not pass. <!-- src: /desktop/cli/src/factory.rs#save -->
+
+Use a computer account whose OPad has no screen layouts or settings of its own, since the service writes them to every pad it meets (the settings step fails if it did), and close osu! and tosu. The service records this computer as the pad's owner. A buyer's new install takes the pad over without asking, because the pad's counters are not behind its own ([Counters and Ownership](../explanation/counters-and-ownership.md)). <!-- src: /desktop/cli/src/factory.rs#leftovers, /desktop/daemon/src/connect.rs#ownership_of -->
+
 ### opadctl pad animation
 
 ```text

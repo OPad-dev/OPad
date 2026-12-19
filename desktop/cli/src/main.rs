@@ -7,6 +7,7 @@ mod args;
 mod backup;
 mod counters;
 mod doctor;
+mod factory;
 mod flash;
 mod logs;
 mod output;
@@ -101,6 +102,10 @@ async fn run(action: Action) -> Result<()> {
     if action == Action::Doctor {
         return doctor::run_doctor();
     }
+    if let Action::Factory(args) = action {
+        // It can write the firmware first, which wants no daemon connection
+        return factory::factory(args).await;
+    }
     let mut stream = connect(&action).await?;
 
     match action {
@@ -133,7 +138,7 @@ async fn run(action: Action) -> Result<()> {
         Action::BoardTest(args) => pad::test(daemon(&mut stream)?, args).await,
         Action::Animation(args) => pad::animation(daemon(&mut stream)?, args).await,
         Action::Restart => pad::restart(daemon(&mut stream)?).await,
-        Action::Doctor => unreachable!(),
+        Action::Doctor | Action::Factory(_) => unreachable!(),
         Action::EasterEgg => pad::easter_egg(daemon(&mut stream)?).await,
     }
 }

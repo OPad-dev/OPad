@@ -404,6 +404,30 @@ Envía `RunBoardTest`, imprime cada comprobación y termina con el código 1 cua
 | `--magnet` | Hall Effect V3: then watch the sensors live while you hold a magnet over each key in turn (up to 60 s, Ctrl-C to stop) | Se ejecuta tras la prueba de placa. |
 <!-- src: /desktop/cli/src/pad.rs#test, /desktop/cli/src/pad.rs#magnet_test -->
 
+### opadctl pad factory
+
+```text
+Check one assembled pad before it is sold: boards, calibration, every key, the screen and a quiet time, then zero its counters and save a report under its serial
+
+Usage: opadctl pad factory [OPTIONS]
+```
+
+Es para quien fabrica los teclados, no para uno en uso: **vuelve a calibrar un teclado Hall Effect y pone los contadores de por vida a cero.** Ejecútalo en un terminal y deja ese terminal delante: las teclas del teclado se leen desde él. <!-- src: /desktop/cli/src/factory.rs#factory -->
+
+| Opción | Ayuda |
+|---|---|
+| `--firmware <FOLDER>` | First write this unpacked firmware release to the pad (as `recover`: you replug it when asked) |
+| `--expect <VERSION>` | The firmware version the pad must run, e.g. 1.0.0 |
+| `--quiet <MINUTES>` | How long the pad must stay quiet with nobody touching it. 0 skips it, and the pad then does not pass [default: 30] |
+| `--reports <FOLDER>` | Where the reports go [default: opad-factory] |
+<!-- src: /desktop/cli/src/args.rs#FactoryArgs -->
+
+En orden: la versión del firmware (una de depuración falla), los ajustes como los de un teclado nuevo, la prueba de placa, la calibración (Hall Effect), 20 pulsaciones en cada tecla que deben llegar una a una, un toque en la pantalla, la animación de nota tal como la ves, el tiempo en reposo, la latencia medida por el teclado, el estado de los sensores (Hall Effect) y los contadores a cero. Una pulsación o un toque fallidos se pueden repetir; el informe dice cuántos intentos hicieron falta. El teclado pasa solo si todos los pasos se han hecho y han pasado. <!-- src: /desktop/cli/src/factory.rs#run -->
+
+El informe es `<serie>-<hora>.json`; un teclado reparado conserva los anteriores. El código de salida es `1` si el teclado no ha pasado. <!-- src: /desktop/cli/src/factory.rs#save -->
+
+Usa una cuenta del ordenador cuyo OPad no tenga diseños de pantalla ni ajustes propios, porque el servicio los escribe en cada teclado que ve (el paso de ajustes falla si lo ha hecho), y cierra osu! y tosu. El servicio anota este ordenador como dueño del teclado. La instalación nueva del comprador lo toma sin preguntar, porque los contadores del teclado no van por detrás de los suyos ([Contadores y propiedad](../explanation/counters-and-ownership.md)). <!-- src: /desktop/cli/src/factory.rs#leftovers, /desktop/daemon/src/connect.rs#ownership_of -->
+
 ### opadctl pad animation
 
 ```text

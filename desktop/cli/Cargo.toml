@@ -17,6 +17,9 @@ clap.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+jiff.workspace = true
+# Single key presses from the terminal, for `pad factory`
+crossterm = "0.29"
 opad-model = { path = "../crates/opad-model", features = ["clap"] }
 opad-protocol = { path = "../crates/opad-protocol" }
 opad-ipc = { path = "../crates/opad-ipc" }

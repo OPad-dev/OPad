@@ -97,7 +97,16 @@ pub(crate) async fn flash(
 }
 
 /// `pad recover`
-pub(crate) async fn recover(RecoverArgs { firmware, timeout }: RecoverArgs) -> Result<()> {
+pub(crate) async fn recover(args: RecoverArgs) -> Result<()> {
+    let port = write_release(args).await?;
+    emit(serde_json::json!({ "ok": true, "port": port }));
+    Ok(())
+}
+
+/// Writes a whole release to a pad caught as it boots; the port it came back on
+pub(crate) async fn write_release(
+    RecoverArgs { firmware, timeout }: RecoverArgs,
+) -> Result<String> {
     let images = resolve_flash_set(&firmware, true)?;
     let (_, app_image) = images.last().expect("flash set is never empty");
     flash::check_esp32s3_image_file(app_image)
@@ -114,13 +123,12 @@ pub(crate) async fn recover(RecoverArgs { firmware, timeout }: RecoverArgs) -> R
     match flash::wait_for_port(opad_device::find_target_port, Duration::from_secs(15)).await {
         Some(p) => {
             say!("✓ Recovered: the pad came back as OPad on {p}");
-            emit(serde_json::json!({ "ok": true, "port": p }));
+            Ok(p)
         }
         None => bail!(
             "The firmware was written, but the pad did not come back as the OPad app within 15 s"
         ),
     }
-    Ok(())
 }
 
 /// `pad bootloader`

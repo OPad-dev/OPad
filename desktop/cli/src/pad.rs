@@ -6,7 +6,7 @@ use opad_model::board_test;
 use opad_model::result_anim;
 use std::time::Duration;
 
-async fn run_board_test(stream: &mut IpcStream) -> Result<board_test::BoardTestReport> {
+pub(crate) async fn run_board_test(stream: &mut IpcStream) -> Result<board_test::BoardTestReport> {
     let resp = send_request(stream, &IpcRequest::RunBoardTest)
         .await
         .context("The daemon did not answer")?;
@@ -17,7 +17,7 @@ async fn run_board_test(stream: &mut IpcStream) -> Result<board_test::BoardTestR
     }
 }
 
-fn format_board_test(
+pub(crate) fn format_board_test(
     report: &board_test::BoardTestReport,
     checks: &[board_test::BoardCheck],
 ) -> String {
@@ -246,7 +246,7 @@ pub(crate) async fn restart(conn: &mut IpcStream) -> Result<()> {
 pub(crate) async fn easter_egg(conn: &mut IpcStream) -> Result<()> {
     match send_request(conn, &IpcRequest::TriggerEasterEgg).await? {
         IpcResponse::EasterEggTriggered => {
-            say!("🐱👅 Freaky 67 easter egg triggered on device!");
+            say!("🐱 67! Look at the pad");
             emit(serde_json::json!({ "ok": true }));
         }
         IpcResponse::Error(e) => return Err(refusal(conn, Fault::Failed, e).await),

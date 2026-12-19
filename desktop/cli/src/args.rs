@@ -116,7 +116,7 @@ pub(crate) enum Cmd {
     /// Same as `pad bootloader`
     #[command(hide = true)]
     Bootloader(BootloaderArgs),
-    /// Hidden command: trigger freaky 67 easter egg on the pad
+    /// Hidden command: play the 67 easter egg on the pad
     #[command(hide = true, alias = "easter-egg")]
     Freaky67,
 }
@@ -239,6 +239,10 @@ pub(crate) enum PadCmd {
     Recover(RecoverArgs),
     /// Reboot device into ROM download bootloader mode hands-free over USB
     Bootloader(BootloaderArgs),
+    /// Check one assembled pad before it is sold: boards, calibration, every
+    /// key, the screen and a quiet time, then zero its counters and save a
+    /// report under its serial
+    Factory(FactoryArgs),
 }
 
 #[derive(clap::Args, Debug, Clone, PartialEq, Eq)]
@@ -330,6 +334,38 @@ pub(crate) struct BootloaderArgs {
     pub(crate) port: Option<String>,
 }
 
+#[derive(clap::Args, Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FactoryArgs {
+    #[arg(
+        long,
+        value_name = "FOLDER",
+        help = "First write this unpacked firmware release to the pad (as `recover`: you \
+                replug it when asked)"
+    )]
+    pub(crate) firmware: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "VERSION",
+        help = "The firmware version the pad must run, e.g. 1.0.0"
+    )]
+    pub(crate) expect: Option<String>,
+    #[arg(
+        long,
+        default_value_t = 30,
+        value_name = "MINUTES",
+        help = "How long the pad must stay quiet with nobody touching it. 0 skips it, and the \
+                pad then does not pass"
+    )]
+    pub(crate) quiet: u64,
+    #[arg(
+        long,
+        default_value = "opad-factory",
+        value_name = "FOLDER",
+        help = "Where the reports go"
+    )]
+    pub(crate) reports: PathBuf,
+}
+
 /// What a command line asks for, whichever of its names was typed
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -377,6 +413,7 @@ pub(crate) enum Action {
     Flash(FlashArgs),
     Recover(RecoverArgs),
     Bootloader(BootloaderArgs),
+    Factory(FactoryArgs),
     EasterEgg,
 }
 
@@ -450,6 +487,7 @@ impl From<Cmd> for Action {
                 PadCmd::Flash(args) => Action::Flash(args),
                 PadCmd::Recover(args) => Action::Recover(args),
                 PadCmd::Bootloader(args) => Action::Bootloader(args),
+                PadCmd::Factory(args) => Action::Factory(args),
             },
             Cmd::Restart => Action::Restart,
             Cmd::BoardTest(args) => Action::BoardTest(args),
