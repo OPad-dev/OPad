@@ -142,6 +142,10 @@ jobs:
           tosu_commit="$(sed -n 's/^TOSU_COMMIT ?= //p' Makefile)"
           git clone --depth 1 --branch "${tosu_version}" https://github.com/KotRikD/tosu.git build/tosu-src
           test "$(git -C build/tosu-src rev-parse HEAD)" = "${tosu_commit}" || { echo "tosu ${tosu_version} is not at ${tosu_commit}" >&2; exit 1; }
+          # tosu up to v4.26.2 runs genversion through npx, and the npx of
+          # Node 24.24.0 (npm 11.21.3) cannot start a package's own program
+          # on Windows. v4.27.0 dropped the npx, so this then changes nothing
+          sed -i 's/"npx genversion /"genversion /' build/tosu-src/packages/tosu/package.json
           (cd build/tosu-src && pnpm install --frozen-lockfile && pnpm --filter tosu run compile:win)
           mkdir -p out
           cp build/tosu-src/packages/tosu/dist/tosu.exe out/tosu-windows-x86_64.exe
