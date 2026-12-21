@@ -132,7 +132,7 @@ jobs:
 
       # The default keeps it 1 day; an app release deploys it only after the
       # lab passed (release-app.yml feed-deploy), maybe days later (X1-05)
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
           retention-days: 7
@@ -234,7 +234,7 @@ jobs:
 
       # The default keeps it 1 day; an app release deploys it only after the
       # lab passed (release-app.yml feed-deploy), maybe days later (X1-05)
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
           retention-days: 7
