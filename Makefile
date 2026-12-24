@@ -34,14 +34,14 @@ PNPM ?= pnpm
 
 # tosu source build configuration (B-4)
 TOSU_REPO ?= https://github.com/KotRikD/tosu.git
-TOSU_VERSION ?= v4.26.2
+TOSU_VERSION ?= v4.27.0
 # The commit TOSU_VERSION names upstream, checked after every clone: a tag
 # can be moved, a commit cannot (D3-14). Change both together.
-TOSU_COMMIT ?= b21b4526d8db9ce124f5a8bf475ef5421837f5b7
+TOSU_COMMIT ?= ebf3d22b36e535133ff026feded2c3730df1500d
 # The Node release tosu's lockfile makes pkg embed in the standalone binary.
 # The build checks the binary against it and tosu-notices takes Node's LICENSE
 # from this tag, so the notices name the runtime that ships (X1-37).
-TOSU_NODE_VERSION ?= v24.18.1
+TOSU_NODE_VERSION ?= v24.23.0
 TOSU_SRC_DIR ?= build/tosu-src
 TOSU_BUILD_DIR ?= build/tosu
 # 1: standalone tosu binary via @yao-pkg/pkg (downloads a Node 24 base binary
